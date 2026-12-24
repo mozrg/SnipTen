@@ -31,17 +31,28 @@ public partial class UpdateWindow : Window
         HeroIconImage.Source = icon;
 
         VersionTransitionText.Text = $"v{UpdateService.CurrentVersionString}  →  v{updateInfo.Version.Major}.{updateInfo.Version.Minor}.{updateInfo.Version.Build}";
-        ReleaseNotesText.Text = string.IsNullOrWhiteSpace(updateInfo.ReleaseNotes)
-            ? loc["UpdateNoNotes"]
-            : updateInfo.ReleaseNotes;
+        RefreshLocalizedNotes();
 
         if (string.IsNullOrWhiteSpace(updateInfo.DownloadUrl))
         {
             BtnUpdateNow.Content = loc["UpdateOpenGitHub"];
         }
 
+        _loc.LanguageChanged += RefreshLocalizedNotes;
         SourceInitialized += (_, _) => ThemeService.ApplyWindowDarkFrame(this, theme.IsDarkActive);
-        Closed += (_, _) => _downloadCts?.Cancel();
+        Closed += (_, _) =>
+        {
+            _loc.LanguageChanged -= RefreshLocalizedNotes;
+            _downloadCts?.Cancel();
+        };
+    }
+
+    private void RefreshLocalizedNotes()
+    {
+        string notes = _updateInfo.GetLocalizedNotes(_loc.CurrentLanguage);
+        ReleaseNotesText.Text = string.IsNullOrWhiteSpace(notes)
+            ? _loc["UpdateNoNotes"]
+            : notes;
     }
 
     private async void BtnUpdateNow_Click(object sender, RoutedEventArgs e)
@@ -71,7 +82,9 @@ public partial class UpdateWindow : Window
                 {
                     double mbDown = p.BytesDownloaded / (1024.0 * 1024.0);
                     double mbTotal = p.TotalBytes / (1024.0 * 1024.0);
-                    DownloadStatusText.Text = $"{_loc["UpdateDownloading"]} ({mbDown:0.0} / {mbTotal:0.0} MB)";
+                    DownloadStatusText.Text = pct >= 99.5
+                        ? _loc["UpdateVerifying"]
+                        : $"{_loc["UpdateDownloading"]} ({mbDown:0.0} / {mbTotal:0.0} MB)";
                 }
             });
 
@@ -84,6 +97,13 @@ public partial class UpdateWindow : Window
         catch (OperationCanceledException)
         {
             // Window closed
+        }
+        catch (UpdateVerificationException vex)
+        {
+            BtnUpdateNow.IsEnabled = true;
+            DownloadStatusText.Text = vex.Code == "CHECKSUM_MISSING"
+                ? _loc["UpdateChecksumMissing"]
+                : _loc["UpdateChecksumMismatch"];
         }
         catch (Exception ex)
         {

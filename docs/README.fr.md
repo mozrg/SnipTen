@@ -18,8 +18,13 @@
 </p>
 
 <p align="center">
+  <a href="https://snipten-web.vercel.app"><b>Site web (snipten-web.vercel.app)</b></a> •
   <a href="https://github.com/mozrg/SnipTen/releases/latest">Télécharger la dernière version</a> •
   <a href="../CHANGELOG.md">Journal des modifications</a>
+</p>
+
+<p align="center">
+  <img src="../web/screenshots/real-editor.png" alt="SnipTen" width="760"/>
 </p>
 
 ---
@@ -35,10 +40,11 @@
 - **Lecteur de QR codes** (`Ctrl+Maj+Q`), **loupe à zoom molette et pipette HEX**, épinglage au premier plan (`Ctrl+P`), glisser-déposer vers Telegram/Discord et export en **7 formats** (`PNG`, `JPEG`, `BMP`, `GIF`, `TIFF`, `ICO`, `PDF`).
 - **6 langues**, choix de la langue dès l'étape 0 de `SnipTenSetup.exe`, mises à jour automatiques et ~6 Mo de RAM en arrière-plan.
 
-## Confidentialité
+## Confidentialité et sécurité
 
-- L'**OCR** et le **masquage automatique** fonctionnent entièrement hors ligne ; après modification ou masquage, le fichier auto-enregistré dans `Screenshots` est automatiquement écrasé.
-- La **traduction** est optionnelle et envoie le texte reconnu sur Internet (**Google Translate**, point d'accès non officiel, secours **MyMemory**). Évitez de traduire des données sensibles.
+- L'**OCR** et le **masquage automatique** fonctionnent entièrement hors ligne ; après modification ou masquage, le fichier dans `Screenshots` est automatiquement écrasé.
+- La **traduction** est optionnelle et envoie le texte sur Internet (**Google Translate** / **MyMemory**). Évitez de traduire des données sensibles.
+- **Vérification SHA-256** obligatoire avant d'exécuter les mises à jour ; en mode administrateur, téléchargement dans `%ProgramData%\SnipTen\Updates` (Administrateurs/SYSTEM uniquement) et relance manuelle via UAC.
 
 ## Installation
 

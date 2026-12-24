@@ -113,15 +113,10 @@ public partial class App : WpfApplication
         bool previewQr = e.Args.Any(a => a.Equals("--preview-qr", StringComparison.OrdinalIgnoreCase));
         bool isPreviewMode = previewSettings || previewToast || previewTray || previewOcr || previewBeautify || previewQr;
 
-        // If user opted into Admin Game Mode and launched non-elevated (e.g. from shortcut), offer UAC handoff once
-        if (_settingsService.Current.RunAsAdminForGames && !ElevationService.IsRunningAsAdmin && !isPreviewMode &&
-            !e.Args.Any(a => a.Equals("--no-elevate", StringComparison.OrdinalIgnoreCase)))
+        // Clean up any legacy SnipTenAutoStart elevated scheduled task from v1.0.4/v1.0.5
+        if (!isPreviewMode)
         {
-            if (ElevationService.TryRestartAsAdministrator(startMinimized))
-            {
-                ExitApplication();
-                return;
-            }
+            Task.Run(ElevationService.RemoveLegacyElevatedAutostartTask);
         }
 
         _trayIcon.OpenMainWindowRequested += BringMainWindowToFront;

@@ -18,8 +18,13 @@
 </p>
 
 <p align="center">
+  <a href="https://snipten-web.vercel.app"><b>Website (snipten-web.vercel.app)</b></a> •
   <a href="https://github.com/mozrg/SnipTen/releases/latest">Neueste Version herunterladen</a> •
   <a href="../CHANGELOG.md">Changelog</a>
+</p>
+
+<p align="center">
+  <img src="../web/screenshots/real-editor.png" alt="SnipTen" width="760"/>
 </p>
 
 ---
@@ -36,10 +41,11 @@
 - **Lupe mit Mausrad-Zoom & HEX-Pipette**, Anpinnen im Vordergrund (`Strg+P`), Ziehen in Telegram/Discord und Export in **7 Formate** (`PNG`, `JPEG`, `BMP`, `GIF`, `TIFF`, `ICO`, `PDF`).
 - **6 Sprachen**, Sprachauswahl direkt in Schritt 0 des Installers `SnipTenSetup.exe`, Auto-Updates über GitHub Releases und ~6 MB RAM im Tray.
 
-## Datenschutz
+## Datenschutz & Sicherheit
 
-- **OCR** und **Auto-Schwärzung** laufen vollständig lokal unter Windows 10; automatisch gespeicherte Dateien in `Screenshots` werden nach Bearbeitungen oder Auto-Schwärzung direkt überschrieben.
-- **Übersetzung** ist optional und sendet den erkannten Text ins Internet (**Google Translate** – inoffizieller Endpunkt, Fallback **MyMemory**). Bitte keine sensiblen Daten übersetzen.
+- **OCR** und **Auto-Schwärzung** laufen vollständig lokal unter Windows 10; automatisch gespeicherte Dateien in `Screenshots` werden nach Bearbeitungen direkt überschrieben.
+- **Übersetzung** ist optional und sendet Text ins Internet (**Google Translate** – inoffizieller Endpunkt, Fallback **MyMemory**). Keine sensiblen Daten übersetzen.
+- **SHA-256-Prüfung** vor dem Start von Updates; im Admin-Modus erfolgt der Download in `%ProgramData%\SnipTen\Updates` (Schreibrechte nur für Administratoren/SYSTEM), Admin-Neustart für Spiele nur manuell per UAC.
 
 ## Installation
 

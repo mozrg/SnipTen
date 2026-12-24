@@ -92,7 +92,6 @@ public partial class SettingsWindow : Window
             ToggleTrayClose.IsChecked = _settings.MinimizeToTrayOnClose;
 
             TogglePrintScreen.IsChecked = _settings.CaptureOnPrintScreen;
-            ToggleRunAsAdmin.IsChecked = _settings.RunAsAdminForGames;
             UpdateAdminModeUi();
             RefreshHotkeyButtons();
             ToggleAutoRedactPii.IsChecked = _settings.AutoRedactPersonalDataEnabled;
@@ -250,7 +249,6 @@ public partial class SettingsWindow : Window
         _settings.MinimizeToTrayOnClose = ToggleTrayClose.IsChecked == true;
 
         _settings.CaptureOnPrintScreen = TogglePrintScreen.IsChecked == true;
-        _settings.RunAsAdminForGames = ToggleRunAsAdmin.IsChecked == true;
         _settings.AutoRedactPersonalDataEnabled = ToggleAutoRedactPii.IsChecked == true;
         _settings.ShowMagnifierLoupe = ToggleLoupe.IsChecked == true;
         if (Enum.TryParse<PostCaptureBehavior>(GetSelectedTag(ComboPostCapture), out var postCap))
@@ -369,24 +367,8 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void ToggleRunAsAdmin_Click(object sender, RoutedEventArgs e)
-    {
-        if (_isLoading) return;
-        bool wantAdmin = ToggleRunAsAdmin.IsChecked == true;
-        _settings.RunAsAdminForGames = wantAdmin;
-        _onSettingsChanged();
-
-        if (wantAdmin && !ElevationService.IsRunningAsAdmin)
-        {
-            _onRestartAsAdmin();
-        }
-    }
-
     private void BtnRestartAsAdmin_Click(object sender, RoutedEventArgs e)
     {
-        _settings.RunAsAdminForGames = true;
-        ToggleRunAsAdmin.IsChecked = true;
-        _onSettingsChanged();
         _onRestartAsAdmin();
     }
 

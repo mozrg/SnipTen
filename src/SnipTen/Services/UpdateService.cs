@@ -4,6 +4,9 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text.Json;
 
 namespace SnipTen.Services;
@@ -16,17 +19,59 @@ public enum UpdateCheckStatus
     Error
 }
 
+public sealed class UpdateVerificationException : Exception
+{
+    public string Code { get; }
+
+    public UpdateVerificationException(string code, string message) : base(message)
+    {
+        Code = code;
+    }
+}
+
 public sealed class UpdateInfo
 {
     public required Version Version { get; init; }
     public required string TagName { get; init; }
     public required string ReleaseNotes { get; init; }
+    public Dictionary<string, string> LocalizedNotes { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public required string ReleasePageUrl { get; init; }
     public string? DownloadUrl { get; init; }
     public string? AssetFileName { get; init; }
     public long AssetSizeBytes { get; init; }
+    public string? ExpectedSha256 { get; init; }
     public bool IsInstallerAsset => !string.IsNullOrEmpty(AssetFileName) &&
         AssetFileName.Contains("Setup", StringComparison.OrdinalIgnoreCase);
+
+    public string GetLocalizedNotes(string? uiLanguage)
+    {
+        if (LocalizedNotes.Count > 0)
+        {
+            string code = NormalizeLang(uiLanguage);
+            if (!string.IsNullOrEmpty(code) &&
+                LocalizedNotes.TryGetValue(code, out var exact) &&
+                !string.IsNullOrWhiteSpace(exact))
+            {
+                return exact.Trim();
+            }
+
+            if (LocalizedNotes.TryGetValue("en", out var en) && !string.IsNullOrWhiteSpace(en))
+                return en.Trim();
+
+            if (LocalizedNotes.TryGetValue("ru", out var ru) && !string.IsNullOrWhiteSpace(ru))
+                return ru.Trim();
+        }
+
+        return ReleaseNotes?.Trim() ?? string.Empty;
+    }
+
+    private static string NormalizeLang(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return "ru";
+        string trimmed = code.Trim().ToLowerInvariant();
+        int dash = trimmed.IndexOf('-');
+        return dash > 0 ? trimmed[..dash] : trimmed;
+    }
 }
 
 public sealed class UpdateCheckResult
@@ -47,6 +92,7 @@ public sealed class UpdateService
     public const string GitHubRepo = "SnipTen";
     public static string RepoUrl => $"https://github.com/{GitHubOwner}/{GitHubRepo}";
     private static string LatestReleaseApiUrl => $"https://api.github.com/repos/{GitHubOwner}/{GitHubRepo}/releases/latest";
+    private static string RawChangelogsFallbackUrl => $"https://raw.githubusercontent.com/{GitHubOwner}/{GitHubRepo}/main/docs/changelogs.json";
 
     private static readonly HttpClient Http = CreateHttpClient();
 
@@ -81,6 +127,8 @@ public sealed class UpdateService
         return client;
     }
 
+    private sealed record AssetCandidate(string Name, string Url, long Size, string? ApiSha256);
+
     public async Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken ct = default)
     {
         try
@@ -113,21 +161,12 @@ public sealed class UpdateService
                 return new UpdateCheckResult { Status = UpdateCheckStatus.UpToDate };
             }
 
-            string? setupUrl = null;
-            string? setupName = null;
-            long setupSize = 0;
-
-            string? standaloneSetupUrl = null;
-            string? standaloneSetupName = null;
-            long standaloneSetupSize = 0;
-
-            string? exeUrl = null;
-            string? exeName = null;
-            long exeSize = 0;
-
-            string? standaloneExeUrl = null;
-            string? standaloneExeName = null;
-            long standaloneExeSize = 0;
+            AssetCandidate? setup = null;
+            AssetCandidate? standaloneSetup = null;
+            AssetCandidate? exe = null;
+            AssetCandidate? standaloneExe = null;
+            string? sha256SumsUrl = null;
+            string? releaseNotesJsonUrl = null;
 
             if (root.TryGetProperty("assets", out var assetsEl) && assetsEl.ValueKind == JsonValueKind.Array)
             {
@@ -136,66 +175,63 @@ public sealed class UpdateService
                     string name = asset.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "";
                     string dl = asset.TryGetProperty("browser_download_url", out var dlEl) ? dlEl.GetString() ?? "" : "";
                     long sz = asset.TryGetProperty("size", out var szEl) ? szEl.GetInt64() : 0;
+                    string? apiDigest = asset.TryGetProperty("digest", out var digEl) && digEl.ValueKind == JsonValueKind.String
+                        ? ParseSha256Digest(digEl.GetString())
+                        : null;
+
+                    if (name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        sha256SumsUrl = dl;
+                        continue;
+                    }
+
+                    if (name.Equals("release-notes.json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        releaseNotesJsonUrl = dl;
+                        continue;
+                    }
 
                     if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                     {
+                        var cand = new AssetCandidate(name, dl, sz, apiDigest);
                         bool isSetup = name.Contains("Setup", StringComparison.OrdinalIgnoreCase);
                         bool isStandalone = name.Contains("Standalone", StringComparison.OrdinalIgnoreCase);
 
-                        if (isSetup && isStandalone)
-                        {
-                            standaloneSetupUrl = dl;
-                            standaloneSetupName = name;
-                            standaloneSetupSize = sz;
-                        }
-                        else if (isSetup)
-                        {
-                            setupUrl = dl;
-                            setupName = name;
-                            setupSize = sz;
-                        }
-                        else if (isStandalone)
-                        {
-                            standaloneExeUrl = dl;
-                            standaloneExeName = name;
-                            standaloneExeSize = sz;
-                        }
-                        else if (name.Equals("SnipTen.exe", StringComparison.OrdinalIgnoreCase) || exeUrl == null)
-                        {
-                            exeUrl = dl;
-                            exeName = name;
-                            exeSize = sz;
-                        }
+                        if (isSetup && isStandalone) standaloneSetup = cand;
+                        else if (isSetup) setup = cand;
+                        else if (isStandalone) standaloneExe = cand;
+                        else if (name.Equals("SnipTen.exe", StringComparison.OrdinalIgnoreCase) || exe == null) exe = cand;
                     }
                 }
             }
 
-            string? chosenUrl;
-            string? chosenName;
-            long chosenSize;
-            if (IsStandaloneBuild)
-            {
-                chosenUrl = standaloneSetupUrl ?? standaloneExeUrl ?? setupUrl ?? exeUrl;
-                chosenName = standaloneSetupUrl != null ? standaloneSetupName
-                    : standaloneExeUrl != null ? standaloneExeName
-                    : setupUrl != null ? setupName : exeName;
-                chosenSize = standaloneSetupUrl != null ? standaloneSetupSize
-                    : standaloneExeUrl != null ? standaloneExeSize
-                    : setupUrl != null ? setupSize : exeSize;
-            }
-            else
-            {
-                chosenUrl = setupUrl ?? exeUrl ?? standaloneSetupUrl ?? standaloneExeUrl;
-                chosenName = setupUrl != null ? setupName
-                    : exeUrl != null ? exeName
-                    : standaloneSetupUrl != null ? standaloneSetupName : standaloneExeName;
-                chosenSize = setupUrl != null ? setupSize
-                    : exeUrl != null ? exeSize
-                    : standaloneSetupUrl != null ? standaloneSetupSize : standaloneExeSize;
-            }
+            AssetCandidate? chosen = IsStandaloneBuild
+                ? standaloneSetup ?? standaloneExe ?? setup ?? exe
+                : setup ?? exe ?? standaloneSetup ?? standaloneExe;
 
             if (remoteVersion > CurrentVersion)
             {
+                string? expectedSha256 = chosen?.ApiSha256;
+                if (chosen != null && !string.IsNullOrWhiteSpace(sha256SumsUrl))
+                {
+                    var sums = await TryFetchSha256SumsAsync(sha256SumsUrl, ct);
+                    if (sums.TryGetValue(chosen.Name, out var sumsHash))
+                    {
+                        if (!string.IsNullOrWhiteSpace(expectedSha256) &&
+                            !string.Equals(expectedSha256, sumsHash, StringComparison.OrdinalIgnoreCase))
+                        {
+                            // API digest and SHA256SUMS.txt disagree -> refuse to trust either
+                            expectedSha256 = null;
+                        }
+                        else
+                        {
+                            expectedSha256 = sumsHash;
+                        }
+                    }
+                }
+
+                var localizedNotes = await TryFetchLocalizedNotesAsync(releaseNotesJsonUrl, tagName, ct);
+
                 return new UpdateCheckResult
                 {
                     Status = UpdateCheckStatus.UpdateAvailable,
@@ -204,10 +240,12 @@ public sealed class UpdateService
                         Version = remoteVersion,
                         TagName = tagName,
                         ReleaseNotes = body.Trim(),
+                        LocalizedNotes = localizedNotes,
                         ReleasePageUrl = htmlUrl,
-                        DownloadUrl = chosenUrl,
-                        AssetFileName = chosenName,
-                        AssetSizeBytes = chosenSize
+                        DownloadUrl = chosen?.Url,
+                        AssetFileName = chosen?.Name,
+                        AssetSizeBytes = chosen?.Size ?? 0,
+                        ExpectedSha256 = expectedSha256
                     }
                 };
             }
@@ -232,36 +270,62 @@ public sealed class UpdateService
         if (string.IsNullOrWhiteSpace(info.DownloadUrl))
             throw new InvalidOperationException("No downloadable asset found in this release.");
 
-        string safeName = string.IsNullOrWhiteSpace(info.AssetFileName)
+        if (!IsValidSha256Hex(info.ExpectedSha256))
+            throw new UpdateVerificationException("CHECKSUM_MISSING", "Release SHA-256 checksum is missing.");
+
+        string safeName = Path.GetFileName(string.IsNullOrWhiteSpace(info.AssetFileName)
             ? $"SnipTenSetup_{info.Version}.exe"
-            : info.AssetFileName;
+            : info.AssetFileName);
 
-        string tempDir = Path.Combine(Path.GetTempPath(), "SnipTenUpdate");
-        Directory.CreateDirectory(tempDir);
-        string destPath = Path.Combine(tempDir, safeName);
+        string targetDir = GetSecureUpdateDirectory();
+        string tempPath = Path.Combine(targetDir, $"{safeName}.{Guid.NewGuid():N}.downloading");
+        string destPath = Path.Combine(targetDir, safeName);
 
-        using var response = await Http.GetAsync(info.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
-        response.EnsureSuccessStatusCode();
-
-        long total = response.Content.Headers.ContentLength ?? info.AssetSizeBytes;
-        await using var input = await response.Content.ReadAsStreamAsync(ct);
-        await using var output = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-
-        byte[] buffer = new byte[81920];
-        long downloaded = 0;
-        int read;
-        while ((read = await input.ReadAsync(buffer, ct)) > 0)
+        try
         {
-            await output.WriteAsync(buffer.AsMemory(0, read), ct);
-            downloaded += read;
-            progress?.Report(new UpdateDownloadProgress(downloaded, total));
-        }
+            using var response = await Http.GetAsync(info.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+            response.EnsureSuccessStatusCode();
 
-        return destPath;
+            long total = response.Content.Headers.ContentLength ?? info.AssetSizeBytes;
+            await using (var input = await response.Content.ReadAsStreamAsync(ct))
+            await using (var output = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                byte[] buffer = new byte[81920];
+                long downloaded = 0;
+                int read;
+                while ((read = await input.ReadAsync(buffer, ct)) > 0)
+                {
+                    await output.WriteAsync(buffer.AsMemory(0, read), ct);
+                    downloaded += read;
+                    progress?.Report(new UpdateDownloadProgress(downloaded, total));
+                }
+            }
+
+            if (!await VerifyFileSha256Async(tempPath, info.ExpectedSha256!, ct))
+            {
+                TryDeleteFile(tempPath);
+                throw new UpdateVerificationException("CHECKSUM_MISMATCH", "Downloaded update failed SHA-256 integrity check.");
+            }
+
+            File.Move(tempPath, destPath, overwrite: true);
+            return destPath;
+        }
+        catch
+        {
+            TryDeleteFile(tempPath);
+            throw;
+        }
     }
 
     public static void LaunchUpdateAndExit(string downloadedFilePath, UpdateInfo info, Action exitCurrentApp)
     {
+        // Re-verify SHA-256 immediately before executing the downloaded updater
+        if (!IsValidSha256Hex(info.ExpectedSha256) || !VerifyFileSha256(downloadedFilePath, info.ExpectedSha256!))
+        {
+            TryDeleteFile(downloadedFilePath);
+            throw new UpdateVerificationException("CHECKSUM_MISMATCH", "Update file integrity check failed before launch.");
+        }
+
         string? currentExe = Environment.ProcessPath;
         string installDir = !string.IsNullOrEmpty(currentExe)
             ? Path.GetDirectoryName(currentExe) ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "SnipTen")
@@ -280,8 +344,9 @@ public sealed class UpdateService
         }
         else if (!string.IsNullOrEmpty(currentExe))
         {
-            // Portable direct-exe swap script
-            string scriptPath = Path.Combine(Path.GetTempPath(), "SnipTenUpdate", "apply_update.cmd");
+            // Keep portable update script in the same secure update directory (Admin-only ACL when elevated)
+            string secureDir = GetSecureUpdateDirectory();
+            string scriptPath = Path.Combine(secureDir, "apply_update.cmd");
             string script = $"""
                 @echo off
                 :waitloop
@@ -306,6 +371,224 @@ public sealed class UpdateService
         }
 
         exitCurrentApp();
+    }
+
+    /// <summary>
+    /// Returns a secure directory for storing downloaded updates.
+    /// When running as Administrator, downloads go into %ProgramData%\SnipTen\Updates with a strict
+    /// SYSTEM + Administrators-only NTFS ACL so non-admin processes cannot tamper with or swap the updater.
+    /// </summary>
+    public static string GetSecureUpdateDirectory()
+    {
+        if (ElevationService.IsRunningAsAdmin)
+        {
+            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SnipTen");
+            string dir = Path.Combine(root, "Updates");
+            Directory.CreateDirectory(dir);
+            ApplyAdminOnlyDirectoryAcl(dir);
+            return dir;
+        }
+        else
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SnipTen", "Updates");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+    }
+
+    private static void ApplyAdminOnlyDirectoryAcl(string dirPath)
+    {
+        var dirInfo = new DirectoryInfo(dirPath);
+        var sec = new DirectorySecurity();
+        sec.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+
+        var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        var adminsSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+
+        sec.AddAccessRule(new FileSystemAccessRule(
+            systemSid,
+            FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+
+        sec.AddAccessRule(new FileSystemAccessRule(
+            adminsSid,
+            FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+
+        try { sec.SetOwner(adminsSid); } catch { }
+        dirInfo.SetAccessControl(sec);
+    }
+
+    public static string? ParseSha256Digest(string? digest)
+    {
+        if (string.IsNullOrWhiteSpace(digest)) return null;
+        string s = digest.Trim();
+        if (s.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+            s = s[7..].Trim();
+        return IsValidSha256Hex(s) ? s.ToLowerInvariant() : null;
+    }
+
+    public static Dictionary<string, string> ParseSha256Sums(string content)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(content)) return result;
+
+        foreach (string rawLine in content.Split('\n'))
+        {
+            string line = rawLine.Trim();
+            if (string.IsNullOrEmpty(line) || line.StartsWith('#')) continue;
+
+            // Format: "<64-hex>  <filename>" or "<64-hex> *<filename>"
+            int splitIdx = line.IndexOfAny([' ', '\t']);
+            if (splitIdx != 64) continue;
+
+            string hash = line[..64];
+            if (!IsValidSha256Hex(hash)) continue;
+
+            string name = line[(splitIdx + 1)..].Trim().TrimStart('*');
+            name = Path.GetFileName(name);
+            if (!string.IsNullOrWhiteSpace(name))
+                result[name] = hash.ToLowerInvariant();
+        }
+
+        return result;
+    }
+
+    public static bool IsValidSha256Hex(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex) || hex.Length != 64) return false;
+        foreach (char c in hex)
+        {
+            bool isHex = (c is >= '0' and <= '9') || (c is >= 'a' and <= 'f') || (c is >= 'A' and <= 'F');
+            if (!isHex) return false;
+        }
+        return true;
+    }
+
+    public static async Task<bool> VerifyFileSha256Async(string filePath, string expectedSha256Hex, CancellationToken ct = default)
+    {
+        if (!File.Exists(filePath) || !IsValidSha256Hex(expectedSha256Hex)) return false;
+        await using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+        byte[] actual = await SHA256.HashDataAsync(fs, ct);
+        byte[] expected = Convert.FromHexString(expectedSha256Hex);
+        return CryptographicOperations.FixedTimeEquals(actual, expected);
+    }
+
+    public static bool VerifyFileSha256(string filePath, string expectedSha256Hex)
+    {
+        if (!File.Exists(filePath) || !IsValidSha256Hex(expectedSha256Hex)) return false;
+        using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        byte[] actual = SHA256.HashData(fs);
+        byte[] expected = Convert.FromHexString(expectedSha256Hex);
+        return CryptographicOperations.FixedTimeEquals(actual, expected);
+    }
+
+    private static async Task<Dictionary<string, string>> TryFetchSha256SumsAsync(string url, CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await Http.GetAsync(url, ct);
+            if (!resp.IsSuccessStatusCode) return new(StringComparer.OrdinalIgnoreCase);
+            string text = await resp.Content.ReadAsStringAsync(ct);
+            return ParseSha256Sums(text);
+        }
+        catch
+        {
+            return new(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    private static async Task<Dictionary<string, string>> TryFetchLocalizedNotesAsync(
+        string? releaseNotesAssetUrl, string tagName, CancellationToken ct)
+    {
+        // 1. Prefer the release-notes.json asset attached directly to this GitHub Release
+        if (!string.IsNullOrWhiteSpace(releaseNotesAssetUrl))
+        {
+            try
+            {
+                using var resp = await Http.GetAsync(releaseNotesAssetUrl, ct);
+                if (resp.IsSuccessStatusCode)
+                {
+                    string json = await resp.Content.ReadAsStringAsync(ct);
+                    var parsed = ParseLocalizedNotesJson(json, tagName);
+                    if (parsed.Count > 0) return parsed;
+                }
+            }
+            catch { }
+        }
+
+        // 2. Fallback: fetch multi-language changelog catalog from the repository
+        try
+        {
+            using var resp = await Http.GetAsync(RawChangelogsFallbackUrl, ct);
+            if (resp.IsSuccessStatusCode)
+            {
+                string json = await resp.Content.ReadAsStringAsync(ct);
+                return ParseLocalizedNotesJson(json, tagName);
+            }
+        }
+        catch { }
+
+        return new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public static Dictionary<string, string> ParseLocalizedNotesJson(string json, string? tagName = null)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(json)) return result;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return result;
+
+            // Supports either flat { "ru": "...", "en": "..." } or nested { "v1.0.6": { "ru": "...", "en": "..." } }
+            JsonElement target = root;
+            if (!string.IsNullOrWhiteSpace(tagName) &&
+                root.TryGetProperty(tagName, out var tagObj) &&
+                tagObj.ValueKind == JsonValueKind.Object)
+            {
+                target = tagObj;
+            }
+
+            foreach (var prop in target.EnumerateObject())
+            {
+                if (prop.Value.ValueKind == JsonValueKind.String)
+                {
+                    string val = prop.Value.GetString()?.Trim() ?? "";
+                    if (!string.IsNullOrEmpty(val))
+                        result[prop.Name] = val;
+                }
+                else if (prop.Value.ValueKind == JsonValueKind.Array)
+                {
+                    var lines = new List<string>();
+                    foreach (var item in prop.Value.EnumerateArray())
+                    {
+                        if (item.ValueKind == JsonValueKind.String)
+                        {
+                            string line = item.GetString()?.Trim() ?? "";
+                            if (!string.IsNullOrEmpty(line))
+                                lines.Add(line.StartsWith("- ", StringComparison.Ordinal) ? line : $"- {line}");
+                        }
+                    }
+                    if (lines.Count > 0)
+                        result[prop.Name] = string.Join("\n", lines);
+                }
+            }
+        }
+        catch { }
+
+        return result;
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); } catch { }
     }
 
     private static bool TryParseTagVersion(string tag, out Version version)

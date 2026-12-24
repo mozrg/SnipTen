@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "1.0.5",
+    [string]$Version = "1.0.6",
     [switch]$SelfContained,
     [switch]$BuildAll
 )
@@ -63,6 +63,15 @@ if ($BuildAll) {
 } else {
     Build-Flavor ([bool]$SelfContained)
 }
+
+# Generate SHA256SUMS.txt for strict updater integrity verification
+$sumsPath = Join-Path $outDir "SHA256SUMS.txt"
+$exeFiles = Get-ChildItem $outDir -Filter "*.exe" | Sort-Object Name
+$sumLines = foreach ($f in $exeFiles) {
+    $hash = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$hash  $($f.Name)"
+}
+Set-Content -Path $sumsPath -Value ($sumLines -join "`n") -Encoding UTF8
 
 Write-Host "`nRelease artifacts ready in $outDir :" -ForegroundColor Green
 Get-ChildItem $outDir | Select-Object Name, Length

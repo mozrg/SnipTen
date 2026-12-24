@@ -286,12 +286,7 @@
                                 <Button x:Name="BtnRestartAsAdmin"
                                         Style="{StaticResource FluentButtonStyle}"
                                         Content="{DynamicResource SettingsAdminRestartBtn}"
-                                        Margin="0,0,10,0"
                                         Click="BtnRestartAsAdmin_Click"/>
-                                <CheckBox x:Name="ToggleRunAsAdmin"
-                                          Style="{StaticResource FluentToggleSwitchStyle}"
-                                          VerticalAlignment="Center"
-                                          Click="ToggleRunAsAdmin_Click"/>
                             </StackPanel>
                         </Grid>
                     </Border>

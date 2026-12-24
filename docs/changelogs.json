@@ -1,0 +1,201 @@
+{
+  "v1.0.6": {
+    "ru": [
+      "Убран автозапуск от имени администратора через Планировщик задач — оставлен только безопасный ручной перезапуск с запросом UAC.",
+      "Добавлено автоматическое удаление ранее созданной задачи SnipTenAutoStart при обновлении и запуске.",
+      "Добавлена обязательная проверка SHA-256 перед запуском обновления; при работе от администратора обновления загружаются в папку %ProgramData%\\SnipTen\\Updates с правами записи только для администраторов и SYSTEM.",
+      "Логи обновлений в окне обновления теперь отображаются на выбранном языке приложения (6 языков).",
+      "Обновлён README со скриншотами и ссылкой на сайт."
+    ],
+    "en": [
+      "Removed elevated Task Scheduler autostart — kept manual UAC relaunch only to prevent privilege escalation from user-writable %LOCALAPPDATA%.",
+      "Automatically deletes any legacy SnipTenAutoStart scheduled task during update and startup.",
+      "Added mandatory SHA-256 verification before executing updates; when elevated, updates download into an Administrators/SYSTEM-only ACL folder (%ProgramData%\\SnipTen\\Updates).",
+      "In-app update release notes now display in the app's selected language (6 languages).",
+      "Updated README with real screenshots and live website link."
+    ],
+    "uk": [
+      "Прибрано автозапуск від імені адміністратора через Планувальник завдань — залишено лише безпечний ручний перезапуск із запитом UAC.",
+      "Додано автоматичне видалення раніше створеного завдання SnipTenAutoStart під час оновлення й запуску.",
+      "Додано обов'язкову перевірку SHA-256 перед запуском оновлення; у режимі адміністратора файли завантажуються в папку %ProgramData%\\SnipTen\\Updates із доступом на запис лише для адміністраторів і SYSTEM.",
+      "Список змін у вікні оновлення тепер показується обраною мовою додатка (6 мов).",
+      "Оновлено README зі скриншотами та посиланням на сайт."
+    ],
+    "de": [
+      "Erhöhten Autostart über die Aufgabenplanung entfernt – nur noch manueller UAC-Neustart zur Vermeidung von Rechteausweitung aus %LOCALAPPDATA%.",
+      "Löscht automatisch jede zuvor erstellte Aufgabe SnipTenAutoStart beim Update und Start.",
+      "Verpflichtende SHA-256-Prüfung vor dem Start von Updates hinzugefügt; im Admin-Modus werden Updates in einen Ordner mit Schreibrechten nur für Administratoren und SYSTEM (%ProgramData%\\SnipTen\\Updates) geladen.",
+      "Update-Hinweise in der App erscheinen jetzt in der gewählten App-Sprache (6 Sprachen).",
+      "README mit echten Screenshots und Website-Link aktualisiert."
+    ],
+    "es": [
+      "Eliminado el autoinicio elevado mediante el Programador de tareas; se mantiene solo el reinicio manual con UAC por seguridad.",
+      "Elimina automáticamente cualquier tarea previa SnipTenAutoStart al actualizar e iniciar.",
+      "Añadida verificación obligatoria SHA-256 antes de ejecutar actualizaciones; en modo administrador se descargan en %ProgramData%\\SnipTen\\Updates con permisos solo para Administradores y SYSTEM.",
+      "Las notas de actualización dentro de la app se muestran en el idioma seleccionado (6 idiomas).",
+      "README actualizado con capturas reales y enlace al sitio web."
+    ],
+    "fr": [
+      "Suppression du démarrage automatique élevé via le Planificateur de tâches — seule la relance manuelle avec UAC est conservée par sécurité.",
+      "Suppression automatique de toute ancienne tâche SnipTenAutoStart lors de la mise à jour et du démarrage.",
+      "Vérification SHA-256 obligatoire avant le lancement des mises à jour ; en mode administrateur, téléchargement dans %ProgramData%\\SnipTen\\Updates avec droits d'écriture réservés aux Administrateurs et SYSTEM.",
+      "Les notes de mise à jour s'affichent désormais dans la langue choisie dans l'application (6 langues).",
+      "README mis à jour avec de vraies captures d'écran et le lien vers le site."
+    ]
+  },
+  "v1.0.5": {
+    "ru": [
+      "Исправлен сбой открытия меню трея по ПКМ (имя иконки щита в TrayMenuWindow.xaml).",
+      "Исправлен ручной запуск SnipTen «От имени администратора» при уже работающей обычной копии в трее."
+    ],
+    "en": [
+      "Fixed tray right-click menu crash (shield icon resource name in TrayMenuWindow.xaml).",
+      "Fixed launching SnipTen as Administrator while a standard instance is already running in the tray."
+    ],
+    "uk": [
+      "Виправлено збій відкриття меню трею по ПКМ.",
+      "Виправлено запуск SnipTen від імені адміністратора, коли в треї вже працює звичайна копія."
+    ],
+    "de": [
+      "Absturz beim Rechtsklick auf das Tray-Menü behoben.",
+      "Start von SnipTen als Administrator bei bereits laufender Standardinstanz im Tray behoben."
+    ],
+    "es": [
+      "Corregido el fallo al abrir el menú de la bandeja con clic derecho.",
+      "Corregido el inicio de SnipTen como administrador cuando ya había una instancia normal en la bandeja."
+    ],
+    "fr": [
+      "Correction du plantage du menu clic droit dans la barre des tâches.",
+      "Correction du lancement de SnipTen en administrateur lorsqu'une instance standard tourne déjà."
+    ]
+  },
+  "v1.0.4": {
+    "ru": [
+      "Добавлен режим для игр (перезапуск от имени администратора) для игр, запущенных с повышенными правами.",
+      "Возврат фокуса в игру после быстрого копирования или отмены выделения.",
+      "Добавлен фолбэк-подхват снимка из буфера для обычного режима."
+    ],
+    "en": [
+      "Added Game Mode (restart as Administrator) for Administrator-elevated games.",
+      "Restores focus back to the game after quick copy or cancel.",
+      "Added non-admin PrintScreen clipboard fallback for elevated games."
+    ],
+    "uk": [
+      "Додано режим для ігор (перезапуск від адміністратора).",
+      "Повернення фокуса в гру після копіювання або скасування.",
+      "Додано резервне підхоплення знімка з буфера для звичайного режиму."
+    ],
+    "de": [
+      "Spielemodus (Neustart als Administrator) für Spiele mit Admin-Rechten hinzugefügt.",
+      "Gibt den Fokus nach Kopieren oder Abbrechen an das Spiel zurück.",
+      "Zwischenablage-Fallback für PrintScreen ohne Admin-Rechte hinzugefügt."
+    ],
+    "es": [
+      "Añadido modo juegos (reinicio como administrador) para juegos elevados.",
+      "Devuelve el foco al juego tras copiar o cancelar.",
+      "Añadido respaldo de portapapeles para PrintScreen sin permisos de administrador."
+    ],
+    "fr": [
+      "Ajout du mode jeu (relance en administrateur) pour les jeux lancés en admin.",
+      "Restaure le focus sur le jeu après copie ou annulation.",
+      "Ajout d'une capture de secours via le presse-papiers hors mode admin."
+    ]
+  },
+  "v1.0.3": {
+    "ru": [
+      "Автоматическая перезапись автосохранённых файлов в Screenshots после «Автоскрытия личных данных» и правок.",
+      "Периодическая фоновая проверка обновлений каждые 30 минут с отложенным показом во время игр.",
+      "Ядерная регистрация RegisterHotKey в паре с хуком и предупреждение про онлайн-перевод в окне OCR.",
+      "Исправление захвата на нескольких мониторах со смешанным DPI, автотесты xUnit, лицензия MIT и Standalone-сборки без .NET."
+    ],
+    "en": [
+      "Automatically overwrites auto-saved files in Screenshots after Auto-Redact PII and edits.",
+      "Periodic background update checks every 30 minutes, deferred during fullscreen games.",
+      "Added RegisterHotKey companion, online translation privacy notice in OCR window, mixed-DPI monitor fixes, xUnit tests, MIT license, and Standalone no-.NET builds."
+    ],
+    "uk": [
+      "Автоматичне перезаписування файлів у Screenshots після автоприховування даних і правок.",
+      "Періодична перевірка оновлень кожні 30 хвилин, попередження про онлайн-переклад, виправлення змішаного DPI, тести xUnit, ліцензія MIT та Standalone-збірки без .NET."
+    ],
+    "de": [
+      "Automatisches Überschreiben gespeicherter Screenshots nach Auto-Schwärzung und Bearbeitungen.",
+      "Periodische Update-Prüfung alle 30 Min., Datenschutzhinweis für Online-Übersetzung, Mixed-DPI-Fix, xUnit-Tests, MIT-Lizenz und Standalone-Builds ohne .NET."
+    ],
+    "es": [
+      "Sobrescritura automática de archivos en Screenshots tras ocultar datos o editar.",
+      "Comprobación periódica de actualizaciones cada 30 min, aviso de traducción online, corrección multi-DPI, pruebas xUnit, licencia MIT y compilación Standalone sin .NET."
+    ],
+    "fr": [
+      "Écrasement automatique des fichiers dans Screenshots après masquage ou édition.",
+      "Vérification périodique des mises à jour toutes les 30 min, avis de traduction en ligne, correctif multi-DPI, tests xUnit, licence MIT et versions Standalone sans .NET."
+    ]
+  },
+  "v1.0.2": {
+    "ru": [
+      "Назначение любых клавиш и любых комбинаций для горячих клавиш.",
+      "Исправлена настройка лупы и пипетки HEX, убраны лаги в «Красивом экспорте».",
+      "Добавлены 6 языков интерфейса и выбор языка на шаге 0 установщика."
+    ],
+    "en": [
+      "Bind any key and any modifier combination for global hotkeys.",
+      "Fixed magnifier loupe setting and eliminated lag in Beautify Export.",
+      "Added 6 UI languages and Step-0 language picker in the installer."
+    ],
+    "uk": [
+      "Призначення будь-яких клавіш і комбінацій.",
+      "Виправлено лупу та прибрано лаги у «Гарному експорті», додано 6 мов і крок 0 в інсталяторі."
+    ],
+    "de": [
+      "Beliebige Tasten und Kombinationen als Tastenkürzel.",
+      "Lupen-Einstellung behoben, Beautify-Export ruckelfrei gemacht, 6 Sprachen und Schritt 0 im Installer."
+    ],
+    "es": [
+      "Cualquier tecla y combinación para atajos globales.",
+      "Corregida la lupa, exportación estilizada sin lag, 6 idiomas y paso 0 en el instalador."
+    ],
+    "fr": [
+      "Toutes touches et combinaisons pour les raccourcis globaux.",
+      "Loupe corrigée, Export soigné fluide, 6 langues et étape 0 dans l'installeur."
+    ]
+  },
+  "v1.0.1": {
+    "ru": [
+      "Свои горячие клавиши, линейка в пикселях, QR-сканер, автоскрытие личных данных через OCR, «Красивый экспорт» и зум-лупа на колёсико."
+    ],
+    "en": [
+      "Custom hotkeys, pixel ruler, QR code reader, one-click OCR personal data redaction, Beautify Export, and wheel-zoomable loupe."
+    ],
+    "uk": [
+      "Власні клавіші, лінійка в пікселях, QR-сканер, автоприховування даних через OCR, гарний експорт і зум-лупа."
+    ],
+    "de": [
+      "Eigene Tastenkürzel, Pixellineal, QR-Scanner, Ein-Klick-OCR-Schwärzung, Beautify-Export und Mausrad-Zoomlupe."
+    ],
+    "es": [
+      "Atajos propios, regla en píxeles, lector QR, ocultación de datos por OCR, exportación estilizada y lupa con zoom."
+    ],
+    "fr": [
+      "Raccourcis personnalisés, règle en pixels, lecteur QR, masquage OCR en 1 clic, Export soigné et loupe zoomable."
+    ]
+  },
+  "v1.0.0": {
+    "ru": [
+      "Первый релиз SnipTen: 5 режимов захвата, быстрая разметка на экране, полный редактор, офлайн-OCR с переводом, 7 форматов сохранения, установщик и ~6 МБ ОЗУ в трее."
+    ],
+    "en": [
+      "Initial SnipTen release: 5 capture modes, on-screen quick markup, full editor, offline OCR + translation, 7 export formats, installer, and ~6 MB tray RAM."
+    ],
+    "uk": [
+      "Перший реліз SnipTen: 5 режимів захоплення, швидка розмітка, повний редактор, офлайн-OCR, 7 форматів, інсталятор і ~6 МБ ОЗП у треї."
+    ],
+    "de": [
+      "Erstes SnipTen-Release: 5 Aufnahmemodi, Direkt-Markup, voller Editor, Offline-OCR, 7 Formate, Installer und ~6 MB Tray-RAM."
+    ],
+    "es": [
+      "Primer lanzamiento de SnipTen: 5 modos de captura, anotación en pantalla, editor completo, OCR local, 7 formatos, instalador y ~6 MB de RAM."
+    ],
+    "fr": [
+      "Première version de SnipTen : 5 modes de capture, annotation à l'écran, éditeur complet, OCR hors ligne, 7 formats, installeur et ~6 Mo de RAM."
+    ]
+  }
+}

@@ -324,6 +324,7 @@ internal static class InstallEngine
             CreateShortcut(StartMenuShortcutPath, exePath, "SnipTen — Быстрые скриншоты и редактор");
 
         progress.Report((92, "Регистрация в Windows..."));
+        RemoveLegacyElevatedAutostartTask();
         RegisterUninstallEntry(dir, exePath, uninstallerPath);
         SetAutostart(exePath, options.StartWithWindows);
 
@@ -351,6 +352,9 @@ internal static class InstallEngine
             try { File.Copy(selfPath, uninstallerPath, overwrite: true); } catch { }
             RegisterUninstallEntry(targetDir, exePath, uninstallerPath);
         }
+
+        progress.Report((80, "Очистка устаревших задач..."));
+        RemoveLegacyElevatedAutostartTask();
 
         progress.Report((90, "Запуск обновлённого SnipTen..."));
         LaunchApp(exePath);
@@ -513,26 +517,31 @@ internal static class InstallEngine
     {
         try
         {
+            RemoveLegacyElevatedAutostartTask();
             using var key = Registry.CurrentUser.OpenSubKey(RunRegKey, writable: true);
             if (key == null) return;
             if (enabled && !string.IsNullOrWhiteSpace(exePath))
                 key.SetValue(AppName, $"\"{exePath}\" --minimized");
             else
-            {
                 key.DeleteValue(AppName, throwOnMissingValue: false);
-                try
-                {
-                    using var p = Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "schtasks.exe",
-                        Arguments = "/Delete /TN \"SnipTenAutoStart\" /F",
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    });
-                    p?.WaitForExit(3000);
-                }
-                catch { }
-            }
+        }
+        catch { }
+    }
+
+    private static void RemoveLegacyElevatedAutostartTask()
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo
+            {
+                FileName = "schtasks.exe",
+                Arguments = "/Delete /TN \"SnipTenAutoStart\" /F",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+            p?.WaitForExit(3500);
         }
         catch { }
     }

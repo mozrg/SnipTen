@@ -42,6 +42,7 @@ public sealed class SettingsService
                     if (string.IsNullOrWhiteSpace(loaded.AutoSaveFolder))
                         loaded.AutoSaveFolder = AppSettings.GetDefaultScreenshotsFolder();
                     loaded.EnsureHotkeysInitialized(migratedFromLegacy: !hasCustomHotkeys);
+                    loaded.RunAsAdminForGames = false;
                     loaded.StartWithWindows = IsAutostartEnabledInRegistry();
                     return loaded;
                 }
@@ -66,7 +67,7 @@ public sealed class SettingsService
 
         try
         {
-            ApplyAutostart(Current.StartWithWindows, Current.RunAsAdminForGames);
+            ApplyAutostart(Current.StartWithWindows);
             var json = JsonSerializer.Serialize(Current, JsonOptions);
             File.WriteAllText(_settingsPath, json);
         }
@@ -82,37 +83,25 @@ public sealed class SettingsService
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: false);
             var val = key?.GetValue(AutostartValueName) as string;
-            if (!string.IsNullOrWhiteSpace(val)) return true;
+            return !string.IsNullOrWhiteSpace(val);
         }
-        catch { }
-
-        return ElevationService.IsElevatedAutostartTaskPresent();
+        catch
+        {
+            return false;
+        }
     }
 
-    private static void ApplyAutostart(bool enabled, bool runAsAdminForGames)
+    private static void ApplyAutostart(bool enabled)
     {
         try
         {
-            var exePath = Environment.ProcessPath;
-            if (enabled && runAsAdminForGames && ElevationService.IsRunningAsAdmin && !string.IsNullOrWhiteSpace(exePath))
-            {
-                // Use Task Scheduler with RL HIGHEST so elevated autostart launches cleanly without UAC on every reboot
-                if (ElevationService.ConfigureElevatedAutostartTask(true, exePath))
-                {
-                    using var runKey = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: true);
-                    runKey?.DeleteValue(AutostartValueName, throwOnMissingValue: false);
-                    return;
-                }
-            }
-
-            if (ElevationService.IsRunningAsAdmin)
-                ElevationService.ConfigureElevatedAutostartTask(false, exePath);
-
+            // Standard per-user non-elevated autostart only (never create elevated scheduled tasks in %LOCALAPPDATA%)
             using var key = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: true);
             if (key == null) return;
 
             if (enabled)
             {
+                var exePath = Environment.ProcessPath;
                 if (!string.IsNullOrWhiteSpace(exePath))
                 {
                     key.SetValue(AutostartValueName, $"\"{exePath}\" --minimized");
