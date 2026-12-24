@@ -52,21 +52,39 @@ public partial class App : WpfApplication
         SetupExceptionLogging();
         ElevationService.WaitForPreviousProcessIfRequested(e.Args);
 
-        _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
-        if (!createdNew)
+        bool earlyPreviewMode = e.Args.Any(a => a.StartsWith("--preview-", StringComparison.OrdinalIgnoreCase));
+        if (!earlyPreviewMode)
         {
+            bool createdNew = TryAcquireSingleInstanceMutex();
+            if (!createdNew)
+            {
+                // If user explicitly launched SnipTen as Administrator while a non-admin instance was running in tray,
+                // cleanly take over instead of silently exiting!
+                if (ElevationService.IsRunningAsAdmin && ElevationService.TryReplaceExistingNonAdminInstances())
+                {
+                    createdNew = TryAcquireSingleInstanceMutex();
+                }
+            }
+
+            if (!createdNew)
+            {
+                try
+                {
+                    using var existingEvent = EventWaitHandle.OpenExisting(WakeEventName);
+                    existingEvent.Set();
+                }
+                catch { }
+                Shutdown();
+                return;
+            }
+
             try
             {
-                using var existingEvent = EventWaitHandle.OpenExisting(WakeEventName);
-                existingEvent.Set();
+                _wakeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, WakeEventName);
+                StartWakeListener();
             }
             catch { }
-            Shutdown();
-            return;
         }
-
-        _wakeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, WakeEventName);
-        StartWakeListener();
 
         _settingsService = new SettingsService();
         _localization = new LocalizationService();
@@ -202,6 +220,31 @@ public partial class App : WpfApplication
         if (!previewSettings && !previewToast && !previewTray && !previewOcr && !previewBeautify && !previewQr)
         {
             StartBackgroundUpdateScheduler();
+        }
+    }
+
+    private bool TryAcquireSingleInstanceMutex()
+    {
+        try
+        {
+            _singleInstanceMutex?.Dispose();
+            _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
+            if (!createdNew)
+            {
+                _singleInstanceMutex.Dispose();
+                _singleInstanceMutex = null;
+            }
+            return createdNew;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Mutex already owned by an elevated SnipTen instance
+            _singleInstanceMutex = null;
+            return false;
+        }
+        catch
+        {
+            return true;
         }
     }
 

@@ -53,6 +53,43 @@ public static class ElevationService
     }
 
     /// <summary>
+    /// When an Administrator instance of SnipTen starts while a non-admin instance is already in the tray,
+    /// cleanly shuts down the older non-admin SnipTen process(es) so the elevated instance can take over.
+    /// </summary>
+    public static bool TryReplaceExistingNonAdminInstances()
+    {
+        if (!IsRunningAsAdmin) return false;
+        bool replacedAny = false;
+        int myPid = Environment.ProcessId;
+        try
+        {
+            foreach (var p in Process.GetProcessesByName("SnipTen"))
+            {
+                using (p)
+                {
+                    if (p.Id == myPid) continue;
+                    try
+                    {
+                        p.CloseMainWindow();
+                        if (!p.WaitForExit(500))
+                        {
+                            p.Kill();
+                            p.WaitForExit(3000);
+                        }
+                        replacedAny = true;
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch { }
+
+        if (replacedAny)
+            Thread.Sleep(200);
+        return replacedAny;
+    }
+
+    /// <summary>
     /// Relaunches SnipTen via standard Windows UAC ("runas") so it can capture PrintScreen and show
     /// the capture overlay over Administrator-elevated games and system windows.
     /// Returns true if the user approved UAC and the elevated process started.
