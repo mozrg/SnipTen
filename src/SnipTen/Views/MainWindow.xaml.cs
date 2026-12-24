@@ -59,6 +59,7 @@ public partial class MainWindow : Window
     private readonly LocalizationService _loc;
     private readonly ThemeService _theme;
     private readonly DispatcherTimer _feedbackTimer;
+    private readonly DispatcherTimer _autoSaveSyncTimer;
 
     private double _zoom = 1.0;
     private double _targetZoom = 1.0;
@@ -67,6 +68,8 @@ public partial class MainWindow : Window
     private double _lastZoomFrameTime;
 
     private string? _lastSavedFilePath;
+    private readonly List<string> _autoSavedFilePaths = [];
+    private bool _autoSaveDirty;
     private bool _hasExpandedForEditor;
     private bool _isSpaceHeld;
     private bool _isPanning;
@@ -111,6 +114,13 @@ public partial class MainWindow : Window
         {
             _feedbackTimer.Stop();
             HideFeedbackAnimated();
+        };
+
+        _autoSaveSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+        _autoSaveSyncTimer.Tick += (_, _) =>
+        {
+            _autoSaveSyncTimer.Stop();
+            FlushAutoSaveSyncNow();
         };
 
         SourceInitialized += (_, _) => ThemeService.ApplyWindowDarkFrame(this, _theme.IsDarkActive);
@@ -207,7 +217,12 @@ public partial class MainWindow : Window
 
     public void LoadCaptureResult(CaptureResult result)
     {
+        FlushAutoSaveSyncNow();
         CancelInlineTextEdit();
+        _autoSavedFilePaths.Clear();
+        if (result.AutoSavedPaths.Count > 0)
+            _autoSavedFilePaths.AddRange(result.AutoSavedPaths);
+        _autoSaveDirty = false;
         _lastSavedFilePath = result.AutoSavedPath;
         EditorCanvas.LoadImage(result.Image, result.InitialAnnotations);
         SwitchToEditorLayout();
@@ -229,7 +244,10 @@ public partial class MainWindow : Window
     {
         try
         {
+            FlushAutoSaveSyncNow();
             CancelInlineTextEdit();
+            _autoSavedFilePaths.Clear();
+            _autoSaveDirty = false;
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
@@ -337,6 +355,9 @@ public partial class MainWindow : Window
 
     private void SwitchToEmptyLayout()
     {
+        FlushAutoSaveSyncNow();
+        _autoSavedFilePaths.Clear();
+        _autoSaveDirty = false;
         EditorCanvas.ClearDocument();
         _lastSavedFilePath = null;
         EmptyStatePanel.Visibility = Visibility.Visible;
@@ -904,7 +925,9 @@ public partial class MainWindow : Window
 
     private void OnDocumentModified()
     {
-        if (_settingsService.Current.AutoCopyAfterEdits && EditorCanvas.HasImage)
+        if (!EditorCanvas.HasImage) return;
+
+        if (_settingsService.Current.AutoCopyAfterEdits)
         {
             var composite = EditorCanvas.RenderFinalImage();
             if (composite != null)
@@ -912,6 +935,29 @@ public partial class MainWindow : Window
                 ImageExportService.CopyToClipboard(composite);
             }
         }
+
+        if (_autoSavedFilePaths.Count > 0)
+        {
+            _autoSaveDirty = true;
+            _autoSaveSyncTimer.Stop();
+            _autoSaveSyncTimer.Start();
+        }
+    }
+
+    private int FlushAutoSaveSyncNow(BitmapSource? preRendered = null)
+    {
+        _autoSaveSyncTimer.Stop();
+        if (!_autoSaveDirty || _autoSavedFilePaths.Count == 0 || !EditorCanvas.HasImage)
+            return 0;
+
+        _autoSaveDirty = false;
+        var composite = preRendered ?? EditorCanvas.RenderFinalImage();
+        if (composite == null) return 0;
+
+        int updated = ImageExportService.OverwriteSavedFiles(composite, _autoSavedFilePaths);
+        if (updated > 0)
+            UpdateSavedFileChip();
+        return updated;
     }
 
     private void OnCropModeChanged(bool isCropping)
@@ -1031,8 +1077,10 @@ public partial class MainWindow : Window
 
     private void CopyCurrentImage()
     {
+        CommitInlineTextEdit();
         var composite = EditorCanvas.RenderFinalImage();
         if (composite == null) return;
+        FlushAutoSaveSyncNow(composite);
         if (ImageExportService.CopyToClipboard(composite))
         {
             ShowFeedback(_loc["StatusCopied"]);
@@ -1226,6 +1274,11 @@ public partial class MainWindow : Window
             BeautifyExportRequested?.Invoke(img, rendered =>
             {
                 EditorCanvas.ReplaceWithRenderedImage(rendered);
+                if (_autoSavedFilePaths.Count > 0)
+                {
+                    _autoSaveDirty = true;
+                    FlushAutoSaveSyncNow(rendered);
+                }
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, FitImageToViewport);
                 ShowFeedback(_loc["StatusReady"]);
             });
@@ -1257,7 +1310,18 @@ public partial class MainWindow : Window
             else
             {
                 EditorCanvas.AddRedactionRegions(scan.Regions.Select(r => r.Bounds));
-                ShowFeedback(string.Format(_loc["AutoRedactFoundReminder"], scan.Regions.Count));
+                // Immediately overwrite auto-saved original(s) on disk so no unredacted screenshot remains in Screenshots
+                int syncedCount = 0;
+                if (_autoSavedFilePaths.Count > 0)
+                {
+                    _autoSaveDirty = true;
+                    syncedCount = FlushAutoSaveSyncNow();
+                }
+
+                string msg = syncedCount > 0
+                    ? string.Format(_loc["AutoRedactFoundUpdatedReminder"], scan.Regions.Count)
+                    : string.Format(_loc["AutoRedactFoundReminder"], scan.Regions.Count);
+                ShowFeedback(msg);
                 _feedbackTimer.Interval = TimeSpan.FromMilliseconds(4500);
                 _feedbackTimer.Stop();
                 _feedbackTimer.Start();
@@ -1277,7 +1341,11 @@ public partial class MainWindow : Window
     {
         CommitInlineTextEdit();
         var img = EditorCanvas.RenderFinalImage();
-        if (img != null) PinFloatingImageRequested?.Invoke(img);
+        if (img != null)
+        {
+            FlushAutoSaveSyncNow(img);
+            PinFloatingImageRequested?.Invoke(img);
+        }
     }
 
     private void BtnDragOut_MouseDown(object sender, WpfMouseButtonEventArgs e)
@@ -1297,6 +1365,7 @@ public partial class MainWindow : Window
             var img = EditorCanvas.RenderFinalImage();
             if (img != null)
             {
+                FlushAutoSaveSyncNow(img);
                 string? reusePath = !EditorCanvas.HasAnnotations ? _lastSavedFilePath : null;
                 DragOutService.StartImageDrag(BtnDragOut, img, reusePath);
             }
@@ -1689,6 +1758,8 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        CommitInlineTextEdit();
+        FlushAutoSaveSyncNow();
         SaveCurrentWindowBounds();
 
         if (!AllowTrueClose && _settingsService.Current.MinimizeToTrayOnClose)

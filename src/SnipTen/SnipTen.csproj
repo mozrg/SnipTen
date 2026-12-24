@@ -11,9 +11,11 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>SnipTen</AssemblyName>
     <RootNamespace>SnipTen</RootNamespace>
-    <Version>1.0.2</Version>
-    <AssemblyVersion>1.0.2.0</AssemblyVersion>
-    <FileVersion>1.0.2.0</FileVersion>
+    <Version>1.0.3</Version>
+    <AssemblyVersion>1.0.3.0</AssemblyVersion>
+    <FileVersion>1.0.3.0</FileVersion>
+    <SnipTenBuildFlavor Condition="'$(SelfContained)' == 'true'">standalone</SnipTenBuildFlavor>
+    <SnipTenBuildFlavor Condition="'$(SnipTenBuildFlavor)' == ''">framework</SnipTenBuildFlavor>
     <Product>SnipTen</Product>
     <Company>SnipTen</Company>
     <Description>SnipTen — Fast screenshot capture and annotation editor for Windows</Description>
@@ -29,6 +31,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <AssemblyMetadata Include="SnipTenBuildFlavor" Value="$(SnipTenBuildFlavor)" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
   </ItemGroup>
 

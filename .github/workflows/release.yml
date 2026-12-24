@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version number (e.g. 1.0.2)'
+        description: 'Version number (e.g. 1.0.3)'
         required: true
-        default: '1.0.2'
+        default: '1.0.3'
 
 permissions:
   contents: write
@@ -61,9 +61,13 @@ jobs:
           }
           Set-Content -Path "release_notes.md" -Value $notes -Encoding UTF8
 
-      - name: Build SnipTen & SnipTenSetup
+      - name: Run Automated Tests
         shell: pwsh
-        run: .\build-release.ps1 -Version "${{ steps.ver.outputs.version }}"
+        run: dotnet test tests/SnipTen.Tests/SnipTen.Tests.csproj -c Release
+
+      - name: Build SnipTen & SnipTenSetup (Standard + Standalone)
+        shell: pwsh
+        run: .\build-release.ps1 -Version "${{ steps.ver.outputs.version }}" -BuildAll
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -74,6 +78,8 @@ jobs:
           files: |
             release/SnipTenSetup.exe
             release/SnipTen.exe
+            release/SnipTenSetup-Standalone.exe
+            release/SnipTen-Standalone.exe
 
       - name: Sync Past Releases Notes from CHANGELOG.md
         shell: pwsh

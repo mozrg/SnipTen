@@ -38,6 +38,11 @@ public partial class App : WpfApplication
     private bool _isCapturing;
     private bool _isExiting;
     private PostCaptureBehavior _lastNonQuickBehavior = PostCaptureBehavior.OpenEditor;
+    private CancellationTokenSource? _updateSchedulerCts;
+    private DateTime _lastUpdateCheckUtc = DateTime.MinValue;
+    private string? _notifiedUpdateTag;
+    private UpdateInfo? _pendingDeferredUpdate;
+    private int _isCheckingUpdateNow;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -169,9 +174,9 @@ public partial class App : WpfApplication
             GetOrCreateMainWindow().Show();
         }
 
-        if (_settingsService.Current.AutoCheckUpdates && !previewSettings && !previewToast && !previewTray)
+        if (!previewSettings && !previewToast && !previewTray && !previewOcr && !previewBeautify && !previewQr)
         {
-            _ = CheckUpdatesInBackgroundAsync();
+            StartBackgroundUpdateScheduler();
         }
     }
 
@@ -281,7 +286,7 @@ public partial class App : WpfApplication
                 result.CopiedToClipboard = ImageExportService.CopyToClipboard(cropped);
 
             if (_settingsService.Current.AutoSaveScreenshots)
-                result.AutoSavedPath = ImageExportService.AutoSave(cropped, _settingsService.Current);
+                result.AutoSavedPaths = ImageExportService.AutoSaveAll(cropped, _settingsService.Current);
 
             if (_settingsService.Current.PostCaptureBehavior == PostCaptureBehavior.OpenEditor)
                 OpenResultInEditor(result);
@@ -425,9 +430,9 @@ public partial class App : WpfApplication
             if (outcome == CaptureOverlayOutcome.QuickCopy)
             {
                 bool copied = ImageExportService.CopyToClipboard(capturedBitmap);
-                string? autoSaved = _settingsService.Current.AutoSaveScreenshots
-                    ? ImageExportService.AutoSave(capturedBitmap, _settingsService.Current)
-                    : null;
+                var autoSavedPaths = _settingsService.Current.AutoSaveScreenshots
+                    ? ImageExportService.AutoSaveAll(capturedBitmap, _settingsService.Current)
+                    : [];
 
                 ShowToastNotification(new CaptureResult
                 {
@@ -435,7 +440,7 @@ public partial class App : WpfApplication
                     Mode = usedMode,
                     Timestamp = DateTime.Now,
                     CopiedToClipboard = copied,
-                    AutoSavedPath = autoSaved
+                    AutoSavedPaths = autoSavedPaths
                 });
                 return;
             }
@@ -456,7 +461,7 @@ public partial class App : WpfApplication
                 result.CopiedToClipboard = ImageExportService.CopyToClipboard(clipboardSource);
 
             if (_settingsService.Current.AutoSaveScreenshots)
-                result.AutoSavedPath = ImageExportService.AutoSave(clipboardSource, _settingsService.Current);
+                result.AutoSavedPaths = ImageExportService.AutoSaveAll(clipboardSource, _settingsService.Current);
 
             if (outcome == CaptureOverlayOutcome.QuickOpenEditor ||
                 _settingsService.Current.PostCaptureBehavior == PostCaptureBehavior.OpenEditor)
@@ -628,22 +633,100 @@ public partial class App : WpfApplication
         _activeToast.Show();
     }
 
-    private async Task CheckUpdatesInBackgroundAsync()
+    private void StartBackgroundUpdateScheduler()
+    {
+        _updateSchedulerCts?.Cancel();
+        _updateSchedulerCts = new CancellationTokenSource();
+        _ = RunBackgroundUpdateLoopAsync(_updateSchedulerCts.Token);
+    }
+
+    private async Task RunBackgroundUpdateLoopAsync(CancellationToken ct)
     {
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(4));
-            if (_isExiting) return;
-            var result = await _updateService.CheckForUpdatesAsync();
-            if (!_isExiting && result.Status == UpdateCheckStatus.UpdateAvailable && result.Update != null)
+            // Initial startup check (short delay so startup stays snappy)
+            await Task.Delay(TimeSpan.FromSeconds(4), ct);
+
+            bool firstAttemptDone = false;
+            while (!ct.IsCancellationRequested && !_isExiting)
             {
-                Dispatcher.Invoke(() => ShowUpdateWindow(result.Update));
+                if (_settingsService.Current.AutoCheckUpdates)
+                {
+                    // If an update was deferred while user was in a fullscreen game, surface it once fullscreen ends
+                    if (_pendingDeferredUpdate != null && !NativeMethods.IsForegroundFullscreenApp())
+                    {
+                        var deferred = _pendingDeferredUpdate;
+                        _pendingDeferredUpdate = null;
+                        _notifiedUpdateTag = deferred.TagName;
+                        _ = Dispatcher.BeginInvoke(() => ShowUpdateWindow(deferred, fromBackground: true));
+                    }
+                    else
+                    {
+                        var status = await CheckUpdatesInBackgroundAsync(ct);
+                        if (!firstAttemptDone && status == UpdateCheckStatus.Error)
+                        {
+                            // Network may still be coming up right after Windows logon — retry once after 45s
+                            firstAttemptDone = true;
+                            await Task.Delay(TimeSpan.FromSeconds(45), ct);
+                            continue;
+                        }
+                    }
+                }
+
+                firstAttemptDone = true;
+                // Re-check periodically while SnipTen stays running in the tray (every 30 minutes)
+                await Task.Delay(TimeSpan.FromMinutes(30), ct);
             }
         }
+        catch (OperationCanceledException) { }
         catch { }
     }
 
-    private void ShowUpdateWindow(UpdateInfo info)
+    private async Task<UpdateCheckStatus> CheckUpdatesInBackgroundAsync(CancellationToken ct = default)
+    {
+        if (_isExiting || !_settingsService.Current.AutoCheckUpdates)
+            return UpdateCheckStatus.UpToDate;
+
+        if (Interlocked.Exchange(ref _isCheckingUpdateNow, 1) == 1)
+            return UpdateCheckStatus.UpToDate;
+
+        try
+        {
+            _lastUpdateCheckUtc = DateTime.UtcNow;
+            var result = await _updateService.CheckForUpdatesAsync(ct);
+            if (!_isExiting && result.Status == UpdateCheckStatus.UpdateAvailable && result.Update != null)
+            {
+                string tag = result.Update.TagName;
+                if (!string.Equals(_notifiedUpdateTag, tag, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Do not interrupt active fullscreen games — defer until user exits fullscreen or opens SnipTen
+                    if (NativeMethods.IsForegroundFullscreenApp())
+                    {
+                        _pendingDeferredUpdate = result.Update;
+                    }
+                    else
+                    {
+                        _notifiedUpdateTag = tag;
+                        _pendingDeferredUpdate = null;
+                        _ = Dispatcher.BeginInvoke(() => ShowUpdateWindow(result.Update, fromBackground: true));
+                    }
+                }
+            }
+            return result.Status;
+        }
+        catch
+        {
+            return UpdateCheckStatus.Error;
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isCheckingUpdateNow, 0);
+        }
+    }
+
+    private void ShowUpdateWindow(UpdateInfo info) => ShowUpdateWindow(info, fromBackground: false);
+
+    private void ShowUpdateWindow(UpdateInfo info, bool fromBackground)
     {
         if (_isExiting) return;
         if (_updateWindow != null)
@@ -657,6 +740,12 @@ public partial class App : WpfApplication
             _updateWindow.Owner = _mainWindow;
         _updateWindow.Closed += (_, _) => _updateWindow = null;
         _updateWindow.Show();
+        if (fromBackground)
+        {
+            // Nudge topmost momentarily so background update alert is actually visible instead of hidden behind browser
+            _updateWindow.Topmost = true;
+            _updateWindow.Topmost = false;
+        }
         _updateWindow.Activate();
     }
 
@@ -679,6 +768,19 @@ public partial class App : WpfApplication
         mw.Activate();
         mw.Topmost = !mw.Topmost;
         mw.Topmost = !mw.Topmost;
+
+        if (_pendingDeferredUpdate != null)
+        {
+            var deferred = _pendingDeferredUpdate;
+            _pendingDeferredUpdate = null;
+            _notifiedUpdateTag = deferred.TagName;
+            ShowUpdateWindow(deferred, fromBackground: false);
+        }
+        else if (_settingsService.Current.AutoCheckUpdates &&
+                 (DateTime.UtcNow - _lastUpdateCheckUtc) > TimeSpan.FromMinutes(15))
+        {
+            _ = CheckUpdatesInBackgroundAsync();
+        }
     }
 
     private void ShowSettingsWindow()
@@ -748,6 +850,10 @@ public partial class App : WpfApplication
         _theme.ApplyTheme(s.Theme);
         _keyboardHook.ApplySettings(s);
         _mainWindow?.RefreshAfterSettingsChange();
+        if (s.AutoCheckUpdates && (DateTime.UtcNow - _lastUpdateCheckUtc) > TimeSpan.FromMinutes(5))
+        {
+            _ = CheckUpdatesInBackgroundAsync();
+        }
     }
 
     private void OpenScreenshotsFolder()
@@ -768,6 +874,9 @@ public partial class App : WpfApplication
         if (_isExiting) return;
         _isExiting = true;
 
+        try { _updateSchedulerCts?.Cancel(); } catch { }
+        try { _updateSchedulerCts?.Dispose(); } catch { }
+        _updateSchedulerCts = null;
         try { _wakeListenerCts?.Cancel(); } catch { }
         try { _keyboardHook?.Dispose(); } catch { }
         try { _trayIcon?.Dispose(); } catch { }

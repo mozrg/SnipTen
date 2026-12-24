@@ -2,8 +2,9 @@
   "use strict";
 
   const REPO = "mozrg/SnipTen";
-  const FALLBACK_VERSION = "1.0.2";
+  const FALLBACK_VERSION = "1.0.3";
   const FALLBACK_INSTALLER = `https://github.com/${REPO}/releases/latest/download/SnipTenSetup.exe`;
+  const FALLBACK_STANDALONE = `https://github.com/${REPO}/releases/latest/download/SnipTenSetup-Standalone.exe`;
   const FALLBACK_PORTABLE = `https://github.com/${REPO}/releases/latest/download/SnipTen.exe`;
 
   const LANG_META = {
@@ -54,7 +55,7 @@
       showHeading: "Как SnipTen выглядит и работает на самом деле",
       showSub: "Все изображения ниже — настоящие снимки окон SnipTen на Windows 10, без рисованных макетов и приукрашивания.",
       s1Title: "Автоскрытие личных данных в один клик и полный редактор",
-      s1Body: "Нажмите кнопку со щитом — SnipTen прогонит снимок через локальный OCR Windows 10, найдёт адреса почты, номера телефонов и банковских карт и закроет их пикселизацией или размытием. Каждый скрытый блок остаётся редактируемым и отменяется по Ctrl+Z. Перед отправкой всё равно стоит проверить снимок глазами, чтобы ничего не пропустить.",
+      s1Body: "Нажмите кнопку со щитом — SnipTen прогонит снимок через локальный OCR Windows 10, найдёт адреса почты, номера телефонов и банковских карт, закроет их пикселизацией или размытием и автоматически перезапишет автосохранённый файл в папке Screenshots, чтобы оригинал не оставался на диске. Каждый скрытый блок отменяется по Ctrl+Z. Перед отправкой всё равно стоит проверить снимок глазами.",
       hkBlur: "Размытие вручную",
       hkSteps: "Метки 1, 2, 3",
       hkPan: "Панорамирование",
@@ -66,8 +67,8 @@
       hkRuler: "Линейка в редакторе",
       hkHex: "Копировать HEX или размер",
       hkLoupe: "Вкл/выкл лупу",
-      s4Title: "Улучшенный OCR с переводом и чтение QR-кодов",
-      s4Body: "Перед распознаванием текста через встроенный движок Windows 10 SnipTen автоматически увеличивает мелкие шрифты и инвертирует тёмные темы для более чистого результата, а затем позволяет перевести текст на 12 языков в этом же окне. Отдельный QR-сканер считывает QR-код прямо с экрана и сразу предлагает открыть ссылку или скопировать пароль Wi-Fi.",
+      s4Title: "Улучшенный офлайн-OCR, онлайн-перевод и чтение QR-кодов",
+      s4Body: "Распознавание текста работает полностью офлайн через встроенный движок Windows 10: SnipTen увеличивает мелкие шрифты и инвертирует тёмные темы для чистого результата. Опциональный переводчик на 12 языков отправляет выбранный текст в интернет (Google Translate / MyMemory) — об этом прямо предупреждает окно OCR. QR-сканер считывает ссылки и Wi-Fi прямо с экрана.",
       hkOcr: "Распознать текст",
       hkTranslate: "Перевести",
       hkQr: "Считать QR-код",
@@ -120,11 +121,13 @@
       yes: "Да",
       no: "Нет",
       dlHeading: "Скачать SnipTen для Windows",
-      dlSub: "Установщик открывается с выбора языка (6 языков) и позволяет сразу задать тему, клавиши, режим работы и форматы сохранения ещё до первого запуска. Права администратора не требуются.",
+      dlSub: "Установщик открывается с выбора языка (6 языков) и позволяет сразу задать тему, клавиши, режим работы и форматы сохранения ещё до первого запуска. Есть версия без установки .NET (Standalone). Права администратора не требуются.",
       dlInstallerLabel: "Скачать установщик SnipTenSetup.exe",
+      dlStandaloneLabel: "Без .NET (Standalone)",
       dlPortableLabel: "Портативный SnipTen.exe",
       dlReqLabel: "Требования:",
-      dlReqText: "Windows 10 (1903+) или Windows 11 (x64),",
+      dlReqText: "Windows 10 (1903+) или Windows 11 (x64). Обычной сборке нужен",
+      dlReqStandalone: "сборка Standalone работает без него.",
       stepsTitle: "Установка и первый снимок",
       step1Title: "Откройте SnipTenSetup.exe и выберите язык",
       step1Desc: "6 языков интерфейса сразу на первом шаге. Установка в папку пользователя без прав администратора.",
@@ -171,7 +174,7 @@
       showHeading: "How SnipTen actually looks and works",
       showSub: "Every image below is a real capture of SnipTen running on Windows 10—no fake mockups.",
       s1Title: "One-click personal data redaction and a full editor",
-      s1Body: "Click the shield button to run local Windows 10 OCR and automatically blur or pixelate emails, phone numbers, and card numbers. Every redacted box remains editable and undoable with Ctrl+Z. Always review by eye before sharing to make sure OCR didn't miss anything.",
+      s1Body: "Click the shield button to run local Windows 10 OCR and automatically blur or pixelate emails, phone numbers, and card numbers—SnipTen also overwrites the auto-saved file in Screenshots so unredacted originals don't remain on disk. Every box is undoable with Ctrl+Z. Always review by eye before sharing.",
       hkBlur: "Manual blur",
       hkSteps: "Step badges 1, 2, 3",
       hkPan: "Pan canvas",
@@ -183,8 +186,8 @@
       hkRuler: "Editor ruler",
       hkHex: "Copy HEX or size",
       hkLoupe: "Toggle loupe",
-      s4Title: "Enhanced offline OCR with translation & QR code reader",
-      s4Body: "SnipTen upscales small UI text and boosts dark-theme contrast before running Windows 10's local OCR, then translates results into 12 languages in the same window. The built-in QR reader decodes screen QR codes into clickable links or Wi-Fi credentials.",
+      s4Title: "Enhanced offline OCR, optional online translation & QR reader",
+      s4Body: "Text recognition runs 100% offline via Windows 10's local OCR engine with dark-theme enhancement. The optional 12-language translator sends recognized text online (Google Translate / MyMemory), disclosed right inside the OCR window. The built-in QR reader decodes screen links and Wi-Fi credentials.",
       hkOcr: "Recognize text",
       hkTranslate: "Translate",
       hkQr: "Read QR code",
@@ -237,11 +240,13 @@
       yes: "Yes",
       no: "No",
       dlHeading: "Download SnipTen for Windows",
-      dlSub: "The installer starts with a 6-language picker and lets you pre-configure theme, custom hotkeys, capture behavior, and export formats upfront. Installs per-user with no UAC prompt.",
+      dlSub: "The installer starts with a 6-language picker and lets you pre-configure theme, custom hotkeys, capture behavior, and export formats upfront. A Standalone build requiring no .NET runtime is also available. Installs per-user with no UAC prompt.",
       dlInstallerLabel: "Download SnipTenSetup.exe",
+      dlStandaloneLabel: "No .NET (Standalone)",
       dlPortableLabel: "Portable SnipTen.exe",
       dlReqLabel: "Requirements:",
-      dlReqText: "Windows 10 (1903+) or Windows 11 (x64),",
+      dlReqText: "Windows 10 (1903+) or Windows 11 (x64). Standard build uses",
+      dlReqStandalone: "Standalone needs no .NET install.",
       stepsTitle: "Install and capture",
       step1Title: "Open SnipTenSetup.exe and choose language",
       step1Desc: "6 UI languages right on the first screen. Installs cleanly per-user without admin rights.",
@@ -301,7 +306,7 @@
       hkHex: "Копіювати HEX або розмір",
       hkLoupe: "Увімк/вимк лупу",
       s4Title: "Покращений OCR з перекладом і читання QR-кодів",
-      s4Body: "Перед розпізнаванням через вбудований рушій Windows 10 SnipTen збільшує дрібні шрифти й інвертує темні теми, а потім дозволяє перекласти текст 12 мовами. Окремий QR-сканер зчитує посилання та Wi-Fi прямо з екрана.",
+      s4Body: "Розпізнавання тексту працює повністю офлайн через вбудований рушій Windows 10 із покращенням темних тем. Опціональний переклад на 12 мов надсилає текст в інтернет (Google Translate / MyMemory) — про це попереджає вікно OCR. Окремий QR-сканер зчитує посилання та Wi-Fi.",
       hkOcr: "Розпізнати текст",
       hkTranslate: "Перекласти",
       hkQr: "Зчитати QR-код",
@@ -356,9 +361,11 @@
       dlHeading: "Завантажити SnipTen для Windows",
       dlSub: "Інсталятор починається з вибору мови (6 мов) і дозволяє одразу задати тему, клавіші, режим роботи та формати збереження. Права адміністратора не потрібні.",
       dlInstallerLabel: "Завантажити інсталятор SnipTenSetup.exe",
+      dlStandaloneLabel: "Без .NET (Standalone)",
       dlPortableLabel: "Портативний SnipTen.exe",
       dlReqLabel: "Вимоги:",
-      dlReqText: "Windows 10 (1903+) або Windows 11 (x64),",
+      dlReqText: "Windows 10 (1903+) або Windows 11 (x64). Звичайній версії потрібен",
+      dlReqStandalone: "Standalone працює без нього.",
       stepsTitle: "Встановлення та перший знімок",
       step1Title: "Відкрийте SnipTenSetup.exe і виберіть мову",
       step1Desc: "6 мов інтерфейсу одразу на першому кроці. Встановлення у папку користувача без прав адміністратора.",
@@ -418,7 +425,7 @@
       hkHex: "HEX / Maß kopieren",
       hkLoupe: "Lupe umschalten",
       s4Title: "Verbesserte Offline-OCR mit Übersetzer & QR-Scanner",
-      s4Body: "SnipTen skaliert kleinen Text hoch und optimiert dunkle Designs vor der lokalen Windows-OCR, und übersetzt direkt in 12 Sprachen. Der QR-Scanner liest Links und WLAN-Daten vom Bildschirm.",
+      s4Body: "OCR läuft komplett offline über Windows 10 (mit Dunkelmodus-Optimierung). Die optionale Übersetzung in 12 Sprachen sendet Text ins Internet (Google Translate / MyMemory) – ein Hinweis erscheint direkt im OCR-Fenster. Der QR-Scanner liest Links und WLAN-Daten.",
       hkOcr: "Text erkennen",
       hkTranslate: "Übersetzen",
       hkQr: "QR-Code lesen",
@@ -473,9 +480,11 @@
       dlHeading: "SnipTen für Windows herunterladen",
       dlSub: "Der Installer startet mit der Sprachauswahl (6 Sprachen) und konfiguriert Design, Tastenkürzel, Modus und Dateiformate vor dem ersten Start. Keine Admin-Rechte nötig.",
       dlInstallerLabel: "SnipTenSetup.exe herunterladen",
+      dlStandaloneLabel: "Ohne .NET (Standalone)",
       dlPortableLabel: "Portable SnipTen.exe",
       dlReqLabel: "Systemanforderungen:",
-      dlReqText: "Windows 10 (1903+) oder Windows 11 (x64),",
+      dlReqText: "Windows 10 (1903+) oder Windows 11 (x64). Standard benötigt",
+      dlReqStandalone: "Standalone läuft ohne .NET.",
       stepsTitle: "Installation & erster Screenshot",
       step1Title: "SnipTenSetup.exe starten & Sprache wählen",
       step1Desc: "6 Sprachen direkt im ersten Schritt. Installation im Benutzerordner ohne Admin-Rechte.",
@@ -535,7 +544,7 @@
       hkHex: "Copiar HEX o tamaño",
       hkLoupe: "Mostrar/ocultar lupa",
       s4Title: "OCR sin conexión mejorado con traductor y lector QR",
-      s4Body: "SnipTen amplía texto pequeño y mejora temas oscuros antes del OCR local de Windows 10, y traduce a 12 idiomas en la misma ventana. El lector QR extrae enlaces y credenciales Wi-Fi.",
+      s4Body: "El OCR funciona 100 % sin conexión mediante Windows 10 con mejora de temas oscuros. La traducción opcional a 12 idiomas envía el texto por internet (Google Translate / MyMemory), con aviso claro en la ventana OCR. El lector QR extrae enlaces y Wi-Fi.",
       hkOcr: "Reconocer texto",
       hkTranslate: "Traducir",
       hkQr: "Leer QR",
@@ -590,9 +599,11 @@
       dlHeading: "Descargar SnipTen para Windows",
       dlSub: "El instalador empieza eligiendo idioma (6 idiomas) y permite configurar tema, atajos, modo de captura y formatos antes de abrir la app. Sin permisos de administrador.",
       dlInstallerLabel: "Descargar instalador SnipTenSetup.exe",
+      dlStandaloneLabel: "Sin .NET (Standalone)",
       dlPortableLabel: "SnipTen.exe portátil",
       dlReqLabel: "Requisitos:",
-      dlReqText: "Windows 10 (1903+) o Windows 11 (x64),",
+      dlReqText: "Windows 10 (1903+) o Windows 11 (x64). La estándar usa",
+      dlReqStandalone: "Standalone no requiere .NET.",
       stepsTitle: "Instalación y primera captura",
       step1Title: "Abre SnipTenSetup.exe y elige idioma",
       step1Desc: "6 idiomas desde el primer paso. Se instala en tu carpeta de usuario sin UAC.",
@@ -652,7 +663,7 @@
       hkHex: "Copier HEX ou taille",
       hkLoupe: "Activer/masquer loupe",
       s4Title: "OCR hors ligne amélioré avec traduction et lecteur QR",
-      s4Body: "SnipTen agrandit les petits textes et améliore les thèmes sombres avant l'OCR local Windows 10, puis traduit en 12 langues dans la même fenêtre. Le lecteur QR extrait liens et identifiants Wi-Fi.",
+      s4Body: "L'OCR fonctionne 100 % hors ligne via Windows 10 avec optimisation mode sombre. La traduction optionnelle (12 langues) envoie le texte sur Internet (Google Translate / MyMemory), indiqué dans la fenêtre OCR. Le lecteur QR extrait liens et Wi-Fi.",
       hkOcr: "Reconnaître le texte",
       hkTranslate: "Traduire",
       hkQr: "Lire un QR",
@@ -707,9 +718,11 @@
       dlHeading: "Télécharger SnipTen pour Windows",
       dlSub: "L'installeur s'ouvre sur le choix de langue (6 langues) et permet de régler thème, raccourcis, mode de capture et formats avant le premier lancement. Aucun droit admin requis.",
       dlInstallerLabel: "Télécharger SnipTenSetup.exe",
+      dlStandaloneLabel: "Sans .NET (Standalone)",
       dlPortableLabel: "SnipTen.exe portable",
       dlReqLabel: "Prérequis :",
-      dlReqText: "Windows 10 (1903+) ou Windows 11 (x64),",
+      dlReqText: "Windows 10 (1903+) ou Windows 11 (x64). Standard utilise",
+      dlReqStandalone: "Standalone fonctionne sans .NET.",
       stepsTitle: "Installation et première capture",
       step1Title: "Ouvrez SnipTenSetup.exe et choisissez la langue",
       step1Desc: "6 langues dès le premier écran. Installation dans votre dossier utilisateur sans UAC.",
@@ -749,6 +762,8 @@
     publishedAt: null,
     installerUrl: FALLBACK_INSTALLER,
     installerBytes: null,
+    standaloneUrl: FALLBACK_STANDALONE,
+    standaloneBytes: null,
     portableUrl: FALLBACK_PORTABLE,
     portableBytes: null,
     htmlUrl: `https://github.com/${REPO}/releases/latest`
@@ -780,19 +795,24 @@
     if (dlBadge) dlBadge.textContent = `SnipTen v${ver}`;
 
     const instSize = formatMb(releaseMeta.installerBytes) || `~7 ${dict.unitMb}`;
+    const standaloneSize = formatMb(releaseMeta.standaloneBytes) || "Standalone";
     const portSize = formatMb(releaseMeta.portableBytes) || `~26 ${dict.unitMb}`;
 
     const elHeroSize = document.getElementById("installerSizeBadge");
     const elDlSize = document.getElementById("dlInstallerSize");
+    const elStandaloneSize = document.getElementById("dlStandaloneSize");
     const elPortSize = document.getElementById("dlPortableSize");
     if (elHeroSize) elHeroSize.textContent = instSize;
     if (elDlSize) elDlSize.textContent = instSize;
+    if (elStandaloneSize) elStandaloneSize.textContent = standaloneSize;
     if (elPortSize) elPortSize.textContent = portSize;
 
     ["primaryDownloadBtn", "dlInstallerBtn"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.href = releaseMeta.installerUrl;
     });
+    const standaloneBtn = document.getElementById("dlStandaloneBtn");
+    if (standaloneBtn) standaloneBtn.href = releaseMeta.standaloneUrl;
     ["portableQuickLink", "dlPortableBtn"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.href = releaseMeta.portableUrl;
@@ -876,11 +896,16 @@
       if (data.html_url) releaseMeta.htmlUrl = data.html_url;
 
       if (Array.isArray(data.assets)) {
-        const setupAsset = data.assets.find((a) => /SnipTenSetup\.exe$/i.test(a.name));
+        const setupAsset = data.assets.find((a) => /^SnipTenSetup\.exe$/i.test(a.name));
+        const standaloneAsset = data.assets.find((a) => /^SnipTenSetup-Standalone\.exe$/i.test(a.name));
         const portableAsset = data.assets.find((a) => /^SnipTen\.exe$/i.test(a.name));
         if (setupAsset) {
           releaseMeta.installerUrl = setupAsset.browser_download_url;
           releaseMeta.installerBytes = setupAsset.size;
+        }
+        if (standaloneAsset) {
+          releaseMeta.standaloneUrl = standaloneAsset.browser_download_url;
+          releaseMeta.standaloneBytes = standaloneAsset.size;
         }
         if (portableAsset) {
           releaseMeta.portableUrl = portableAsset.browser_download_url;

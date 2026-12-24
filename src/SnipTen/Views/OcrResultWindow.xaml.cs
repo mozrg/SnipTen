@@ -188,7 +188,9 @@ public partial class OcrResultWindow : Window
         BtnCopyTranslation.IsEnabled = true;
 
         string dirBadge = $"{TranslationService.GetLanguageShortLabel(outcome.DetectedSourceCode)} → {TranslationService.GetLanguageShortLabel(target.Code)}";
-        TranslateDirectionText.Text = dirBadge;
+        TranslateDirectionText.Text = string.IsNullOrWhiteSpace(outcome.Provider)
+            ? dirBadge
+            : $"{dirBadge}  •  {outcome.Provider}";
         TranslatePairBadge.Text = dirBadge;
         StatusText.Text = $"✓ {_loc["OcrTranslatedDone"]}";
     }

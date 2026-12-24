@@ -158,30 +158,38 @@
                     BorderThickness="1"
                     CornerRadius="8"
                     Padding="12,8">
-                <Grid>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="{DynamicResource OcrTranslateTo}"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,8,0"/>
-                        <ComboBox x:Name="ComboTargetLang"
-                                  Style="{StaticResource FluentComboBoxStyle}"
-                                  Width="165"
-                                  SelectionChanged="ComboTargetLang_SelectionChanged"/>
-                        <TextBlock x:Name="TranslatePairBadge"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"
-                                   FontSize="12"
-                                   VerticalAlignment="Center"
-                                   Margin="10,0,0,0"/>
-                    </StackPanel>
+                <StackPanel>
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{DynamicResource OcrTranslateTo}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,8,0"/>
+                            <ComboBox x:Name="ComboTargetLang"
+                                      Style="{StaticResource FluentComboBoxStyle}"
+                                      Width="165"
+                                      SelectionChanged="ComboTargetLang_SelectionChanged"/>
+                            <TextBlock x:Name="TranslatePairBadge"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       FontSize="12"
+                                       VerticalAlignment="Center"
+                                       Margin="10,0,0,0"/>
+                        </StackPanel>
 
-                    <Button x:Name="BtnTranslate"
-                            Style="{StaticResource AccentButtonStyle}"
-                            Content="{DynamicResource OcrTranslateBtn}"
-                            Padding="16,6"
-                            HorizontalAlignment="Right"
-                            Click="BtnTranslate_Click"/>
-                </Grid>
+                        <Button x:Name="BtnTranslate"
+                                Style="{StaticResource AccentButtonStyle}"
+                                Content="{DynamicResource OcrTranslateBtn}"
+                                Padding="16,6"
+                                HorizontalAlignment="Right"
+                                Click="BtnTranslate_Click"/>
+                    </Grid>
+                    <TextBlock Text="{DynamicResource OcrTranslatePrivacyNotice}"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               FontSize="11.5"
+                               TextWrapping="Wrap"
+                               Margin="0,6,0,0"
+                               Opacity="0.88"/>
+                </StackPanel>
             </Border>
 
             <!-- Translated Result Panel (visible once translation is triggered) -->

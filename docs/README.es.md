@@ -35,9 +35,19 @@
 - **Lector de códigos QR** (`Ctrl+Shift+Q`), **lupa con zoom en rueda y HEX**, fijar encima (`Ctrl+P`), arrastrar a Telegram/Discord y exportar en **7 formatos** (`PNG`, `JPEG`, `BMP`, `GIF`, `TIFF`, `ICO`, `PDF`).
 - **6 idiomas**, selección de idioma en el paso 0 del instalador `SnipTenSetup.exe`, actualizaciones automáticas y ~6 MB de RAM en la bandeja.
 
+## Privacidad
+
+- El **OCR** y la **ocultación automática** funcionan totalmente en local; tras editar u ocultar datos, SnipTen sobrescribe automáticamente el archivo guardado en `Screenshots`.
+- La **traducción** es opcional y envía el texto reconocido por internet (**Google Translate**, endpoint no oficial, con respaldo de **MyMemory**). Evita traducir datos personales.
+
 ## Instalación
 
-1. Descarga **`SnipTenSetup.exe`** en [Releases](https://github.com/mozrg/SnipTen/releases).
+1. Descarga desde [Releases](https://github.com/mozrg/SnipTen/releases):
+   - **`SnipTenSetup.exe`** (~7 MB, requiere [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0));
+   - **`SnipTenSetup-Standalone.exe`** (versión autónoma **sin instalar .NET**);
+   - o las versiones portátiles `SnipTen.exe` / `SnipTen-Standalone.exe`.
 2. Elige tu idioma en el paso 0, ajusta tus preferencias en el paso 2 e instala sin permisos de administrador.
 
-> Requiere [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0).
+## Licencia
+
+[MIT License](../LICENSE).

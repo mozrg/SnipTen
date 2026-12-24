@@ -74,7 +74,7 @@
         <div class="hero-copy">
           <div class="version-strip">
             <span class="version-dot" aria-hidden="true"></span>
-            <span id="heroReleaseLabel">Версия 1.0.2 для Windows 10 и 11 (x64)</span>
+            <span id="heroReleaseLabel">Версия 1.0.3 для Windows 10 и 11 (x64)</span>
           </div>
 
           <h1 data-i18n="heroTitle">Скриншоты на Windows 10 без лишнего груза</h1>
@@ -168,7 +168,7 @@
           <article class="showcase-row">
             <div class="showcase-text">
               <h3 data-i18n="s1Title">Автоскрытие личных данных в один клик и полный редактор</h3>
-              <p data-i18n="s1Body">Нажмите кнопку со щитом — SnipTen прогонит снимок через локальный OCR Windows 10, найдёт адреса почты, номера телефонов и банковских карт и закроет их пикселизацией или размытием. Каждый скрытый блок остаётся редактируемым и отменяется по Ctrl+Z. Перед отправкой всё равно стоит проверить снимок глазами, чтобы ничего не пропустить.</p>
+              <p data-i18n="s1Body">Нажмите кнопку со щитом — SnipTen прогонит снимок через локальный OCR Windows 10, найдёт адреса почты, номера телефонов и банковских карт, закроет их пикселизацией или размытием и автоматически перезапишет автосохранённый файл в папке Screenshots, чтобы оригинал не оставался на диске. Каждый скрытый блок отменяется по Ctrl+Z. Перед отправкой всё равно стоит проверить снимок глазами.</p>
               <div class="hotkey-list">
                 <span><kbd>B</kbd> <em data-i18n="hkBlur">Размытие вручную</em></span>
                 <span><kbd>N</kbd> <em data-i18n="hkSteps">Метки 1, 2, 3</em></span>
@@ -219,8 +219,8 @@
           <!-- Block 4: Enhanced OCR + Translation & QR Code Reader -->
           <article class="showcase-row is-reversed">
             <div class="showcase-text">
-              <h3 data-i18n="s4Title">Улучшенный OCR с переводом и чтение QR-кодов</h3>
-              <p data-i18n="s4Body">Перед распознаванием текста через встроенный движок Windows 10 SnipTen автоматически увеличивает мелкие шрифты и инвертирует тёмные темы для более чистого результата, а затем позволяет перевести текст на 12 языков в этом же окне. Отдельный QR-сканер считывает QR-код прямо с экрана и сразу предлагает открыть ссылку или скопировать пароль Wi-Fi.</p>
+              <h3 data-i18n="s4Title">Улучшенный офлайн-OCR, онлайн-перевод и чтение QR-кодов</h3>
+              <p data-i18n="s4Body">Распознавание текста работает полностью офлайн через встроенный движок Windows 10: SnipTen увеличивает мелкие шрифты и инвертирует тёмные темы для чистого результата. Опциональный переводчик на 12 языков отправляет выбранный текст в интернет (Google Translate / MyMemory) — об этом прямо предупреждает окно OCR. QR-сканер считывает ссылки и Wi-Fi прямо с экрана.</p>
               <div class="hotkey-list">
                 <span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> <em data-i18n="hkOcr">Распознать текст</em></span>
                 <span><kbd>Ctrl</kbd>+<kbd>T</kbd> <em data-i18n="hkTranslate">Перевести</em></span>
@@ -378,9 +378,9 @@
       <div class="container">
         <div class="download-layout">
           <div class="download-primary-box">
-            <div class="download-badge" id="dlReleaseVersion">SnipTen v1.0.2</div>
+            <div class="download-badge" id="dlReleaseVersion">SnipTen v1.0.3</div>
             <h2 data-i18n="dlHeading">Скачать SnipTen для Windows</h2>
-            <p data-i18n="dlSub">Установщик открывается с выбора языка (6 языков) и позволяет сразу задать тему, клавиши, режим работы и форматы сохранения ещё до первого запуска. Права администратора не требуются.</p>
+            <p data-i18n="dlSub">Установщик открывается с выбора языка (6 языков) и позволяет сразу задать тему, клавиши, режим работы и форматы сохранения ещё до первого запуска. Есть версия без установки .NET (Standalone). Права администратора не требуются.</p>
 
             <div class="dl-buttons">
               <a id="dlInstallerBtn"
@@ -393,6 +393,13 @@
                 <span id="dlInstallerSize" class="size-tag">~7 МБ</span>
               </a>
 
+              <a id="dlStandaloneBtn"
+                 class="btn-secondary btn-lg"
+                 href="https://github.com/mozrg/SnipTen/releases/latest/download/SnipTenSetup-Standalone.exe">
+                <span data-i18n="dlStandaloneLabel">Без .NET (Standalone)</span>
+                <span id="dlStandaloneSize" class="size-tag-muted">Standalone</span>
+              </a>
+
               <a id="dlPortableBtn"
                  class="btn-secondary btn-lg"
                  href="https://github.com/mozrg/SnipTen/releases/latest/download/SnipTen.exe">
@@ -402,7 +409,7 @@
             </div>
 
             <div class="dl-notes">
-              <p><strong data-i18n="dlReqLabel">Требования:</strong> <span data-i18n="dlReqText">Windows 10 (1903+) или Windows 11 (x64),</span> <a href="https://dotnet.microsoft.com/download/dotnet/8.0" target="_blank" rel="noopener">.NET 8 Desktop Runtime</a>.</p>
+              <p><strong data-i18n="dlReqLabel">Требования:</strong> <span data-i18n="dlReqText">Windows 10 (1903+) или Windows 11 (x64). Обычной сборке нужен</span> <a href="https://dotnet.microsoft.com/download/dotnet/8.0" target="_blank" rel="noopener">.NET 8 Desktop Runtime</a>, <span data-i18n="dlReqStandalone">сборка Standalone работает без него.</span></p>
               <p id="dlReleaseDateLine"></p>
             </div>
           </div>
@@ -453,6 +460,7 @@
       <div class="footer-links">
         <a href="https://github.com/mozrg/SnipTen" target="_blank" rel="noopener" data-i18n="footRepo">Репозиторий GitHub</a>
         <a href="https://github.com/mozrg/SnipTen/releases" target="_blank" rel="noopener" data-i18n="footReleases">Релизы и изменения</a>
+        <a href="https://github.com/mozrg/SnipTen/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
         <a href="https://github.com/mozrg/SnipTen/issues" target="_blank" rel="noopener" data-i18n="footIssues">Сообщить об ошибке</a>
       </div>
     </div>

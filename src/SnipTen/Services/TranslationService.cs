@@ -18,7 +18,8 @@ public sealed record TranslationOutcome(
     bool Success,
     string TranslatedText,
     string DetectedSourceCode,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null,
+    string? Provider = null);
 
 public static class TranslationService
 {
@@ -107,6 +108,7 @@ public static class TranslationService
         var chunks = SplitIntoChunks(text.Trim(), 1600);
         var resultBuilder = new StringBuilder();
         string detectedSource = sl;
+        string? usedProvider = null;
 
         try
         {
@@ -115,25 +117,28 @@ public static class TranslationService
                 var (ok, translated, detected, err) = await TranslateChunkGoogleAsync(chunks[i], sl, tl, ct);
                 if (!ok)
                 {
-                    // Fallback to MyMemory free API
-                    var fb = await TranslateChunkMyMemoryAsync(chunks[i], sl, tl, ct);
+                    // Fallback to MyMemory free API (chunked to <=450 chars so nothing gets truncated)
+                    var fb = await TranslateTextMyMemoryAsync(chunks[i], sl, tl, ct);
                     if (!fb.Success)
                         return new TranslationOutcome(false, string.Empty, detectedSource, err ?? fb.Error);
 
                     translated = fb.Text;
+                    usedProvider ??= "MyMemory";
                     if (string.IsNullOrEmpty(detectedSource) || detectedSource == "auto")
                         detectedSource = fb.Detected;
                 }
-                else if (!string.IsNullOrWhiteSpace(detected))
+                else
                 {
-                    detectedSource = detected;
+                    usedProvider ??= "Google Translate";
+                    if (!string.IsNullOrWhiteSpace(detected))
+                        detectedSource = detected;
                 }
 
                 if (i > 0) resultBuilder.AppendLine();
                 resultBuilder.Append(translated);
             }
 
-            return new TranslationOutcome(true, resultBuilder.ToString().Trim(), detectedSource);
+            return new TranslationOutcome(true, resultBuilder.ToString().Trim(), detectedSource, Provider: usedProvider);
         }
         catch (OperationCanceledException)
         {
@@ -191,6 +196,23 @@ public static class TranslationService
         {
             return (false, string.Empty, sl, ex.Message);
         }
+    }
+
+    private static async Task<(bool Success, string Text, string Detected, string? Error)> TranslateTextMyMemoryAsync(
+        string text, string sl, string tl, CancellationToken ct)
+    {
+        var subChunks = SplitIntoChunks(text, 450);
+        var sb = new StringBuilder();
+        string detected = sl;
+        for (int i = 0; i < subChunks.Count; i++)
+        {
+            var res = await TranslateChunkMyMemoryAsync(subChunks[i], sl, tl, ct);
+            if (!res.Success) return res;
+            if (i > 0) sb.AppendLine();
+            sb.Append(res.Text);
+            detected = res.Detected;
+        }
+        return (true, sb.ToString(), detected, null);
     }
 
     private static async Task<(bool Success, string Text, string Detected, string? Error)> TranslateChunkMyMemoryAsync(

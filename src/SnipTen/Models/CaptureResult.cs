@@ -7,7 +7,19 @@ public sealed class CaptureResult
     public required BitmapSource Image { get; init; }
     public CaptureMode Mode { get; init; }
     public DateTime Timestamp { get; init; } = DateTime.Now;
-    public string? AutoSavedPath { get; set; }
+    public List<string> AutoSavedPaths { get; set; } = [];
+
+    public string? AutoSavedPath
+    {
+        get => AutoSavedPaths.Count > 0 ? AutoSavedPaths[0] : null;
+        set
+        {
+            AutoSavedPaths.Clear();
+            if (!string.IsNullOrWhiteSpace(value))
+                AutoSavedPaths.Add(value);
+        }
+    }
+
     public bool CopiedToClipboard { get; set; }
     public List<AnnotationItem>? InitialAnnotations { get; init; }
 }

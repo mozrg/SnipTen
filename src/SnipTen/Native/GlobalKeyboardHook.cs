@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using SnipTen.Models;
 
@@ -7,9 +8,17 @@ namespace SnipTen.Native;
 
 public sealed class GlobalKeyboardHook : IDisposable
 {
+    private const int HotkeyIdPrintScreen = 0x5101;
+    private const int HotkeyIdCapture = 0x5102;
+    private const int HotkeyIdRepeat = 0x5103;
+    private const int HotkeyIdRuler = 0x5104;
+    private const int HotkeyIdQr = 0x5105;
+
     private readonly Dispatcher _dispatcher;
     private readonly NativeMethods.LowLevelKeyboardProc _proc;
     private IntPtr _hookId = IntPtr.Zero;
+    private HwndSource? _hotkeyMessageWindow;
+    private readonly HashSet<int> _registeredHotkeyIds = [];
     private long _lastTriggerTick;
     private bool _disposed;
 
@@ -48,6 +57,7 @@ public sealed class GlobalKeyboardHook : IDisposable
         CustomRepeatHotkey = settings.CustomRepeatHotkey?.Clone();
         CustomRulerHotkey = settings.CustomRulerHotkey?.Clone();
         CustomQrHotkey = settings.CustomQrHotkey?.Clone();
+        SyncKernelHotkeys();
     }
 
     public void BeginRecording(
@@ -60,24 +70,157 @@ public sealed class GlobalKeyboardHook : IDisposable
         _onRecordingModifiersChanged = onModifiersChanged;
         _onRecordingCancelled = onCancelled;
         _isRecording = true;
+        UnregisterAllKernelHotkeys();
     }
 
     public void CancelRecording()
     {
+        bool wasRecording = _isRecording;
         _isRecording = false;
         _onRecorded = null;
         _onRecordingModifiersChanged = null;
         _onRecordingCancelled = null;
         _recCtrl = _recShift = _recAlt = _recWin = false;
+        if (wasRecording && !_disposed)
+            SyncKernelHotkeys();
     }
 
     public void Install()
     {
-        if (_hookId != IntPtr.Zero) return;
-        using var curProcess = Process.GetCurrentProcess();
-        using var curModule = curProcess.MainModule;
-        var moduleHandle = NativeMethods.GetModuleHandle(curModule?.ModuleName);
-        _hookId = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _proc, moduleHandle, 0);
+        if (_hookId == IntPtr.Zero)
+        {
+            using var curProcess = Process.GetCurrentProcess();
+            using var curModule = curProcess.MainModule;
+            var moduleHandle = NativeMethods.GetModuleHandle(curModule?.ModuleName);
+            _hookId = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _proc, moduleHandle, 0);
+        }
+
+        EnsureMessageWindow();
+        SyncKernelHotkeys();
+    }
+
+    /// <summary>
+    /// Creates a hidden message-only HWND to receive kernel-level WM_HOTKEY events.
+    /// Unlike WH_KEYBOARD_LL, RegisterHotKey works even when an elevated (Admin) or fullscreen DirectX game has focus,
+    /// and grants SnipTen foreground activation permission so the capture overlay can appear on top of fullscreen games.
+    /// </summary>
+    private void EnsureMessageWindow()
+    {
+        if (_hotkeyMessageWindow != null || _disposed) return;
+
+        void CreateWindow()
+        {
+            if (_hotkeyMessageWindow != null || _disposed) return;
+            var p = new HwndSourceParameters("SnipTenHotkeySink")
+            {
+                ParentWindow = NativeMethods.HWND_MESSAGE,
+                Width = 0,
+                Height = 0,
+                WindowStyle = 0
+            };
+            _hotkeyMessageWindow = new HwndSource(p);
+            _hotkeyMessageWindow.AddHook(HotkeyWndProc);
+        }
+
+        if (_dispatcher.CheckAccess()) CreateWindow();
+        else _dispatcher.Invoke(CreateWindow);
+    }
+
+    private void SyncKernelHotkeys()
+    {
+        if (_disposed || _isRecording || _hotkeyMessageWindow == null) return;
+
+        void Sync()
+        {
+            if (_disposed || _isRecording || _hotkeyMessageWindow == null) return;
+            UnregisterAllKernelHotkeysCore();
+            IntPtr hwnd = _hotkeyMessageWindow.Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            if (CaptureOnPrintScreen)
+                TryRegisterKernelHotkey(hwnd, HotkeyIdPrintScreen, NativeMethods.MOD_NOREPEAT, NativeMethods.VK_SNAPSHOT);
+
+            RegisterBindingIfValid(hwnd, HotkeyIdCapture, CustomCaptureHotkey);
+            RegisterBindingIfValid(hwnd, HotkeyIdRepeat, CustomRepeatHotkey);
+            RegisterBindingIfValid(hwnd, HotkeyIdRuler, CustomRulerHotkey);
+            RegisterBindingIfValid(hwnd, HotkeyIdQr, CustomQrHotkey);
+        }
+
+        if (_dispatcher.CheckAccess()) Sync();
+        else _dispatcher.BeginInvoke(Sync);
+    }
+
+    private void RegisterBindingIfValid(IntPtr hwnd, int id, HotkeyBinding? binding)
+    {
+        if (binding is null || !binding.IsEnabled) return;
+        // Skip duplicate registration if binding is plain PrintScreen already covered above
+        if (CaptureOnPrintScreen && binding.VirtualKey == NativeMethods.VK_SNAPSHOT &&
+            !binding.Ctrl && !binding.Shift && !binding.Alt && !binding.Win)
+            return;
+
+        uint mods = NativeMethods.MOD_NOREPEAT;
+        if (binding.Ctrl) mods |= NativeMethods.MOD_CONTROL;
+        if (binding.Shift) mods |= NativeMethods.MOD_SHIFT;
+        if (binding.Alt) mods |= NativeMethods.MOD_ALT;
+        if (binding.Win) mods |= NativeMethods.MOD_WIN;
+
+        TryRegisterKernelHotkey(hwnd, id, mods, (uint)binding.VirtualKey);
+    }
+
+    private void TryRegisterKernelHotkey(IntPtr hwnd, int id, uint modifiers, uint vk)
+    {
+        // Best-effort: if another system app (e.g. Explorer for Win+Shift+S) already owns a combo,
+        // WH_KEYBOARD_LL still intercepts it cleanly for normal windows.
+        if (NativeMethods.RegisterHotKey(hwnd, id, modifiers, vk))
+        {
+            _registeredHotkeyIds.Add(id);
+        }
+    }
+
+    private void UnregisterAllKernelHotkeys()
+    {
+        if (_hotkeyMessageWindow == null) return;
+        if (_dispatcher.CheckAccess()) UnregisterAllKernelHotkeysCore();
+        else _dispatcher.Invoke(UnregisterAllKernelHotkeysCore);
+    }
+
+    private void UnregisterAllKernelHotkeysCore()
+    {
+        if (_hotkeyMessageWindow == null) return;
+        IntPtr hwnd = _hotkeyMessageWindow.Handle;
+        foreach (int id in _registeredHotkeyIds)
+        {
+            try { NativeMethods.UnregisterHotKey(hwnd, id); } catch { }
+        }
+        _registeredHotkeyIds.Clear();
+    }
+
+    private IntPtr HotkeyWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == NativeMethods.WM_HOTKEY && !IsSuppressed && !_isRecording)
+        {
+            int id = wParam.ToInt32();
+            Action? action = id switch
+            {
+                HotkeyIdPrintScreen or HotkeyIdCapture => () => HotkeyTriggered?.Invoke(),
+                HotkeyIdRepeat => () => RepeatRegionTriggered?.Invoke(),
+                HotkeyIdRuler => () => RulerTriggered?.Invoke(),
+                HotkeyIdQr => () => QrScanTriggered?.Invoke(),
+                _ => null
+            };
+
+            if (action != null)
+            {
+                long now = Environment.TickCount64;
+                if (now - _lastTriggerTick > 350)
+                {
+                    _lastTriggerTick = now;
+                    _dispatcher.BeginInvoke(DispatcherPriority.Send, action);
+                }
+                handled = true;
+            }
+        }
+        return IntPtr.Zero;
     }
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
@@ -196,7 +339,7 @@ public sealed class GlobalKeyboardHook : IDisposable
         if (now - _lastTriggerTick > 350)
         {
             _lastTriggerTick = now;
-            _dispatcher.BeginInvoke(DispatcherPriority.Normal, action);
+            _dispatcher.BeginInvoke(DispatcherPriority.Send, action);
         }
         return (IntPtr)1;
     }
@@ -205,11 +348,27 @@ public sealed class GlobalKeyboardHook : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        CancelRecording();
+        _isRecording = false;
+        _onRecorded = null;
+        _onRecordingModifiersChanged = null;
+        _onRecordingCancelled = null;
+
         if (_hookId != IntPtr.Zero)
         {
             NativeMethods.UnhookWindowsHookEx(_hookId);
             _hookId = IntPtr.Zero;
+        }
+
+        if (_hotkeyMessageWindow != null)
+        {
+            try
+            {
+                UnregisterAllKernelHotkeys();
+                _hotkeyMessageWindow.RemoveHook(HotkeyWndProc);
+                _hotkeyMessageWindow.Dispose();
+            }
+            catch { }
+            _hotkeyMessageWindow = null;
         }
     }
 }

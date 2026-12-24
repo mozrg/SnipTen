@@ -82,6 +82,7 @@ public partial class CaptureOverlayWindow : Window
     private readonly LocalizationService _loc;
     private readonly InlineMarkupCanvas _inlineCanvas;
     private readonly bool _directQrMode;
+    private HwndSource? _hwndSource;
 
     private CaptureMode _activeMode;
     private bool _quickMarkupEnabled;
@@ -188,6 +189,11 @@ public partial class CaptureOverlayWindow : Window
         Loaded += OnLoaded;
         Closed += (_, _) =>
         {
+            if (_hwndSource != null)
+            {
+                try { _hwndSource.RemoveHook(OverlayWndProc); } catch { }
+                _hwndSource = null;
+            }
             FrozenScreenImage.Source = null;
             LoupeImage.Source = null;
             _selectionCropCache = null;
@@ -263,18 +269,59 @@ public partial class CaptureOverlayWindow : Window
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         var hwnd = new WindowInteropHelper(this).Handle;
-        NativeMethods.SetWindowPos(
+        _hwndSource = HwndSource.FromHwnd(hwnd);
+        _hwndSource?.AddHook(OverlayWndProc);
+
+        NativeMethods.ForceForegroundTopmost(
             hwnd,
-            NativeMethods.HWND_TOPMOST,
             _snapshot.VirtualLeft,
             _snapshot.VirtualTop,
             _snapshot.VirtualWidth,
-            _snapshot.VirtualHeight,
-            NativeMethods.SWP_SHOWWINDOW);
+            _snapshot.VirtualHeight);
+    }
+
+    private IntPtr OverlayWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        // Prevent PerMonitorV2 WM_DPICHANGED from resizing/shifting the virtual-screen overlay
+        // when spanning monitors with different DPI scales (e.g. 100% + 150%).
+        if (msg == NativeMethods.WM_DPICHANGED)
+        {
+            handled = true;
+            return IntPtr.Zero;
+        }
+        return IntPtr.Zero;
+    }
+
+    private void EnsureOverlayCoversVirtualScreen()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        if (!NativeMethods.GetWindowRect(hwnd, out var rect) ||
+            rect.Left != _snapshot.VirtualLeft ||
+            rect.Top != _snapshot.VirtualTop ||
+            rect.Width != _snapshot.VirtualWidth ||
+            rect.Height != _snapshot.VirtualHeight)
+        {
+            NativeMethods.ForceForegroundTopmost(
+                hwnd,
+                _snapshot.VirtualLeft,
+                _snapshot.VirtualTop,
+                _snapshot.VirtualWidth,
+                _snapshot.VirtualHeight);
+        }
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        EnsureOverlayCoversVirtualScreen();
+        var hwnd = new WindowInteropHelper(this).Handle;
+        NativeMethods.ForceForegroundTopmost(
+            hwnd,
+            _snapshot.VirtualLeft,
+            _snapshot.VirtualTop,
+            _snapshot.VirtualWidth,
+            _snapshot.VirtualHeight);
         Activate();
         Focus();
         PositionFloatingToolbar();
@@ -537,20 +584,20 @@ public partial class CaptureOverlayWindow : Window
 
     private WpfPoint PhysicalToCanvas(double physX, double physY)
     {
-        double rx = (physX - _snapshot.VirtualLeft) / Math.Max(1, _snapshot.VirtualWidth);
-        double ry = (physY - _snapshot.VirtualTop) / Math.Max(1, _snapshot.VirtualHeight);
-        return new WpfPoint(rx * ActualWidth, ry * ActualHeight);
+        return VirtualScreenMapper.PhysicalToCanvas(
+            physX, physY,
+            _snapshot.VirtualLeft, _snapshot.VirtualTop,
+            _snapshot.VirtualWidth, _snapshot.VirtualHeight,
+            ActualWidth, ActualHeight);
     }
 
     private WpfRect PhysicalRectToCanvas(int left, int top, int right, int bottom)
     {
-        var tl = PhysicalToCanvas(left, top);
-        var br = PhysicalToCanvas(right, bottom);
-        return new WpfRect(
-            Math.Min(tl.X, br.X),
-            Math.Min(tl.Y, br.Y),
-            Math.Max(0, Math.Abs(br.X - tl.X)),
-            Math.Max(0, Math.Abs(br.Y - tl.Y)));
+        return VirtualScreenMapper.PhysicalRectToCanvas(
+            left, top, right, bottom,
+            _snapshot.VirtualLeft, _snapshot.VirtualTop,
+            _snapshot.VirtualWidth, _snapshot.VirtualHeight,
+            ActualWidth, ActualHeight);
     }
 
     private WpfRect GetSelectionCanvasRect()
@@ -1551,13 +1598,27 @@ public partial class CaptureOverlayWindow : Window
         var canvasPt = PhysicalToCanvas(phys.X, phys.Y);
         const double cardW = 154;
         const double cardH = 204;
+
+        // Clamp loupe inside the monitor under cursor so mixed-height/mixed-DPI multi-monitor layouts never clip it
+        var curPt = new NativeMethods.POINT { X = (int)Math.Round(phys.X), Y = (int)Math.Round(phys.Y) };
+        var monHandle = NativeMethods.MonitorFromPoint(curPt, NativeMethods.MONITOR_DEFAULTTONEAREST);
+        var monInfo = new NativeMethods.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.MONITORINFO>() };
+        WpfRect clampBounds = NativeMethods.GetMonitorInfo(monHandle, ref monInfo)
+            ? PhysicalRectToCanvas(monInfo.rcMonitor.Left, monInfo.rcMonitor.Top, monInfo.rcMonitor.Right, monInfo.rcMonitor.Bottom)
+            : new WpfRect(0, 0, ActualWidth, ActualHeight);
+
         double lx = canvasPt.X + 22;
         double ly = canvasPt.Y + 22;
-        if (lx + cardW > ActualWidth - 10) lx = canvasPt.X - cardW - 22;
-        if (ly + cardH > ActualHeight - 10) ly = canvasPt.Y - cardH - 22;
+        if (lx + cardW > clampBounds.Right - 10) lx = canvasPt.X - cardW - 22;
+        if (ly + cardH > clampBounds.Bottom - 10) ly = canvasPt.Y - cardH - 22;
 
-        Canvas.SetLeft(LoupeCard, Math.Round(Math.Clamp(lx, 8, Math.Max(8, ActualWidth - cardW - 8))));
-        Canvas.SetTop(LoupeCard, Math.Round(Math.Clamp(ly, 8, Math.Max(8, ActualHeight - cardH - 8))));
+        double minX = clampBounds.Left + 8;
+        double maxX = Math.Max(minX, clampBounds.Right - cardW - 8);
+        double minY = clampBounds.Top + 8;
+        double maxY = Math.Max(minY, clampBounds.Bottom - cardH - 8);
+
+        Canvas.SetLeft(LoupeCard, Math.Round(Math.Clamp(lx, minX, maxX)));
+        Canvas.SetTop(LoupeCard, Math.Round(Math.Clamp(ly, minY, maxY)));
         LoupeCard.Visibility = Visibility.Visible;
     }
 

@@ -19,6 +19,8 @@ public enum PersonalDataKind
 
 public sealed record SensitiveRegion(WpfRect Bounds, PersonalDataKind Kind, string MatchedText);
 
+public sealed record OcrWordToken(string Text, WpfRect BoundingRect);
+
 public sealed record PersonalDataScanOutcome(
     bool Success,
     IReadOnlyList<SensitiveRegion> Regions,
@@ -192,13 +194,33 @@ public static partial class PersonalDataRedactionService
     private static void ExtractHitsFromResult(
         OcrResult result, double scale, int pad, int origW, int origH, List<SensitiveRegion> output)
     {
+        var tokenLines = new List<IReadOnlyList<OcrWordToken>>(result.Lines.Count);
         foreach (var line in result.Lines)
         {
             if (line.Words == null || line.Words.Count == 0) continue;
+            var tokens = new List<OcrWordToken>(line.Words.Count);
+            foreach (var w in line.Words)
+            {
+                var r = w.BoundingRect;
+                tokens.Add(new OcrWordToken(w.Text, new WpfRect(r.X, r.Y, r.Width, r.Height)));
+            }
+            tokenLines.Add(tokens);
+        }
+
+        output.AddRange(ExtractHitsFromLines(tokenLines, scale, pad, origW, origH));
+    }
+
+    public static List<SensitiveRegion> ExtractHitsFromLines(
+        IEnumerable<IReadOnlyList<OcrWordToken>> lines, double scale, int pad, int origW, int origH)
+    {
+        var output = new List<SensitiveRegion>();
+        foreach (var words in lines)
+        {
+            if (words == null || words.Count == 0) continue;
 
             var sb = new StringBuilder();
-            var spans = new List<(int Start, int End, Windows.Foundation.Rect Rect)>(line.Words.Count);
-            foreach (var w in line.Words)
+            var spans = new List<(int Start, int End, WpfRect Rect)>(words.Count);
+            foreach (var w in words)
             {
                 if (sb.Length > 0) sb.Append(' ');
                 int start = sb.Length;
@@ -242,10 +264,11 @@ public static partial class PersonalDataRedactionService
                 }
             }
         }
+        return output;
     }
 
     private static void AddHitForSpan(
-        List<(int Start, int End, Windows.Foundation.Rect Rect)> spans,
+        List<(int Start, int End, WpfRect Rect)> spans,
         int matchStart,
         int matchEnd,
         PersonalDataKind kind,
@@ -285,7 +308,7 @@ public static partial class PersonalDataRedactionService
         }
     }
 
-    private static List<SensitiveRegion> MergeOverlappingHits(List<SensitiveRegion> hits)
+    public static List<SensitiveRegion> MergeOverlappingHits(List<SensitiveRegion> hits)
     {
         var result = new List<SensitiveRegion>();
         foreach (var h in hits)
@@ -327,7 +350,7 @@ public static partial class PersonalDataRedactionService
         return sb.ToString();
     }
 
-    private static bool PassesLuhn(string digits)
+    public static bool PassesLuhn(string digits)
     {
         int sum = 0;
         bool dbl = false;
@@ -354,7 +377,7 @@ public static partial class PersonalDataRedactionService
     [GeneratedRegex(@"^\d{4}[ \-–—]\d{4}[ \-–—]\d{4}[ \-–—]\d{4}$")]
     private static partial Regex GroupedCardRegex();
 
-    [GeneratedRegex(@"(?<!\d)(?:\+\d{1,3}[\s\-\(]*|\b8[\s\-\(]+|\(\d{3,4}\)[\s\-]*)(?:\d[\s\-\(\)]*){7,13}\d(?!\d)")]
+    [GeneratedRegex(@"(?<!\d)(?:\+\d{1,3}[\s\-\(]*|\b8[\s\-\(]+|\(\d{3,4}\)[\s\-]*)(?:\d[\s\-\(\)]*){6,13}\d(?!\d)")]
     private static partial Regex PhoneRegex();
 
     [GeneratedRegex(@"^\d{4}[\-\.]\d{2}[\-\.]\d{2}$|^\d{2}[\-\.]\d{2}[\-\.]\d{4}$")]

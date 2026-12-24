@@ -36,9 +36,19 @@
 - **Lupe mit Mausrad-Zoom & HEX-Pipette**, Anpinnen im Vordergrund (`Strg+P`), Ziehen in Telegram/Discord und Export in **7 Formate** (`PNG`, `JPEG`, `BMP`, `GIF`, `TIFF`, `ICO`, `PDF`).
 - **6 Sprachen**, Sprachauswahl direkt in Schritt 0 des Installers `SnipTenSetup.exe`, Auto-Updates über GitHub Releases und ~6 MB RAM im Tray.
 
+## Datenschutz
+
+- **OCR** und **Auto-Schwärzung** laufen vollständig lokal unter Windows 10; automatisch gespeicherte Dateien in `Screenshots` werden nach Bearbeitungen oder Auto-Schwärzung direkt überschrieben.
+- **Übersetzung** ist optional und sendet den erkannten Text ins Internet (**Google Translate** – inoffizieller Endpunkt, Fallback **MyMemory**). Bitte keine sensiblen Daten übersetzen.
+
 ## Installation
 
-1. **`SnipTenSetup.exe`** unter [Releases](https://github.com/mozrg/SnipTen/releases) herunterladen.
-2. Sprache in Schritt 0 wählen, optional in Schritt 2 vorab einrichten und installieren (ohne Admin-Rechte).
+1. Unter [Releases](https://github.com/mozrg/SnipTen/releases) herunterladen:
+   - **`SnipTenSetup.exe`** (~7 MB, benötigt [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0));
+   - **`SnipTenSetup-Standalone.exe`** (**ohne .NET-Installation** lauffähig);
+   - oder portabel als `SnipTen.exe` / `SnipTen-Standalone.exe`.
+2. Sprache in Schritt 0 wählen, optional in Schritt 2 vorab einrichten und ohne Admin-Rechte installieren.
 
-> Benötigt [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0).
+## Lizenz
+
+[MIT License](../LICENSE).

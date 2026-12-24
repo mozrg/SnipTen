@@ -36,9 +36,19 @@
 - **Лупа із зумом на колесо миші та піпетка HEX**, закріплення поверх вікон (`Ctrl+P`), перетягування в Telegram/Discord, повтор останньої області та експорт у **7 форматів** (`PNG`, `JPEG`, `BMP`, `GIF`, `TIFF`, `ICO`, `PDF`).
 - **6 мов інтерфейсу**, вибір мови на кроці 0 в інсталяторі `SnipTenSetup.exe`, автооновлення через GitHub Releases та ~6 МБ ОЗП у треї.
 
+## Конфіденційність
+
+- **OCR** та **автоприховування особистих даних** працюють локально на ПК; після автоприховування або правок автозбережений файл у `Screenshots` автоматично перезаписується.
+- **Переклад тексту** надсилає розпізнаний текст в інтернет (**Google Translate** — неофіційний ендпоінт, резерв **MyMemory**). Не перекладайте особисті дані.
+
 ## Встановлення
 
-1. Завантажте **`SnipTenSetup.exe`** у розділі [Releases](https://github.com/mozrg/SnipTen/releases).
+1. Завантажте з [Releases](https://github.com/mozrg/SnipTen/releases):
+   - **`SnipTenSetup.exe`** (~7 МБ, потрібен [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0));
+   - **`SnipTenSetup-Standalone.exe`** (автономна збірка **без встановлення .NET**);
+   - або портативні `SnipTen.exe` / `SnipTen-Standalone.exe`.
 2. Оберіть мову на кроці 0, за бажанням налаштуйте параметри на кроці 2 та натисніть **«Встановити SnipTen»** — права адміністратора не потрібні.
 
-> Потрібен [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0).
+## Ліцензія
+
+[MIT License](../LICENSE).

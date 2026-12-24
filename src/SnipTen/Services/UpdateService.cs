@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text.Json;
 
@@ -60,11 +61,23 @@ public sealed class UpdateService
 
     public static string CurrentVersionString => $"{CurrentVersion.Major}.{CurrentVersion.Minor}.{CurrentVersion.Build}";
 
+    public static bool IsStandaloneBuild
+    {
+        get
+        {
+            var meta = Assembly.GetExecutingAssembly()
+                .GetCustomAttributes<AssemblyMetadataAttribute>()
+                .FirstOrDefault(a => a.Key == "SnipTenBuildFlavor");
+            return string.Equals(meta?.Value, "standalone", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     private static HttpClient CreateHttpClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd($"SnipTen/{CurrentVersionString}");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        client.DefaultRequestHeaders.CacheControl = new CacheControlHeaderValue { NoCache = true };
         return client;
     }
 
@@ -104,9 +117,17 @@ public sealed class UpdateService
             string? setupName = null;
             long setupSize = 0;
 
+            string? standaloneSetupUrl = null;
+            string? standaloneSetupName = null;
+            long standaloneSetupSize = 0;
+
             string? exeUrl = null;
             string? exeName = null;
             long exeSize = 0;
+
+            string? standaloneExeUrl = null;
+            string? standaloneExeName = null;
+            long standaloneExeSize = 0;
 
             if (root.TryGetProperty("assets", out var assetsEl) && assetsEl.ValueKind == JsonValueKind.Array)
             {
@@ -118,11 +139,26 @@ public sealed class UpdateService
 
                     if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (name.Contains("Setup", StringComparison.OrdinalIgnoreCase))
+                        bool isSetup = name.Contains("Setup", StringComparison.OrdinalIgnoreCase);
+                        bool isStandalone = name.Contains("Standalone", StringComparison.OrdinalIgnoreCase);
+
+                        if (isSetup && isStandalone)
+                        {
+                            standaloneSetupUrl = dl;
+                            standaloneSetupName = name;
+                            standaloneSetupSize = sz;
+                        }
+                        else if (isSetup)
                         {
                             setupUrl = dl;
                             setupName = name;
                             setupSize = sz;
+                        }
+                        else if (isStandalone)
+                        {
+                            standaloneExeUrl = dl;
+                            standaloneExeName = name;
+                            standaloneExeSize = sz;
                         }
                         else if (name.Equals("SnipTen.exe", StringComparison.OrdinalIgnoreCase) || exeUrl == null)
                         {
@@ -132,6 +168,30 @@ public sealed class UpdateService
                         }
                     }
                 }
+            }
+
+            string? chosenUrl;
+            string? chosenName;
+            long chosenSize;
+            if (IsStandaloneBuild)
+            {
+                chosenUrl = standaloneSetupUrl ?? standaloneExeUrl ?? setupUrl ?? exeUrl;
+                chosenName = standaloneSetupUrl != null ? standaloneSetupName
+                    : standaloneExeUrl != null ? standaloneExeName
+                    : setupUrl != null ? setupName : exeName;
+                chosenSize = standaloneSetupUrl != null ? standaloneSetupSize
+                    : standaloneExeUrl != null ? standaloneExeSize
+                    : setupUrl != null ? setupSize : exeSize;
+            }
+            else
+            {
+                chosenUrl = setupUrl ?? exeUrl ?? standaloneSetupUrl ?? standaloneExeUrl;
+                chosenName = setupUrl != null ? setupName
+                    : exeUrl != null ? exeName
+                    : standaloneSetupUrl != null ? standaloneSetupName : standaloneExeName;
+                chosenSize = setupUrl != null ? setupSize
+                    : exeUrl != null ? exeSize
+                    : standaloneSetupUrl != null ? standaloneSetupSize : standaloneExeSize;
             }
 
             if (remoteVersion > CurrentVersion)
@@ -145,9 +205,9 @@ public sealed class UpdateService
                         TagName = tagName,
                         ReleaseNotes = body.Trim(),
                         ReleasePageUrl = htmlUrl,
-                        DownloadUrl = setupUrl ?? exeUrl,
-                        AssetFileName = setupName ?? exeName,
-                        AssetSizeBytes = setupUrl != null ? setupSize : exeSize
+                        DownloadUrl = chosenUrl,
+                        AssetFileName = chosenName,
+                        AssetSizeBytes = chosenSize
                     }
                 };
             }

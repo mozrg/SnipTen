@@ -140,6 +140,7 @@ public sealed partial class LocalizationService
         ["AutoRedactScanning"] = "Пошук пошти, телефонів та номерів карток...",
         ["AutoRedactNoneFound"] = "Особисті дані не знайдено — усе одно перевірте знімок очима.",
         ["AutoRedactFoundReminder"] = "Сховано фрагментів: {0}. Перевірте знімок очима перед відправкою.",
+        ["AutoRedactFoundUpdatedReminder"] = "Сховано фрагментів: {0} (збережений файл оновлено). Перевірте знімок очима.",
 
         ["CountdownLabel"] = "Знімок через",
         ["CountdownSec"] = "с",
@@ -175,6 +176,7 @@ public sealed partial class LocalizationService
         ["OcrCopyTranslation"] = "Копіювати переклад",
         ["OcrTranslating"] = "Переклад тексту...",
         ["OcrTranslatedDone"] = "Переклад готовий",
+        ["OcrTranslatePrivacyNotice"] = "OCR працює офлайн. Переклад надсилає текст в інтернет (Google Translate / MyMemory) — не перекладайте особисті дані.",
         ["OcrTranslationCopied"] = "Переклад скопійовано!",
         ["OcrTranslateError"] = "Не вдалося виконати переклад. Перевірте інтернет.",
         ["OcrRescan"] = "Повторити",
@@ -417,6 +419,7 @@ public sealed partial class LocalizationService
         ["AutoRedactScanning"] = "Suche nach E-Mails, Telefonnummern und Karten...",
         ["AutoRedactNoneFound"] = "Keine persönlichen Daten erkannt — bitte dennoch kurz prüfen.",
         ["AutoRedactFoundReminder"] = "{0} Bereich(e) verborgen. Bitte vor dem Teilen kurz überprüfen.",
+        ["AutoRedactFoundUpdatedReminder"] = "{0} Bereich(e) verborgen (gespeicherte Datei aktualisiert). Bitte vor dem Teilen prüfen.",
 
         ["ToastTitle"] = "Screenshot kopiert",
         ["ToastTitleSaved"] = "Gespeichert und kopiert",
@@ -447,6 +450,7 @@ public sealed partial class LocalizationService
         ["OcrCopyTranslation"] = "Übersetzung kopieren",
         ["OcrTranslating"] = "Übersetze...",
         ["OcrTranslatedDone"] = "Übersetzung fertig",
+        ["OcrTranslatePrivacyNotice"] = "OCR läuft offline. Übersetzung sendet Text ins Internet (Google Translate / MyMemory) – keine sensiblen Daten übersetzen.",
         ["OcrTranslationCopied"] = "Übersetzung kopiert!",
         ["OcrTranslateError"] = "Übersetzung fehlgeschlagen. Internetverbindung prüfen.",
         ["OcrRescan"] = "Neu scannen",
@@ -624,6 +628,7 @@ public sealed partial class LocalizationService
         ["AutoRedactScanning"] = "Buscando correos, teléfonos y tarjetas...",
         ["AutoRedactNoneFound"] = "No se detectaron datos personales; revisa la captura antes de compartir.",
         ["AutoRedactFoundReminder"] = "Ocultados: {0}. Revisa la imagen con tus ojos antes de enviarla.",
+        ["AutoRedactFoundUpdatedReminder"] = "Ocultados: {0} (archivo guardado actualizado). Revisa la imagen antes de compartirla.",
 
         ["TrayNewSnip"] = "Nueva captura (Impr Pant)",
         ["TrayRepeatLast"] = "Repetir última región",
@@ -648,6 +653,7 @@ public sealed partial class LocalizationService
         ["OcrCopyTranslation"] = "Copiar traducción",
         ["OcrTranslating"] = "Traduciendo...",
         ["OcrTranslatedDone"] = "Traducción lista",
+        ["OcrTranslatePrivacyNotice"] = "El OCR funciona sin conexión. Traducir envía el texto por internet (Google Translate / MyMemory); evita traducir datos personales.",
         ["OcrTranslationCopied"] = "¡Traducción copiada!",
         ["OcrRescan"] = "Reescanear",
         ["OcrCopyAll"] = "Copiar texto",
@@ -800,6 +806,7 @@ public sealed partial class LocalizationService
         ["AutoRedactScanning"] = "Recherche d'e-mails, téléphones et cartes...",
         ["AutoRedactNoneFound"] = "Aucune donnée personnelle détectée — vérifiez toujours visuellement.",
         ["AutoRedactFoundReminder"] = "Éléments masqués : {0}. Vérifiez l'image avant de l'envoyer.",
+        ["AutoRedactFoundUpdatedReminder"] = "Éléments masqués : {0} (fichier enregistré mis à jour). Vérifiez l'image avant de l'envoyer.",
 
         ["TrayNewSnip"] = "Nouvelle capture",
         ["TrayRepeatLast"] = "Répéter la dernière zone",
@@ -824,6 +831,7 @@ public sealed partial class LocalizationService
         ["OcrCopyTranslation"] = "Copier la traduction",
         ["OcrTranslating"] = "Traduction...",
         ["OcrTranslatedDone"] = "Traduction prête",
+        ["OcrTranslatePrivacyNotice"] = "L'OCR fonctionne hors ligne. La traduction envoie le texte sur Internet (Google Translate / MyMemory) — évitez les données sensibles.",
         ["OcrTranslationCopied"] = "Traduction copiée !",
         ["OcrRescan"] = "Relancer",
         ["OcrCopyAll"] = "Copier le texte",

@@ -172,7 +172,12 @@ public static class ImageExportService
 
     public static string? AutoSave(BitmapSource image, AppSettings settings)
     {
-        if (!settings.AutoSaveScreenshots) return null;
+        return AutoSaveAll(image, settings).FirstOrDefault();
+    }
+
+    public static List<string> AutoSaveAll(BitmapSource image, AppSettings settings)
+    {
+        if (!settings.AutoSaveScreenshots) return [];
 
         try
         {
@@ -202,13 +207,50 @@ public static class ImageExportService
                 counter++;
             }
 
-            var saved = SaveToMultipleFormats(image, Path.Combine(folder, chosenBase), formats);
-            return saved.FirstOrDefault();
+            return SaveToMultipleFormats(image, Path.Combine(folder, chosenBase), formats);
         }
         catch
         {
-            return null;
+            return [];
         }
+    }
+
+    /// <summary>
+    /// Atomically overwrites existing auto-saved files (all selected formats) with the latest edited/redacted image
+    /// so no unredacted original remains on disk after Auto-Redact PII or manual blur/annotations.
+    /// </summary>
+    public static int OverwriteSavedFiles(BitmapSource image, IEnumerable<string> filePaths)
+    {
+        int updated = 0;
+        foreach (string path in filePaths.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                continue;
+
+            try
+            {
+                var fmt = FormatFromExtension(path);
+                string dir = Path.GetDirectoryName(path) ?? "";
+                string ext = Path.GetExtension(path);
+                string tempPath = Path.Combine(dir, $".snipten_tmp_{Guid.NewGuid():N}{ext}");
+                try
+                {
+                    SaveToFile(image, tempPath, fmt);
+                    File.Move(tempPath, path, overwrite: true);
+                }
+                catch
+                {
+                    try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                    SaveToFile(image, path, fmt);
+                }
+                updated++;
+            }
+            catch
+            {
+                // Ignore if user locked/removed the file externally
+            }
+        }
+        return updated;
     }
 
     private static void SaveAsIco(BitmapSource image, string filePath)
