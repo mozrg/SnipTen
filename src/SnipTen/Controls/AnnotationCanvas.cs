@@ -106,6 +106,12 @@ public sealed class AnnotationCanvas : FrameworkElement
     private WpfPoint _cropDragStartPt;
     private WpfRect _cropOrigRect;
 
+    // Non-destructive pixel ruler state (never baked into exported image)
+    private bool _isMeasuringRuler;
+    private WpfPoint _rulerStartPt;
+    private WpfPoint _rulerEndPt;
+    private bool _hasRulerMeasurement;
+
     public BitmapSource? BaseImage => _baseImage;
     public IReadOnlyList<AnnotationItem> Annotations => _annotations;
     public bool HasImage => _baseImage != null;
@@ -133,6 +139,11 @@ public sealed class AnnotationCanvas : FrameworkElement
             if (value == EditorTool.Crop && _baseImage != null)
             {
                 BeginCropInternal();
+            }
+            if (value != EditorTool.Ruler)
+            {
+                _isMeasuringRuler = false;
+                _hasRulerMeasurement = false;
             }
 
             UpdateDefaultCursor();
@@ -302,6 +313,48 @@ public sealed class AnnotationCanvas : FrameworkElement
         DocumentModified?.Invoke();
     }
 
+    public void AddRedactionRegions(IEnumerable<WpfRect> rects)
+    {
+        if (_baseImage == null) return;
+        var list = rects.Where(r => r.Width >= 4 && r.Height >= 4).ToList();
+        if (list.Count == 0) return;
+
+        PushUndoSnapshot();
+        foreach (var r in list)
+        {
+            _annotations.Add(new RedactionAnnotation
+            {
+                Kind = ActiveRedactionKind,
+                Start = r.TopLeft,
+                End = r.BottomRight,
+                Strength = RedactionStrength
+            });
+        }
+        _selectedItem = null;
+        InvalidateVisual();
+        HistoryChanged?.Invoke();
+        DocumentModified?.Invoke();
+    }
+
+    public void ReplaceWithRenderedImage(BitmapSource rendered)
+    {
+        if (_baseImage == null) return;
+        PushUndoSnapshot();
+        AnnotationRenderer.ClearCache();
+        _baseImage = ScreenCaptureService.NormalizeTo96DpiBgra32(rendered);
+        _annotations.Clear();
+        _selectedItem = null;
+        _stepCounterOverride = 0;
+        Width = _baseImage.PixelWidth;
+        Height = _baseImage.PixelHeight;
+        InvalidateMeasure();
+        InvalidateVisual();
+        ImageDimensionsChanged?.Invoke();
+        HistoryChanged?.Invoke();
+        StepCounterChanged?.Invoke(NextStepNumber);
+        DocumentModified?.Invoke();
+    }
+
     public void EraseAllAnnotations()
     {
         if (_baseImage == null || _annotations.Count == 0) return;
@@ -448,6 +501,7 @@ public sealed class AnnotationCanvas : FrameworkElement
             EditorTool.StepMarker => WpfCursors.Hand,
             EditorTool.Eraser => WpfCursors.None,
             EditorTool.Crop => WpfCursors.Cross,
+            EditorTool.Ruler => WpfCursors.Cross,
             _ => WpfCursors.Arrow
         };
     }
@@ -617,6 +671,18 @@ public sealed class AnnotationCanvas : FrameworkElement
                 break;
             }
 
+            case EditorTool.Ruler:
+            {
+                _selectedItem = null;
+                _isMeasuringRuler = true;
+                _hasRulerMeasurement = true;
+                _rulerStartPt = pt;
+                _rulerEndPt = pt;
+                CaptureMouse();
+                InvalidateVisual();
+                break;
+            }
+
             case EditorTool.Eraser:
             {
                 _selectedItem = null;
@@ -687,6 +753,24 @@ public sealed class AnnotationCanvas : FrameworkElement
             {
                 Cursor = CursorForHandle(HitTestCropHandle(pt));
             }
+            return;
+        }
+
+        if (_isMeasuringRuler && IsMouseCaptured)
+        {
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            {
+                double dx = pt.X - _rulerStartPt.X;
+                double dy = pt.Y - _rulerStartPt.Y;
+                double angle = Math.Round(Math.Atan2(dy, dx) / (Math.PI / 4.0)) * (Math.PI / 4.0);
+                double len = Math.Sqrt(dx * dx + dy * dy);
+                _rulerEndPt = ClampToImage(new WpfPoint(_rulerStartPt.X + Math.Cos(angle) * len, _rulerStartPt.Y + Math.Sin(angle) * len));
+            }
+            else
+            {
+                _rulerEndPt = pt;
+            }
+            InvalidateVisual();
             return;
         }
 
@@ -764,6 +848,16 @@ public sealed class AnnotationCanvas : FrameworkElement
         if (_isCropping)
         {
             _cropDragHandle = HandleKind.None;
+            return;
+        }
+
+        if (_isMeasuringRuler)
+        {
+            _isMeasuringRuler = false;
+            double dx = _rulerEndPt.X - _rulerStartPt.X;
+            double dy = _rulerEndPt.Y - _rulerStartPt.Y;
+            if (dx * dx + dy * dy < 9.0) _hasRulerMeasurement = false;
+            InvalidateVisual();
             return;
         }
 
@@ -1138,6 +1232,71 @@ public sealed class AnnotationCanvas : FrameworkElement
         {
             DrawCropOverlay(dc, fullRect);
         }
+
+        if (_hasRulerMeasurement && _activeTool == EditorTool.Ruler)
+        {
+            DrawEditorRulerOverlay(dc);
+        }
+    }
+
+    private void DrawEditorRulerOverlay(DrawingContext dc)
+    {
+        double inv = 1.0 / _zoomFactor;
+        var p1 = _rulerStartPt;
+        var p2 = _rulerEndPt;
+        int dx = (int)Math.Round(Math.Abs(p2.X - p1.X));
+        int dy = (int)Math.Round(Math.Abs(p2.Y - p1.Y));
+        double diag = Math.Sqrt(dx * dx + dy * dy);
+        if (diag < 2) return;
+
+        var gold = new SolidColorBrush(MediaColor.FromRgb(0xFF, 0xC8, 0x3D));
+        var linePen = new MediaPen(gold, 2.0 * inv) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        var haloPen = new MediaPen(new SolidColorBrush(MediaColor.FromArgb(0xB0, 0x00, 0x00, 0x00)), 4.0 * inv);
+
+        if (dx > 6 && dy > 6)
+        {
+            var corner = new WpfPoint(p2.X, p1.Y);
+            var dashPen = new MediaPen(new SolidColorBrush(MediaColor.FromArgb(0x88, 0xFF, 0xFF, 0xFF)), 1.2 * inv)
+            {
+                DashStyle = new DashStyle([3, 3], 0)
+            };
+            dc.DrawLine(dashPen, p1, corner);
+            dc.DrawLine(dashPen, corner, p2);
+        }
+
+        dc.DrawLine(haloPen, p1, p2);
+        dc.DrawLine(linePen, p1, p2);
+
+        double r = 3.5 * inv;
+        dc.DrawEllipse(gold, new MediaPen(WpfBrushes.Black, 1.2 * inv), p1, r, r);
+        dc.DrawEllipse(gold, new MediaPen(WpfBrushes.Black, 1.2 * inv), p2, r, r);
+
+        string label = dx == 0 ? $"{dy} px"
+            : dy == 0 ? $"{dx} px"
+            : $"{dx} × {dy} px  (L: {diag:0.#})";
+
+        var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var ft = new FormattedText(
+            label,
+            System.Globalization.CultureInfo.CurrentUICulture,
+            System.Windows.FlowDirection.LeftToRight,
+            new Typeface(new System.Windows.Media.FontFamily("Consolas"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
+            12.0 * inv,
+            WpfBrushes.White,
+            dpi);
+
+        double boxW = ft.Width + 14 * inv;
+        double boxH = ft.Height + 8 * inv;
+        double mx = (p1.X + p2.X) * 0.5 - boxW * 0.5;
+        double my = (p1.Y + p2.Y) * 0.5 - boxH - 8 * inv;
+        if (my < 4) my = (p1.Y + p2.Y) * 0.5 + 8 * inv;
+
+        var pill = new WpfRect(mx, my, boxW, boxH);
+        dc.DrawRoundedRectangle(
+            new SolidColorBrush(MediaColor.FromArgb(0xEE, 0x16, 0x1A, 0x24)),
+            new MediaPen(gold, 1.3 * inv),
+            pill, 5 * inv, 5 * inv);
+        dc.DrawText(ft, new WpfPoint(pill.X + 7 * inv, pill.Y + 4 * inv));
     }
 
     private void DrawCheckerboard(DrawingContext dc, WpfRect rect)

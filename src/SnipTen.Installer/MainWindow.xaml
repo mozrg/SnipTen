@@ -9,7 +9,8 @@
         FontFamily="Segoe UI"
         FontSize="13"
         Foreground="#FFF5F5F5"
-        Background="#FF202020">
+        Background="#FF202020"
+        PreviewKeyDown="Window_PreviewKeyDown">
 
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="38" CornerRadius="0" GlassFrameThickness="1" ResizeBorderThickness="4"/>
@@ -234,27 +235,22 @@
                                 <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
                                 <Grid Margin="0,3">
                                     <TextBlock Text="Дополнительная горячая клавиша" VerticalAlignment="Center"/>
-                                    <ComboBox x:Name="ComboSecondaryHk" Style="{StaticResource InstallerComboBox}" Width="165" HorizontalAlignment="Right">
-                                        <ComboBoxItem Content="Отключено" Tag="0"/>
-                                        <ComboBoxItem Content="Ctrl + Shift + S" Tag="1"/>
-                                        <ComboBoxItem Content="Alt + S" Tag="2"/>
-                                        <ComboBoxItem Content="Ctrl + Alt + S" Tag="3"/>
-                                    </ComboBox>
+                                    <Button x:Name="BtnInstHkCapture" Style="{StaticResource SecondaryBtn}" MinWidth="152" Padding="10,5" FontFamily="Consolas" FontSize="12" HorizontalAlignment="Right" Tag="Capture" Click="BtnInstRecordHotkey_Click"/>
                                 </Grid>
                                 <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
                                 <Grid Margin="0,3">
                                     <TextBlock Text="Повтор прошлой области" VerticalAlignment="Center"/>
-                                    <ComboBox x:Name="ComboRepeatHk" Style="{StaticResource InstallerComboBox}" Width="165" HorizontalAlignment="Right">
-                                        <ComboBoxItem Content="Отключено" Tag="0"/>
-                                        <ComboBoxItem Content="Ctrl + Shift + R" Tag="1"/>
-                                        <ComboBoxItem Content="Alt + R" Tag="2"/>
-                                        <ComboBoxItem Content="Shift + PrtSc" Tag="3"/>
-                                    </ComboBox>
+                                    <Button x:Name="BtnInstHkRepeat" Style="{StaticResource SecondaryBtn}" MinWidth="152" Padding="10,5" FontFamily="Consolas" FontSize="12" HorizontalAlignment="Right" Tag="Repeat" Click="BtnInstRecordHotkey_Click"/>
                                 </Grid>
                                 <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
                                 <Grid Margin="0,3">
-                                    <TextBlock Text="Лупа и пипетка HEX при выделении" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Лупа с зумом и пипетка HEX при выделении" VerticalAlignment="Center"/>
                                     <CheckBox x:Name="ChkLoupe" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
+                                <Grid Margin="0,3">
+                                    <TextBlock Text="Автоскрытие личных данных (почта, телефоны, карты)" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="ChkAutoRedactPii" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right"/>
                                 </Grid>
                             </StackPanel>
                         </Border>

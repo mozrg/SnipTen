@@ -19,9 +19,21 @@ public sealed class AppSettings
     public int DelaySeconds { get; set; } = 0;
 
     public bool CaptureOnPrintScreen { get; set; } = true;
+    // Legacy dropdown properties kept for seamless migration from v1.0.0 settings.json
     public SecondaryHotkeyOption SecondaryHotkey { get; set; } = SecondaryHotkeyOption.CtrlShiftS;
     public RepeatHotkeyOption RepeatRegionHotkey { get; set; } = RepeatHotkeyOption.CtrlShiftR;
+
+    // Custom free-form global hotkeys (v1.0.1+)
+    public HotkeyBinding? CustomCaptureHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x53 }; // Ctrl+Shift+S
+    public HotkeyBinding? CustomRepeatHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x52 };  // Ctrl+Shift+R
+    public HotkeyBinding? CustomRulerHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x4D };   // Ctrl+Shift+M
+    public HotkeyBinding? CustomQrHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x51 };      // Ctrl+Shift+Q
+
     public bool ShowMagnifierLoupe { get; set; } = true;
+    public int LoupeGridSize { get; set; } = 11; // Odd value 5..25 (5 = max zoom, 25 = widest)
+
+    // Personal data auto-redaction button & workflow (enabled by default)
+    public bool AutoRedactPersonalDataEnabled { get; set; } = true;
 
     public PostCaptureBehavior PostCaptureBehavior { get; set; } = PostCaptureBehavior.OpenEditor;
     public int ToastDurationSeconds { get; set; } = 5;
@@ -84,6 +96,40 @@ public sealed class AppSettings
     public bool OcrEnhanceContrast { get; set; } = true;
     public string TranslateTargetLanguage { get; set; } = "";
 
+    // Beautify Export preferences
+    public int BeautifyPresetIndex { get; set; } = 0;
+    public string BeautifyCustomColor { get; set; } = "#FF7B6CF6";
+    public int BeautifyPadding { get; set; } = 52;
+    public int BeautifyCornerRadius { get; set; } = 14;
+    public int BeautifyShadowPercent { get; set; } = 60;
+    public int BeautifyAspectIndex { get; set; } = 0; // 0=Auto, 1=16:9, 2=4:3, 3=1:1
+
+    public void EnsureHotkeysInitialized(bool migratedFromLegacy)
+    {
+        if (migratedFromLegacy)
+        {
+            CustomCaptureHotkey = SecondaryHotkey switch
+            {
+                SecondaryHotkeyOption.CtrlShiftS => new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x53 },
+                SecondaryHotkeyOption.AltS => new HotkeyBinding { Alt = true, VirtualKey = 0x53 },
+                SecondaryHotkeyOption.CtrlAltS => new HotkeyBinding { Ctrl = true, Alt = true, VirtualKey = 0x53 },
+                _ => new HotkeyBinding()
+            };
+            CustomRepeatHotkey = RepeatRegionHotkey switch
+            {
+                RepeatHotkeyOption.CtrlShiftR => new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x52 },
+                RepeatHotkeyOption.AltR => new HotkeyBinding { Alt = true, VirtualKey = 0x52 },
+                RepeatHotkeyOption.ShiftPrintScreen => new HotkeyBinding { Shift = true, VirtualKey = 0x2C },
+                _ => new HotkeyBinding()
+            };
+        }
+
+        CustomCaptureHotkey ??= new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x53 };
+        CustomRepeatHotkey ??= new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x52 };
+        CustomRulerHotkey ??= new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x4D };
+        CustomQrHotkey ??= new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x51 };
+    }
+
     public List<SaveImageFormat> GetEffectiveSaveFormats()
     {
         if (EnabledSaveFormats == null || EnabledSaveFormats.Count == 0)
@@ -114,6 +160,10 @@ public sealed class AppSettings
     {
         var copy = (AppSettings)MemberwiseClone();
         copy.EnabledSaveFormats = [.. GetEffectiveSaveFormats()];
+        copy.CustomCaptureHotkey = CustomCaptureHotkey?.Clone();
+        copy.CustomRepeatHotkey = CustomRepeatHotkey?.Clone();
+        copy.CustomRulerHotkey = CustomRulerHotkey?.Clone();
+        copy.CustomQrHotkey = CustomQrHotkey?.Clone();
         if (LastCaptureRegion != null)
         {
             copy.LastCaptureRegion = new SavedRegion

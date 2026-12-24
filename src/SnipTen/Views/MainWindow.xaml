@@ -428,6 +428,21 @@
                                   Width="17" Height="17" Stretch="Uniform"/>
                         </ToggleButton>
 
+                        <!-- Pixel Ruler -->
+                        <ToggleButton x:Name="BtnToolRuler"
+                                      Style="{StaticResource ToolToggleButtonStyle}"
+                                      ToolTip="{DynamicResource ToolRuler}"
+                                      Margin="2,0,0,0"
+                                      Click="BtnToolRuler_Click">
+                            <Path Data="{StaticResource IconRuler}"
+                                  Stroke="{DynamicResource TextPrimaryBrush}"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  Width="16" Height="16" Stretch="Uniform"/>
+                        </ToggleButton>
+
                         <Border Width="1" Height="22" Background="{DynamicResource DividerBrush}" Margin="8,0"/>
 
                         <!-- Undo / Redo -->
@@ -462,18 +477,55 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- RIGHT: OCR, Pin, Drag-Out, Copy, Save, Settings/More -->
+                    <!-- RIGHT: Auto-Redact PII, Beautify, OCR, QR, Pin, Drag-Out, Copy, Save, Settings/More -->
                     <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnAutoRedactPii"
+                                Style="{StaticResource ToolIconButtonStyle}"
+                                ToolTip="{DynamicResource ToolAutoRedactPii}"
+                                Visibility="Collapsed"
+                                Click="BtnAutoRedactPii_Click">
+                            <Path Data="{StaticResource IconPrivacyShield}"
+                                  Stroke="#FFFFC83D"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  Width="16" Height="16" Stretch="Uniform"/>
+                        </Button>
+
+                        <Button x:Name="BtnBeautify"
+                                Style="{StaticResource ToolIconButtonStyle}"
+                                ToolTip="{DynamicResource ToolBeautify}"
+                                Visibility="Collapsed"
+                                Margin="1,0,0,0"
+                                Click="BtnBeautify_Click">
+                            <Path Data="{StaticResource IconBeautify}"
+                                  Stroke="{DynamicResource AccentBrush}"
+                                  StrokeThickness="1.6"
+                                  Width="16" Height="16" Stretch="Uniform"/>
+                        </Button>
+
                         <Button x:Name="BtnOcr"
                                 Style="{StaticResource ToolIconButtonStyle}"
                                 ToolTip="{DynamicResource ToolOcr}"
                                 Visibility="Collapsed"
+                                Margin="1,0,0,0"
                                 Click="BtnOcr_Click">
                             <Path Data="{StaticResource IconOcr}"
                                   Stroke="{DynamicResource TextPrimaryBrush}"
                                   StrokeThickness="1.6"
                                   StrokeStartLineCap="Round"
                                   Width="16" Height="16" Stretch="Uniform"/>
+                        </Button>
+
+                        <Button x:Name="BtnQrScan"
+                                Style="{StaticResource ToolIconButtonStyle}"
+                                ToolTip="{DynamicResource ToolQrScan}"
+                                Visibility="Collapsed"
+                                Margin="1,0,0,0"
+                                Click="BtnQrScan_Click">
+                            <Path Data="{StaticResource IconQrCode}"
+                                  Fill="{DynamicResource TextPrimaryBrush}"
+                                  Width="15" Height="15" Stretch="Uniform"/>
                         </Button>
 
                         <Button x:Name="BtnPinFloat"
@@ -586,6 +638,35 @@
                                         </MenuItem.Icon>
                                     </MenuItem>
                                     <Separator Style="{StaticResource FluentMenuSeparatorStyle}"/>
+                                    <MenuItem x:Name="MenuBeautifyItem"
+                                              Style="{StaticResource FluentMenuItemStyle}"
+                                              Header="{DynamicResource MenuBeautify}"
+                                              InputGestureText="Ctrl+Shift+B"
+                                              IsEnabled="False"
+                                              Click="BtnBeautify_Click">
+                                        <MenuItem.Icon>
+                                            <Path Data="{StaticResource IconBeautify}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform"/>
+                                        </MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem x:Name="MenuQrScanItem"
+                                              Style="{StaticResource FluentMenuItemStyle}"
+                                              Header="{DynamicResource MenuQrScan}"
+                                              InputGestureText="Ctrl+Shift+Q"
+                                              IsEnabled="False"
+                                              Click="BtnQrScan_Click">
+                                        <MenuItem.Icon>
+                                            <Path Data="{StaticResource IconQrCode}" Fill="{DynamicResource TextPrimaryBrush}" Width="14" Height="14" Stretch="Uniform"/>
+                                        </MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem x:Name="MenuAutoRedactItem"
+                                              Style="{StaticResource FluentMenuItemStyle}"
+                                              Header="{DynamicResource MenuAutoRedactPii}"
+                                              IsEnabled="False"
+                                              Click="BtnAutoRedactPii_Click">
+                                        <MenuItem.Icon>
+                                            <Path Data="{StaticResource IconPrivacyShield}" Stroke="#FFFFC83D" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform"/>
+                                        </MenuItem.Icon>
+                                    </MenuItem>
                                     <MenuItem x:Name="MenuPinFloatItem"
                                               Style="{StaticResource FluentMenuItemStyle}"
                                               Header="{DynamicResource MenuPinFloat}"
@@ -669,6 +750,12 @@
                                     <StackPanel Orientation="Horizontal">
                                         <Path Data="{StaticResource IconFreeformSnip}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform" Margin="2,0,10,0"/>
                                         <TextBlock Text="{DynamicResource ModeFreeform}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource ToolIconButtonStyle}" HorizontalContentAlignment="Left" Height="36" Tag="Ruler" Click="ModeOption_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconRuler}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform" Margin="2,0,10,0"/>
+                                        <TextBlock Text="{DynamicResource ModeRuler}" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
@@ -926,6 +1013,15 @@
                                     <TextBlock x:Name="BlurStrengthValueText" HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
                                 </Grid>
                                 <Slider x:Name="SliderBlurStrength" Style="{StaticResource FluentSliderStyle}" Minimum="4" Maximum="30" Value="12" ValueChanged="SliderBlurStrength_ValueChanged"/>
+                                <Button x:Name="BtnPopupAutoRedact"
+                                        Style="{StaticResource FluentButtonStyle}"
+                                        Margin="0,10,0,0"
+                                        Click="BtnAutoRedactPii_Click">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <Path Data="{StaticResource IconPrivacyShield}" Stroke="#FFFFC83D" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" Margin="0,0,7,0"/>
+                                        <TextBlock Text="{DynamicResource ToolAutoRedactPiiBtn}" FontSize="12.5" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
                                 <TextBlock Text="{DynamicResource FlyoutBlurHint}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11.5" TextWrapping="Wrap" Margin="0,8,0,0"/>
                             </StackPanel>
                         </Border>

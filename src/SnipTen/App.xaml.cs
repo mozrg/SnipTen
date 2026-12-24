@@ -76,6 +76,8 @@ public partial class App : WpfApplication
         _trayIcon.UpdateLocalization(_localization);
         _trayIcon.CaptureRequested += delay => _ = BeginCaptureAsync(_settingsService.Current.LastCaptureMode, delay, instantFullscreen: false);
         _trayIcon.RepeatLastRegionRequested += () => _ = RepeatLastRegionAsync();
+        _trayIcon.RulerRequested += () => _ = BeginCaptureAsync(CaptureMode.Ruler, 0, instantFullscreen: false);
+        _trayIcon.QrScanRequested += () => _ = BeginCaptureAsync(CaptureMode.Rectangle, 0, instantFullscreen: false, directQrMode: true);
         _trayIcon.OpenMainWindowRequested += BringMainWindowToFront;
         _trayIcon.OpenScreenshotsFolderRequested += OpenScreenshotsFolder;
         _trayIcon.OpenSettingsRequested += ShowSettingsWindow;
@@ -83,17 +85,15 @@ public partial class App : WpfApplication
 
         _localization.LanguageChanged += () => _trayIcon.UpdateLocalization(_localization);
 
-        _keyboardHook = new GlobalKeyboardHook(Dispatcher)
-        {
-            CaptureOnPrintScreen = _settingsService.Current.CaptureOnPrintScreen,
-            SecondaryHotkey = _settingsService.Current.SecondaryHotkey,
-            RepeatHotkey = _settingsService.Current.RepeatRegionHotkey
-        };
+        _keyboardHook = new GlobalKeyboardHook(Dispatcher);
+        _keyboardHook.ApplySettings(_settingsService.Current);
         _keyboardHook.HotkeyTriggered += () =>
         {
             _ = BeginCaptureAsync(_settingsService.Current.LastCaptureMode, delaySeconds: 0, instantFullscreen: false);
         };
         _keyboardHook.RepeatRegionTriggered += () => _ = RepeatLastRegionAsync();
+        _keyboardHook.RulerTriggered += () => _ = BeginCaptureAsync(CaptureMode.Ruler, delaySeconds: 0, instantFullscreen: false);
+        _keyboardHook.QrScanTriggered += () => _ = BeginCaptureAsync(CaptureMode.Rectangle, delaySeconds: 0, instantFullscreen: false, directQrMode: true);
         _keyboardHook.Install();
 
         Task.Run(DragOutService.CleanupOldDragFiles);
@@ -104,6 +104,8 @@ public partial class App : WpfApplication
         bool previewToast = e.Args.Any(a => a.Equals("--preview-toast", StringComparison.OrdinalIgnoreCase));
         bool previewTray = e.Args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase));
         bool previewOcr = e.Args.Any(a => a.Equals("--preview-ocr", StringComparison.OrdinalIgnoreCase));
+        bool previewBeautify = e.Args.Any(a => a.Equals("--preview-beautify", StringComparison.OrdinalIgnoreCase));
+        bool previewQr = e.Args.Any(a => a.Equals("--preview-qr", StringComparison.OrdinalIgnoreCase));
         string? imageFileArg = e.Args.FirstOrDefault(a =>
             !a.StartsWith("--", StringComparison.Ordinal) && File.Exists(a));
 
@@ -130,18 +132,22 @@ public partial class App : WpfApplication
                 () => { },
                 () => { },
                 () => { },
+                () => { },
+                () => { },
                 ExitApplication);
             menu.Show();
         }
         else if (previewOcr && !string.IsNullOrEmpty(imageFileArg))
         {
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.UriSource = new Uri(imageFileArg, UriKind.Absolute);
-            bmp.EndInit();
-            bmp.Freeze();
-            OpenOcrWindow(bmp);
+            OpenOcrWindow(LoadBitmapForPreview(imageFileArg));
+        }
+        else if (previewBeautify && !string.IsNullOrEmpty(imageFileArg))
+        {
+            OpenBeautifyWindow(LoadBitmapForPreview(imageFileArg), _ => { });
+        }
+        else if (previewQr && !string.IsNullOrEmpty(imageFileArg))
+        {
+            OpenQrWindow(LoadBitmapForPreview(imageFileArg));
         }
         else if (!string.IsNullOrEmpty(imageFileArg))
         {
@@ -178,6 +184,8 @@ public partial class App : WpfApplication
         _mainWindow.RepeatLastRegionRequested += () => _ = RepeatLastRegionAsync();
         _mainWindow.PinFloatingImageRequested += PinFloatingImage;
         _mainWindow.OcrImageRequested += OpenOcrWindow;
+        _mainWindow.QrScanImageRequested += OpenQrWindow;
+        _mainWindow.BeautifyExportRequested += OpenBeautifyWindow;
         _mainWindow.OpenSettingsRequested += ShowSettingsWindow;
         _mainWindow.OpenScreenshotsFolderRequested += OpenScreenshotsFolder;
         _mainWindow.Closed += (_, _) =>
@@ -293,7 +301,7 @@ public partial class App : WpfApplication
         }
     }
 
-    private async Task BeginCaptureAsync(CaptureMode initialMode, int delaySeconds, bool instantFullscreen)
+    private async Task BeginCaptureAsync(CaptureMode initialMode, int delaySeconds, bool instantFullscreen, bool directQrMode = false)
     {
         if (_isCapturing || _isExiting) return;
         _isCapturing = true;
@@ -337,13 +345,13 @@ public partial class App : WpfApplication
 
             bool useQuickMarkup = _settingsService.Current.PostCaptureBehavior == PostCaptureBehavior.QuickMarkup;
 
-            if (instantFullscreen && initialMode == CaptureMode.Fullscreen && !useQuickMarkup)
+            if (instantFullscreen && initialMode == CaptureMode.Fullscreen && !useQuickMarkup && !directQrMode)
             {
                 capturedBitmap = snapshot.FullScreenBitmap;
             }
             else
             {
-                var overlay = new CaptureOverlayWindow(snapshot, _settingsService.Current, initialMode, useQuickMarkup, _localization);
+                var overlay = new CaptureOverlayWindow(snapshot, _settingsService.Current, initialMode, useQuickMarkup, _localization, directQrMode);
                 overlay.ModeOrQuickMarkupChanged += (newMode, quickEnabled) =>
                 {
                     _settingsService.Current.LastCaptureMode = newMode;
@@ -399,6 +407,12 @@ public partial class App : WpfApplication
                 if (_settingsService.Current.AutoCopyToClipboard)
                     ImageExportService.CopyToClipboard(capturedBitmap);
                 OpenOcrWindow(capturedBitmap);
+                return;
+            }
+
+            if (outcome == CaptureOverlayOutcome.QuickQr)
+            {
+                OpenQrWindow(capturedBitmap);
                 return;
             }
 
@@ -488,6 +502,37 @@ public partial class App : WpfApplication
             ocrWin.Owner = _mainWindow;
         ocrWin.Show();
         ocrWin.Activate();
+    }
+
+    private void OpenQrWindow(BitmapSource image)
+    {
+        if (_isExiting) return;
+        var qrWin = new QrResultWindow(image, _localization, _theme);
+        if (_mainWindow?.IsVisible == true)
+            qrWin.Owner = _mainWindow;
+        qrWin.Show();
+        qrWin.Activate();
+    }
+
+    private void OpenBeautifyWindow(BitmapSource image, Action<BitmapSource> applyToEditor)
+    {
+        if (_isExiting) return;
+        var bw = new BeautifyExportWindow(image, _settingsService.Current, _localization, _theme, () => _settingsService.Save(), applyToEditor);
+        if (_mainWindow?.IsVisible == true)
+            bw.Owner = _mainWindow;
+        bw.Show();
+        bw.Activate();
+    }
+
+    private static BitmapSource LoadBitmapForPreview(string path)
+    {
+        var bmp = new BitmapImage();
+        bmp.BeginInit();
+        bmp.CacheOption = BitmapCacheOption.OnLoad;
+        bmp.UriSource = new Uri(path, UriKind.Absolute);
+        bmp.EndInit();
+        bmp.Freeze();
+        return bmp;
     }
 
     private void HandleQuickSaveAs(BitmapSource image)
@@ -653,7 +698,8 @@ public partial class App : WpfApplication
             OnSettingsLiveChanged,
             ShowUpdateWindow,
             OnResetLayoutRequested,
-            OnResetAllSettingsRequested);
+            OnResetAllSettingsRequested,
+            suppressed => _keyboardHook.IsSuppressed = suppressed);
 
         if (_mainWindow?.IsVisible == true)
             _settingsWindow.Owner = _mainWindow;
@@ -700,9 +746,7 @@ public partial class App : WpfApplication
         ApplyMotionSettings();
         _localization.ApplyLanguage(s.Language);
         _theme.ApplyTheme(s.Theme);
-        _keyboardHook.CaptureOnPrintScreen = s.CaptureOnPrintScreen;
-        _keyboardHook.SecondaryHotkey = s.SecondaryHotkey;
-        _keyboardHook.RepeatHotkey = s.RepeatRegionHotkey;
+        _keyboardHook.ApplySettings(s);
         _mainWindow?.RefreshAfterSettingsChange();
     }
 

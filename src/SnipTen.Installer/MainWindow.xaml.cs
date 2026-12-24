@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Interop;
 
 namespace SnipTen.Installer;
@@ -27,6 +28,9 @@ public partial class MainWindow : Window
     private int _installStep = 1; // 1 = Install options, 2 = Pre-configuration
     private bool _isCompleted;
     private bool _isBusy;
+    private PreConfigHotkey _hkCapture = new() { Ctrl = true, Shift = true, VirtualKey = 0x53 };
+    private PreConfigHotkey _hkRepeat = new() { Ctrl = true, Shift = true, VirtualKey = 0x52 };
+    private string? _recordingHkTarget;
 
     public MainWindow(SetupMode mode, string? dirArg, int? oldPid, bool silent)
     {
@@ -66,14 +70,16 @@ public partial class MainWindow : Window
         SelectComboByTag(ComboLang, cfg.Language);
         SelectComboByTag(ComboTheme, cfg.Theme.ToString());
         SelectComboByTag(ComboPostCapture, cfg.PostCaptureBehavior.ToString());
-        SelectComboByTag(ComboSecondaryHk, cfg.SecondaryHotkey.ToString());
-        SelectComboByTag(ComboRepeatHk, cfg.RepeatRegionHotkey.ToString());
+        _hkCapture = cfg.CustomCaptureHotkey;
+        _hkRepeat = cfg.CustomRepeatHotkey;
+        RefreshInstHotkeyButtons();
 
         ChkMinimizeTray.IsChecked = cfg.MinimizeToTrayOnClose;
         ChkRememberBounds.IsChecked = cfg.RememberWindowBounds;
         ChkSmoothAndAnim.IsChecked = cfg.SmoothScrolling && cfg.EnableAnimations;
         ChkPrintScreen.IsChecked = cfg.CaptureOnPrintScreen;
         ChkLoupe.IsChecked = cfg.ShowMagnifierLoupe;
+        ChkAutoRedactPii.IsChecked = cfg.AutoRedactPersonalDataEnabled;
         ChkAutoCopy.IsChecked = cfg.AutoCopyToClipboard;
         ChkAutoSave.IsChecked = cfg.AutoSaveScreenshots;
         ChkAutoUpdates.IsChecked = cfg.AutoCheckUpdates;
@@ -105,9 +111,10 @@ public partial class MainWindow : Window
             Theme = int.TryParse(GetSelectedComboTag(ComboTheme, "0"), out int th) ? th : 0,
             PostCaptureBehavior = int.TryParse(GetSelectedComboTag(ComboPostCapture, "0"), out int pc) ? pc : 0,
             CaptureOnPrintScreen = ChkPrintScreen.IsChecked == true,
-            SecondaryHotkey = int.TryParse(GetSelectedComboTag(ComboSecondaryHk, "1"), out int sh) ? sh : 1,
-            RepeatRegionHotkey = int.TryParse(GetSelectedComboTag(ComboRepeatHk, "1"), out int rh) ? rh : 1,
+            CustomCaptureHotkey = _hkCapture,
+            CustomRepeatHotkey = _hkRepeat,
             ShowMagnifierLoupe = ChkLoupe.IsChecked == true,
+            AutoRedactPersonalDataEnabled = ChkAutoRedactPii.IsChecked == true,
             AutoCopyToClipboard = ChkAutoCopy.IsChecked == true,
             AutoSaveScreenshots = ChkAutoSave.IsChecked == true,
             AutoSaveFolder = _saveFolder,
@@ -420,6 +427,68 @@ public partial class MainWindow : Window
             _saveFolder = dlg.SelectedPath;
             TxtSaveFolder.Text = _saveFolder;
         }
+    }
+
+    private void RefreshInstHotkeyButtons()
+    {
+        BtnInstHkCapture.Content = _recordingHkTarget == "Capture" ? "Нажмите клавиши..." : _hkCapture.FormatDisplay();
+        BtnInstHkCapture.Style = (Style)FindResource(_recordingHkTarget == "Capture" ? "AccentBtn" : "SecondaryBtn");
+        BtnInstHkRepeat.Content = _recordingHkTarget == "Repeat" ? "Нажмите клавиши..." : _hkRepeat.FormatDisplay();
+        BtnInstHkRepeat.Style = (Style)FindResource(_recordingHkTarget == "Repeat" ? "AccentBtn" : "SecondaryBtn");
+    }
+
+    private void BtnInstRecordHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.Tag is not string target) return;
+        _recordingHkTarget = _recordingHkTarget == target ? null : target;
+        RefreshInstHotkeyButtons();
+    }
+
+    private void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (_recordingHkTarget == null) return;
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+
+        if (key == Key.Escape)
+        {
+            _recordingHkTarget = null;
+            RefreshInstHotkeyButtons();
+            e.Handled = true;
+            return;
+        }
+
+        if (key is Key.Back or Key.Delete && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            var empty = new PreConfigHotkey();
+            if (_recordingHkTarget == "Capture") _hkCapture = empty;
+            else _hkRepeat = empty;
+            _recordingHkTarget = null;
+            RefreshInstHotkeyButtons();
+            e.Handled = true;
+            return;
+        }
+
+        bool isMod = key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin or Key.System or Key.None;
+        if (!isMod)
+        {
+            int vk = KeyInterop.VirtualKeyFromKey(key);
+            if (vk > 0)
+            {
+                var binding = new PreConfigHotkey
+                {
+                    VirtualKey = vk,
+                    Ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control),
+                    Shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift),
+                    Alt = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt),
+                    Win = Keyboard.Modifiers.HasFlag(ModifierKeys.Windows)
+                };
+                if (_recordingHkTarget == "Capture") _hkCapture = binding;
+                else _hkRepeat = binding;
+                _recordingHkTarget = null;
+                RefreshInstHotkeyButtons();
+            }
+        }
+        e.Handled = true;
     }
 
     private void BtnClose_Click(object sender, RoutedEventArgs e)

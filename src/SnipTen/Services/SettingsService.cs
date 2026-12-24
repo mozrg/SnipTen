@@ -35,11 +35,13 @@ public sealed class SettingsService
             if (File.Exists(_settingsPath))
             {
                 var json = File.ReadAllText(_settingsPath);
+                bool hasCustomHotkeys = json.Contains("\"CustomCaptureHotkey\"", StringComparison.Ordinal);
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
                 if (loaded != null)
                 {
                     if (string.IsNullOrWhiteSpace(loaded.AutoSaveFolder))
                         loaded.AutoSaveFolder = AppSettings.GetDefaultScreenshotsFolder();
+                    loaded.EnsureHotkeysInitialized(migratedFromLegacy: !hasCustomHotkeys);
                     loaded.StartWithWindows = IsAutostartEnabledInRegistry();
                     return loaded;
                 }

@@ -2,9 +2,42 @@
   "use strict";
 
   const REPO = "mozrg/SnipTen";
-  const FALLBACK_VERSION = "1.0.0";
+  const FALLBACK_VERSION = "1.0.1";
   const FALLBACK_INSTALLER = `https://github.com/${REPO}/releases/latest/download/SnipTenSetup.exe`;
   const FALLBACK_PORTABLE = `https://github.com/${REPO}/releases/latest/download/SnipTen.exe`;
+
+  const HERO_SHOTS = {
+    editor: {
+      src: "/screenshots/real-editor.png",
+      captionKey: "capEditor",
+      altRu: "Реальный интерфейс редактора SnipTen с автоматическим скрытием почты, телефона и номера карты",
+      altEn: "Real SnipTen editor with one-click OCR auto-redaction of email, phone, and card number"
+    },
+    beautify: {
+      src: "/screenshots/real-beautify.png",
+      captionKey: "capBeautify",
+      altRu: "Реальное окно «Красивый экспорт» в SnipTen",
+      altEn: "Real Beautify Export window in SnipTen"
+    },
+    ruler: {
+      src: "/screenshots/real-ruler.png",
+      captionKey: "capRuler",
+      altRu: "Реальное измерение расстояний в пикселях линейкой SnipTen",
+      altEn: "Real pixel ruler measuring distances in SnipTen"
+    },
+    ocr: {
+      src: "/screenshots/real-ocr.png",
+      captionKey: "capOcr",
+      altRu: "Реальное окно OCR и перевода текста в SnipTen",
+      altEn: "Real OCR and built-in translator window in SnipTen"
+    },
+    qr: {
+      src: "/screenshots/real-qr.png",
+      captionKey: "capQr",
+      altRu: "Реальное окно чтения QR-кодов в SnipTen",
+      altEn: "Real QR code reader window in SnipTen"
+    }
+  };
 
   const I18N = {
     ru: {
@@ -14,82 +47,86 @@
       navDownload: "Скачать",
       headerDownload: "Скачать",
       heroTitle: "Скриншоты на Windows 10 без лишнего груза",
-      heroLead: "SnipTen запускается по PrintScreen, занимает около 5,9 МБ в трее и объединяет быструю разметку на экране, лупу с HEX-пипеткой, размытие паролей и распознавание текста с переводом.",
+      heroLead: "SnipTen запускается по PrintScreen, занимает около 6 МБ в системном трее и объединяет быструю разметку на экране, автоскрытие личных данных, красивый экспорт, линейку в пикселях, зум-лупу, OCR с переводом и чтение QR-кодов.",
       ctaInstaller: "Скачать SnipTenSetup.exe",
       ctaPortable: "Портативный .exe",
       heroMetaReq: "Бесплатно, открытый код на GitHub, установка без прав администратора. Настройка прямо в установщике.",
-      demoTabLoupe: "Лупа и HEX",
-      demoTabMarkup: "Быстрая разметка",
-      demoTabOcr: "OCR и перевод",
-      demoHintLoupe: "Наведите на экран и нажмите C для копирования HEX",
-      demoHintMarkup: "Включайте и выключайте слои разметки прямо на снимке",
-      demoHintOcr: "Контрастная обработка тёмных интерфейсов и мгновенный перевод",
-      layerBlur: "Скрыть пароль",
-      layerArrow: "Стрелка",
-      layerSteps: "Метки 1, 2",
-      ocrDemoDetected: "Распознано (тёмная тема усилена)",
-      ocrSourceHead: "Текст со снимка",
-      ocrTargetHead: "Перевод",
-      metricRam: "ОЗУ в фоне в системном трее",
-      metricFormats: "форматов: PNG, JPEG, PDF, ICO, TIFF, BMP, GIF",
-      metricTranslate: "языков мгновенного перевода после OCR",
-      metricPrivacy: "облачных загрузок и навязчивой рекламы",
-      featHeading: "Всё, что нужно от скриншотера каждый день",
-      featSub: "Создан специально для Windows 10: привычная логика «Ножниц» из Windows 11, скорость разметки как в Lightshot и инструменты для работы с текстом и макетами.",
-      f1Title: "Быстрая разметка прямо на экране и полный редактор",
-      f1Body: "Выделите область, подправьте границы за 8 маркеров и сразу поставьте стрелку, текст, размытие паролей или нумерованные кружки 1, 2, 3 — без открытия отдельного окна. А если нужно приблизить холст, обрезать кадр или перемещаться с зажатым пробелом, перейдите в редактор одной кнопкой.",
-      hkCapture: "Новый снимок",
-      hkRepeat: "Повтор области",
+      tabEditor: "Редактор и PII",
+      tabBeautify: "Красивый экспорт",
+      tabRuler: "Линейка",
+      tabOcr: "OCR и перевод",
+      tabQr: "QR-код",
+      capEditor: "Реальный скриншот редактора SnipTen: одна кнопка нашла через OCR и скрыла почту, телефон и номер карты.",
+      capBeautify: "Реальное окно «Красивый экспорт»: градиентный фон, отступы, скругление углов и мягкая тень.",
+      capRuler: "Реальная линейка SnipTen: измеряет ширину, высоту и диагональ в точных пикселях.",
+      capOcr: "Реальное окно OCR: распознавание текста на тёмной теме и перевод на 12 языков.",
+      capQr: "Реальное окно QR-сканера: считывает QR-код со снимка и сразу открывает ссылку.",
+      clickToZoom: "Нажмите на снимок для увеличения",
+      metricRam: "ОЗУ в фоне при сворачивании в системный трей",
+      metricModes: "режимов захвата: область, окно, экран, лассо, линейка",
+      metricFormats: "форматов экспорта: PNG, JPEG, PDF, ICO, TIFF, BMP, GIF",
+      metricTranslate: "языков перевода распознанного текста в окне OCR",
+      showHeading: "Как SnipTen выглядит и работает на самом деле",
+      showSub: "Все изображения ниже — настоящие снимки окон SnipTen v1.0.1 на Windows 10, без рисованных макетов и приукрашивания.",
+      s1Title: "Автоскрытие личных данных в один клик и полный редактор",
+      s1Body: "Нажмите кнопку со щитом — SnipTen прогонит снимок через локальный OCR Windows 10, найдёт адреса почты, номера телефонов и банковских карт и закроет их пикселизацией или размытием. Каждый скрытый блок остаётся редактируемым и отменяется по Ctrl+Z. Перед отправкой всё равно стоит проверить снимок глазами, чтобы ничего не пропустить.",
+      hkBlur: "Размытие вручную",
+      hkSteps: "Метки 1, 2, 3",
       hkPan: "Панорамирование",
-      f2Title: "Улучшенный офлайн-OCR и встроенный переводчик",
-      f2Body: "SnipTen использует встроенный OCR Windows 10, но перед распознаванием автоматически увеличивает мелкие шрифты, добавляет отступы по краям и инвертирует тёмные темы в высококонтрастный вид. Текст можно сразу перевести прямо в окне результата.",
+      s2Title: "Красивый экспорт для постов, GitHub и презентаций",
+      s2Body: "Кнопка оформления оборачивает готовый снимок в аккуратную рамку: выберите градиент или прозрачный фон, настройте отступы, скругление углов, мягкую тень и пропорции (Авто, 16:9, 4:3 или 1:1). Само содержимое скриншота не размывается и остаётся чётким.",
+      hkBeautify: "Открыть оформление",
+      s3Title: "Линейка в пикселях, зум-лупа и быстрая разметка на экране",
+      s3Body: "Измеряйте расстояния в пикселях (ширина, высота, диагональ и привязка по Shift) прямо поверх экрана или внутри редактора. При выделении области рядом с курсором работает пиксельная лупа с приближением и отдалением на колёсико мыши и копированием HEX-цвета по клавише C. А режим быстрой разметки позволяет рисовать стрелки, текст и размытие сразу на экране до копирования.",
+      hkRuler: "Линейка в редакторе",
+      hkHex: "Копировать HEX или размер",
+      hkLoupe: "Вкл/выкл лупу",
+      s4Title: "Улучшенный OCR с переводом и чтение QR-кодов",
+      s4Body: "Перед распознаванием текста через встроенный движок Windows 10 SnipTen автоматически увеличивает мелкие шрифты и инвертирует тёмные темы для более чистого результата, а затем позволяет перевести текст на 12 языков в этом же окне. Отдельный QR-сканер считывает QR-код прямо с экрана и сразу предлагает открыть ссылку или скопировать пароль Wi-Fi.",
       hkOcr: "Распознать текст",
-      hkTranslate: "Перевести результат",
-      f3Title: "Лупа 11×11, пипетка HEX, закрепление окон и Drag-and-Drop",
-      f3Body: "Во время выделения рядом с курсором видна пиксельная лупа и HEX-код цвета — нажмите C, чтобы скопировать его в буфер. Готовый снимок можно закрепить поверх всех окон с регулировкой прозрачности или перетащить мышкой прямо в Telegram, Discord и почту.",
-      hkHex: "Копировать #HEX",
-      hkLoupe: "Скрыть/показать лупу",
-      hkPin: "Закрепить поверх окон",
-      f4Title: "Настройка сразу в установщике и сохранение в несколько форматов",
-      f4Body: "Установщик SnipTenSetup.exe позволяет ещё до первого запуска выбрать тему, язык, режим после выделения, горячие клавиши и нужные форматы сохранения — включая одновременный экспорт сразу в PNG и JPEG или PDF. Обновления приходят автоматически через GitHub Releases.",
-      cmpHeading: "Почему SnipTen, а не Lightshot или стандартные Ножницы",
-      cmpSub: "Честное сравнение базовых сценариев на Windows 10.",
+      hkTranslate: "Перевести",
+      hkQr: "Считать QR-код",
+      s5Title: "Свои горячие клавиши и преднастройка в установщике",
+      s5Body: "Назначайте любые комбинации клавиш для снимка, повтора прошлой области, линейки и QR-сканера — без ограничений готовым списком. Установщик SnipTenSetup.exe с плавной прокруткой позволяет сразу выбрать тему, режим работы, горячие клавиши и мультиформатное сохранение ещё до первого запуска программы.",
+      cmpHeading: "Сравнение с Lightshot и стандартными Ножницами Windows 10",
+      cmpSub: "Функции, доступные «из коробки» без плагинов и регистрации.",
       cmpColFeature: "Функция",
       cmpColWin10: "Ножницы Win 10",
-      cmpRowMarkup: "Быстрая разметка сразу на экране",
-      cmpRowBlur: "Размытие и пикселизация паролей",
-      cmpRowOcr: "Офлайн-OCR + встроенный переводчик",
-      cmpRowLoupe: "Лупа 11×11 и копирование HEX по клавише",
-      cmpRowSteps: "Нумерованные метки 1, 2, 3 и закрепление окон",
+      cmpRowMarkup: "Быстрая разметка сразу на экране + полный редактор",
+      cmpLightshotOnlyInline: "Только на экране",
+      cmpWinOnlyEditor: "Только редактор",
+      cmpRowPii: "Размытие и автоскрытие почт, телефонов и карт (OCR)",
+      cmpRowBeautify: "Красивый экспорт (фон, отступы, скругление, тень)",
+      cmpRowOcr: "Офлайн-OCR с улучшением тёмных тем + переводчик",
+      cmpRowQr: "Чтение QR-кодов с экрана",
+      cmpRowLoupeRuler: "Лупа с зумом на колесо, HEX-пипетка и линейка в пикселях",
+      cmpRowHotkeys: "Любые свои горячие клавиши и повтор прошлой области",
+      cmpLimited: "Ограниченно",
       cmpRowMultiFmt: "Сохранение сразу в нескольких форматах (7 видов)",
-      cmpRowDrag: "Перетаскивание в Telegram / Discord мышкой",
-      cmpRowOpen: "Открытый исходный код и автообновления",
+      cmpRowDrag: "Закрепление поверх окон и перетаскивание в Telegram / Discord",
       yes: "Да",
       no: "Нет",
       noOnly3: "Только 3 формата",
-      noClosed: "Закрытый код",
-      noStore: "Microsoft Store",
       dlHeading: "Скачать SnipTen для Windows",
-      dlSub: "Рекомендуем установщик: в нём можно сразу настроить тему, клавиши, режим работы и форматы сохранения. Права администратора не требуются.",
+      dlSub: "Установщик позволяет сразу задать тему, клавиши, режим работы и форматы сохранения ещё до первого запуска. Права администратора не требуются.",
       dlInstallerLabel: "Скачать установщик SnipTenSetup.exe",
       dlPortableLabel: "Портативный SnipTen.exe",
       dlReqLabel: "Требования:",
       dlReqText: "Windows 10 (1903+) или Windows 11 (x64),",
-      stepsTitle: "Запуск за 30 секунд",
+      stepsTitle: "Установка и первый снимок",
       step1Title: "Откройте SnipTenSetup.exe",
-      step1Desc: "Устанавливается в локальный профиль пользователя без окна UAC.",
-      step2Title: "Настройте под себя на шаге 2",
-      step2Desc: "Выберите режим после выделения (редактор или быстрая разметка), тему и форматы файлов.",
+      step1Desc: "Устанавливается в папку пользователя без запроса прав администратора.",
+      step2Title: "Настройте на шаге 2",
+      step2Desc: "Выберите режим после выделения, горячие клавиши, тему и форматы файлов.",
       step3Title: "Нажмите PrintScreen",
-      step3Desc: "Сделайте первый снимок — дальше SnipTen тихо дежурит в трее и обновляется сам.",
-      allReleases: "Все файлы и заметки о релизе на GitHub",
+      step3Desc: "Сделайте снимок — дальше SnipTen тихо работает в трее и проверяет обновления через GitHub Releases.",
+      allReleases: "Все файлы и история версий на GitHub",
       footRepo: "Репозиторий GitHub",
       footReleases: "Релизы",
       footIssues: "Сообщить об ошибке",
       versionPrefix: "Версия",
       versionSuffix: "для Windows 10 и 11 (x64)",
       releasedOn: "Последний релиз:",
-      hexCopied: "HEX скопирован:",
       unitMb: "МБ"
     },
     en: {
@@ -99,74 +136,79 @@
       navDownload: "Download",
       headerDownload: "Download",
       heroTitle: "Windows 10 screenshots without the bloat",
-      heroLead: "SnipTen triggers on PrintScreen, sits at ~5.9 MB in the system tray, and combines Lightshot-speed on-screen markup, an 11x11 HEX loupe, password pixelation, and offline OCR with translation.",
+      heroLead: "SnipTen triggers on PrintScreen, sits around 6 MB in the system tray, and combines on-screen markup, one-click OCR privacy redaction, beautify export, a pixel ruler, wheel-zoomable loupe, OCR translation, and a QR reader.",
       ctaInstaller: "Download SnipTenSetup.exe",
       ctaPortable: "Portable .exe",
-      heroMetaReq: "Free, open source on GitHub, no admin rights needed. Pre-configure settings right inside the installer.",
-      demoTabLoupe: "Loupe & HEX",
-      demoTabMarkup: "Quick Markup",
-      demoTabOcr: "OCR & Translate",
-      demoHintLoupe: "Move across the screen and press C to copy HEX",
-      demoHintMarkup: "Toggle annotation layers directly on the captured region",
-      demoHintOcr: "Dark-theme contrast boost for OCR plus instant translation",
-      layerBlur: "Blur password",
-      layerArrow: "Arrow",
-      layerSteps: "Badges 1, 2",
-      ocrDemoDetected: "Recognized (dark UI enhanced)",
-      ocrSourceHead: "Captured text",
-      ocrTargetHead: "Translation",
-      metricRam: "RAM while idle in the system tray",
+      heroMetaReq: "Free, open source on GitHub, no admin rights required. Configure settings directly inside the installer.",
+      tabEditor: "Editor & PII",
+      tabBeautify: "Beautify",
+      tabRuler: "Ruler",
+      tabOcr: "OCR & Translate",
+      tabQr: "QR Code",
+      capEditor: "Real SnipTen editor screenshot: one click detected and pixelated email, phone number, and card number via OCR.",
+      capBeautify: "Real Beautify Export window: gradient backdrop, adjustable padding, rounded corners, and soft shadow.",
+      capRuler: "Real SnipTen pixel ruler measuring exact width, height, and diagonal distance in pixels.",
+      capOcr: "Real OCR window recognizing dark-theme text with built-in 12-language translation.",
+      capQr: "Real QR Code Reader decoding a link directly from a captured screen region.",
+      clickToZoom: "Click image to inspect full size",
+      metricRam: "RAM while minimized to the system tray",
+      metricModes: "capture modes: region, window, full screen, freeform, ruler",
       metricFormats: "export formats: PNG, JPEG, PDF, ICO, TIFF, BMP, GIF",
-      metricTranslate: "built-in translation languages after OCR",
-      metricPrivacy: "forced cloud uploads or adware",
-      featHeading: "Everything you want from a daily screenshot tool",
-      featSub: "Built natively for Windows 10: the clean workflow of Windows 11 Snipping Tool, Lightshot-style inline markup, and utilities for text, colors, and guides.",
-      f1Title: "On-screen quick markup and a full annotation editor",
-      f1Body: "Select an area, fine-tune its 8 handles, and drop arrows, text, blurred passwords, or numbered step markers 1, 2, 3 right on screen. Need zoom, cropping, or Spacebar panning? Open the full editor in one click.",
-      hkCapture: "New capture",
-      hkRepeat: "Repeat last area",
+      metricTranslate: "built-in translation languages inside the OCR window",
+      showHeading: "How SnipTen actually looks and works",
+      showSub: "Every image below is a real capture of SnipTen v1.0.1 running on Windows 10—no fake mockups.",
+      s1Title: "One-click personal data redaction and a full editor",
+      s1Body: "Click the shield button to run local Windows 10 OCR and automatically blur or pixelate emails, phone numbers, and card numbers. Every redacted box remains editable and undoable with Ctrl+Z. Always review by eye before sharing to make sure OCR didn't miss anything.",
+      hkBlur: "Manual blur",
+      hkSteps: "Step badges 1, 2, 3",
       hkPan: "Pan canvas",
-      f2Title: "Enhanced offline OCR and built-in translator",
-      f2Body: "SnipTen runs Windows 10's local OCR engine, automatically upscaling small UI text, adding quiet margins, and inverting dark themes for clean recognition. Translate the extracted text right inside the same window.",
-      hkOcr: "Recognize text",
-      hkTranslate: "Translate result",
-      f3Title: "11x11 pixel loupe, HEX picker, floating pins, and drag-out",
-      f3Body: "Inspect zoomed pixels right next to the cursor and press C to copy the exact HEX color. Pin any capture on top of other windows with wheel opacity control, or drag screenshots straight into Telegram, Discord, or email.",
-      hkHex: "Copy #HEX",
+      s2Title: "Beautify export for posts, GitHub, and slides",
+      s2Body: "Wrap any screenshot in a clean presentation frame: choose a gradient or transparent background, dial in padding, corner radius, shadow, and aspect ratio (Auto, 16:9, 4:3, 1:1). Your screenshot stays razor-sharp inside the frame.",
+      hkBeautify: "Open beautify export",
+      s3Title: "Pixel ruler, wheel-zoomable loupe, and on-screen markup",
+      s3Body: "Measure distances in exact pixels (width, height, diagonal, Shift-snap) right over your screen or inside the editor. During region selection, scroll the mouse wheel to zoom the pixel loupe in or out and press C to copy the HEX color.",
+      hkRuler: "Editor ruler",
+      hkHex: "Copy HEX or size",
       hkLoupe: "Toggle loupe",
-      hkPin: "Pin on top",
-      f4Title: "Configure during setup and export to multiple formats at once",
-      f4Body: "SnipTenSetup.exe lets you pick your theme, post-capture mode, hotkeys, and export formats before first launch—including simultaneous saving to PNG + JPEG or PDF. Updates arrive silently through GitHub Releases.",
-      cmpHeading: "How SnipTen compares to Lightshot and Windows 10 Snipping Tool",
-      cmpSub: "A straightforward breakdown of everyday screenshot workflows.",
+      s4Title: "Enhanced offline OCR with translation & QR code reader",
+      s4Body: "SnipTen upscales small UI text and boosts dark-theme contrast before running Windows 10's local OCR, then translates results into 12 languages in the same window. The built-in QR reader decodes screen QR codes into clickable links or Wi-Fi credentials.",
+      hkOcr: "Recognize text",
+      hkTranslate: "Translate",
+      hkQr: "Read QR code",
+      s5Title: "Custom hotkeys and installer pre-configuration",
+      s5Body: "Record any key combination for capture, repeat last region, pixel ruler, and QR scanning—no fixed dropdown limits. SnipTenSetup.exe with smooth scrolling lets you configure theme, capture behavior, hotkeys, and multi-format export before first launch.",
+      cmpHeading: "Compared to Lightshot and Windows 10 Snipping Tool",
+      cmpSub: "Built-in capabilities available out of the box with no account or plugins.",
       cmpColFeature: "Feature",
       cmpColWin10: "Win 10 Snipping",
-      cmpRowMarkup: "Quick on-screen markup before copying",
-      cmpRowBlur: "Blur and pixelate passwords or chats",
-      cmpRowOcr: "Offline OCR + built-in translator",
-      cmpRowLoupe: "11x11 pixel loupe & one-key HEX copy",
-      cmpRowSteps: "Numbered step badges (1, 2, 3) & floating pins",
-      cmpRowMultiFmt: "Save in multiple formats simultaneously (7 types)",
-      cmpRowDrag: "Drag screenshot straight into Telegram / Discord",
-      cmpRowOpen: "Open source & automatic updates",
+      cmpRowMarkup: "On-screen quick markup + full annotation editor",
+      cmpLightshotOnlyInline: "On-screen only",
+      cmpWinOnlyEditor: "Editor only",
+      cmpRowPii: "Manual blur + one-click OCR redaction (emails, phones, cards)",
+      cmpRowBeautify: "Beautify export (backdrop, padding, rounded corners, shadow)",
+      cmpRowOcr: "Offline dark-theme OCR + built-in translator",
+      cmpRowQr: "Screen QR code reader",
+      cmpRowLoupeRuler: "Wheel-zoomable loupe, HEX picker & pixel ruler",
+      cmpRowHotkeys: "Any custom global hotkeys & repeat last region",
+      cmpLimited: "Limited",
+      cmpRowMultiFmt: "Save in multiple formats at once (7 formats)",
+      cmpRowDrag: "Pin on top & drag directly into Telegram / Discord",
       yes: "Yes",
       no: "No",
       noOnly3: "Only 3 formats",
-      noClosed: "Closed source",
-      noStore: "Microsoft Store",
       dlHeading: "Download SnipTen for Windows",
-      dlSub: "The installer is recommended: configure theme, hotkeys, capture mode, and formats upfront. Installs per-user with no UAC prompt.",
+      dlSub: "The installer lets you pre-configure theme, custom hotkeys, capture behavior, and export formats upfront. Installs per-user with no UAC prompt.",
       dlInstallerLabel: "Download SnipTenSetup.exe",
       dlPortableLabel: "Portable SnipTen.exe",
       dlReqLabel: "Requirements:",
       dlReqText: "Windows 10 (1903+) or Windows 11 (x64),",
-      stepsTitle: "Up and running in 30 seconds",
+      stepsTitle: "Install and capture",
       step1Title: "Run SnipTenSetup.exe",
-      step1Desc: "Installs cleanly into your user profile with no administrator prompt.",
-      step2Title: "Pre-configure on step 2",
-      step2Desc: "Choose editor vs. quick markup mode, theme, shortcuts, and file formats.",
+      step1Desc: "Installs cleanly into your user folder without an administrator prompt.",
+      step2Title: "Configure on step 2",
+      step2Desc: "Pick post-capture behavior, custom hotkeys, theme, and file formats.",
       step3Title: "Press PrintScreen",
-      step3Desc: "Take your first capture—SnipTen stays quietly in the tray and keeps itself updated.",
+      step3Desc: "Take your first capture—SnipTen stays quietly in the tray and checks GitHub Releases for updates.",
       allReleases: "All release files & changelog on GitHub",
       footRepo: "GitHub Repository",
       footReleases: "Releases",
@@ -174,7 +216,6 @@
       versionPrefix: "Version",
       versionSuffix: "for Windows 10 & 11 (x64)",
       releasedOn: "Latest release:",
-      hexCopied: "HEX copied:",
       unitMb: "MB"
     }
   };
@@ -184,6 +225,8 @@
 
   let currentTheme = localStorage.getItem("snipten_theme") ||
     (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+
+  let activeShotKey = "editor";
 
   let releaseMeta = {
     version: FALLBACK_VERSION,
@@ -227,16 +270,16 @@
     if (elDlSize) elDlSize.textContent = instSize;
     if (elPortSize) elPortSize.textContent = portSize;
 
-    const btn1 = document.getElementById("primaryDownloadBtn");
-    const btn2 = document.getElementById("dlInstallerBtn");
-    const p1 = document.getElementById("portableQuickLink");
-    const p2 = document.getElementById("dlPortableBtn");
-    const relLink = document.getElementById("githubReleaseLink");
+    ["primaryDownloadBtn", "dlInstallerBtn"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.href = releaseMeta.installerUrl;
+    });
+    ["portableQuickLink", "dlPortableBtn"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.href = releaseMeta.portableUrl;
+    });
 
-    if (btn1) btn1.href = releaseMeta.installerUrl;
-    if (btn2) btn2.href = releaseMeta.installerUrl;
-    if (p1) p1.href = releaseMeta.portableUrl;
-    if (p2) p2.href = releaseMeta.portableUrl;
+    const relLink = document.getElementById("githubReleaseLink");
     if (relLink) relLink.href = releaseMeta.htmlUrl;
 
     const dateLine = document.getElementById("dlReleaseDateLine");
@@ -249,6 +292,24 @@
         dateLine.textContent = `${dict.releasedOn} v${ver} — ${formatted}`;
       }
     }
+  }
+
+  function renderHeroShot() {
+    const shot = HERO_SHOTS[activeShotKey] || HERO_SHOTS.editor;
+    const img = document.getElementById("heroShotImg");
+    const cap = document.getElementById("heroShotCaption");
+    if (img) {
+      img.src = shot.src;
+      img.alt = currentLang === "en" ? shot.altEn : shot.altRu;
+    }
+    if (cap) {
+      cap.textContent = I18N[currentLang][shot.captionKey] || "";
+    }
+    document.querySelectorAll(".mode-tab").forEach((btn) => {
+      const active = btn.getAttribute("data-shot") === activeShotKey;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
   }
 
   function applyLanguage(lang) {
@@ -265,11 +326,10 @@
     const langBtn = document.getElementById("langToggle");
     if (langBtn) langBtn.textContent = currentLang === "ru" ? "EN" : "RU";
 
-    updateStageHint();
+    renderHeroShot();
     renderReleaseMeta();
   }
 
-  // Fetch latest GitHub Release info cleanly
   async function loadLatestRelease() {
     try {
       const resp = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
@@ -295,409 +355,49 @@
       }
       renderReleaseMeta();
     } catch {
-      // Silently keep resilient fallback URLs
+      // Keep resilient fallback links
     }
   }
 
-  /* ================= Interactive SnipTen Canvas Workbench ================= */
-  const canvas = document.getElementById("demoCanvas");
-  const ctx = canvas ? canvas.getContext("2d", { willReadFrequently: true }) : null;
-  const loupeCanvas = document.getElementById("loupeCanvas");
-  const loupeCtx = loupeCanvas ? loupeCanvas.getContext("2d") : null;
-  const liveLoupe = document.getElementById("liveLoupe");
-  const loupeSwatch = document.getElementById("loupeSwatch");
-  const loupeHex = document.getElementById("loupeHex");
-  const loupeCoords = document.getElementById("loupeCoords");
-  const markupControls = document.getElementById("markupControls");
-  const ocrDemoCard = document.getElementById("ocrDemoCard");
-  const hexToast = document.getElementById("hexToast");
-  const stageHint = document.getElementById("stageHint");
+  // Lightbox for inspecting real 1:1 screenshots
+  const lightbox = document.getElementById("lightbox");
+  const lightboxImg = document.getElementById("lightboxImg");
+  const lightboxCaption = document.getElementById("lightboxCaption");
 
-  let demoMode = "loupe"; // "loupe" | "markup" | "ocr"
-  let activeHex = "#2F4BE0";
-  let pointerX = 320;
-  let pointerY = 192;
-  let layers = { blur: true, arrow: true, steps: true };
-  let toastTimer = null;
-
-  // Offscreen clean desktop scene so loupe always reads real un-occluded desktop pixels
-  const sceneCanvas = document.createElement("canvas");
-  sceneCanvas.width = 640;
-  sceneCanvas.height = 400;
-  const sctx = sceneCanvas.getContext("2d", { willReadFrequently: true });
-
-  function drawRoundedRect(c, x, y, w, h, r) {
-    c.beginPath();
-    c.moveTo(x + r, y);
-    c.arcTo(x + w, y, x + w, y + h, r);
-    c.arcTo(x + w, y + h, x, y + h, r);
-    c.arcTo(x, y + h, x, y, r);
-    c.arcTo(x, y, x + w, y, r);
-    c.closePath();
+  function openLightbox(src, caption) {
+    if (!lightbox || !lightboxImg) return;
+    lightboxImg.src = src;
+    lightboxImg.alt = caption || "";
+    if (lightboxCaption) lightboxCaption.textContent = caption || "";
+    lightbox.hidden = false;
   }
 
-  function renderMockDesktopScene() {
-    // Architectural dark desktop backdrop
-    const grad = sctx.createLinearGradient(0, 0, 640, 400);
-    grad.addColorStop(0, "#121725");
-    grad.addColorStop(1, "#1C2438");
-    sctx.fillStyle = grad;
-    sctx.fillRect(0, 0, 640, 400);
+  function closeLightbox() {
+    if (lightbox) lightbox.hidden = true;
+  }
 
-    // Subtle geometric desktop accents
-    sctx.fillStyle = "#2F4BE0";
-    sctx.globalAlpha = 0.22;
-    sctx.beginPath();
-    sctx.arc(540, 74, 110, 0, Math.PI * 2);
-    sctx.fill();
-    sctx.fillStyle = "#FFC83D";
-    sctx.globalAlpha = 0.14;
-    sctx.beginPath();
-    sctx.arc(96, 330, 96, 0, Math.PI * 2);
-    sctx.fill();
-    sctx.globalAlpha = 1;
+  document.getElementById("heroShotTrigger")?.addEventListener("click", () => {
+    const shot = HERO_SHOTS[activeShotKey] || HERO_SHOTS.editor;
+    openLightbox(shot.src, I18N[currentLang][shot.captionKey]);
+  });
 
-    // Realistic app window (Deploy dashboard / code terminal)
-    drawRoundedRect(sctx, 48, 36, 544, 314, 10);
-    sctx.fillStyle = "#1B202C";
-    sctx.fill();
-    sctx.strokeStyle = "#313B52";
-    sctx.lineWidth = 1;
-    sctx.stroke();
-
-    // Window Titlebar
-    drawRoundedRect(sctx, 48, 36, 544, 34, 10);
-    sctx.fillStyle = "#222836";
-    sctx.fill();
-    sctx.fillRect(48, 56, 544, 14);
-
-    // Mini SnipTen icon & title
-    drawRoundedRect(sctx, 64, 44, 18, 18, 4);
-    sctx.fillStyle = "#2F4BE0";
-    sctx.fill();
-    sctx.strokeStyle = "#FFC83D";
-    sctx.lineWidth = 2;
-    sctx.beginPath();
-    sctx.moveTo(69, 57);
-    sctx.lineTo(77, 49);
-    sctx.stroke();
-
-    sctx.fillStyle = "#DCE3F5";
-    sctx.font = "600 12px 'Golos Text', sans-serif";
-    sctx.fillText("Release Console — SnipTen v1.0.0", 90, 57);
-
-    // Window dots
-    ["#47526B", "#47526B", "#E04C4C"].forEach((col, i) => {
-      sctx.fillStyle = col;
-      sctx.beginPath();
-      sctx.arc(542 + i * 16, 53, 4.5, 0, Math.PI * 2);
-      sctx.fill();
+  document.querySelectorAll("[data-lightbox]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const src = btn.getAttribute("data-lightbox");
+      const alt = btn.getAttribute("data-lightbox-alt") || "";
+      if (src) openLightbox(src, alt);
     });
+  });
 
-    // Left sidebar inside window
-    sctx.fillStyle = "#161A24";
-    sctx.fillRect(49, 70, 128, 279);
-    const navItems = ["Overview", "Deployments", "API Keys", "Build Log"];
-    navItems.forEach((label, idx) => {
-      const y = 90 + idx * 32;
-      if (idx === 3) {
-        drawRoundedRect(sctx, 59, y - 16, 108, 26, 6);
-        sctx.fillStyle = "#2F4BE0";
-        sctx.fill();
-        sctx.fillStyle = "#FFFFFF";
-      } else {
-        sctx.fillStyle = "#8C98B3";
-      }
-      sctx.font = "500 12px 'Golos Text', sans-serif";
-      sctx.fillText(label, 71, y + 1);
-    });
+  document.getElementById("lightboxClose")?.addEventListener("click", closeLightbox);
+  lightbox?.addEventListener("click", (e) => {
+    if (e.target === lightbox) closeLightbox();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && lightbox && !lightbox.hidden) closeLightbox();
+  });
 
-    // Status pills on top of content pane
-    const pills = [
-      { x: 196, w: 112, bg: "#17332A", stroke: "#26A169", fg: "#6CE2A6", text: "RAM: 5.9 MB" },
-      { x: 318, w: 122, bg: "#2B2717", stroke: "#FFC83D", fg: "#FFC83D", text: "7 Export Formats" },
-      { x: 450, w: 122, bg: "#1B284A", stroke: "#568AFF", fg: "#8BB0FF", text: "Win10 / Win11" }
-    ];
-    pills.forEach((p) => {
-      drawRoundedRect(sctx, p.x, 86, p.w, 28, 6);
-      sctx.fillStyle = p.bg;
-      sctx.fill();
-      sctx.strokeStyle = p.stroke;
-      sctx.lineWidth = 1;
-      sctx.stroke();
-      sctx.fillStyle = p.fg;
-      sctx.font = "600 11.5px 'JetBrains Mono', monospace";
-      sctx.fillText(p.text, p.x + 10, 104);
-    });
-
-    // Build output block (used by OCR demo too)
-    drawRoundedRect(sctx, 196, 128, 376, 106, 8);
-    sctx.fillStyle = "#121620";
-    sctx.fill();
-    sctx.strokeStyle = "#2A3348";
-    sctx.stroke();
-
-    sctx.font = "500 12.5px 'JetBrains Mono', monospace";
-    sctx.fillStyle = "#6CE2A6";
-    sctx.fillText("> Build succeeded in 1.84s.", 212, 155);
-    sctx.fillStyle = "#DCE4F7";
-    sctx.fillText("  0 warnings, 0 errors.", 212, 179);
-    sctx.fillStyle = "#FFC83D";
-    sctx.fillText("  Ready to publish v1.0.0.", 212, 203);
-
-    // Sensitive API token row (for Blur/Pixelate demonstration!)
-    drawRoundedRect(sctx, 196, 248, 376, 44, 8);
-    sctx.fillStyle = "#222837";
-    sctx.fill();
-    sctx.strokeStyle = "#333D55";
-    sctx.stroke();
-
-    sctx.fillStyle = "#8D9AB5";
-    sctx.font = "500 11.5px 'Golos Text', sans-serif";
-    sctx.fillText("Secret Token:", 210, 274);
-
-    sctx.fillStyle = "#FF8B8B";
-    sctx.font = "600 12.5px 'JetBrains Mono', monospace";
-    sctx.fillText("st_live_94kX82mQp19zR7", 300, 274);
-
-    // Action button inside app
-    drawRoundedRect(sctx, 476, 304, 96, 30, 6);
-    sctx.fillStyle = "#2F4BE0";
-    sctx.fill();
-    sctx.fillStyle = "#FFFFFF";
-    sctx.font = "600 12px 'Golos Text', sans-serif";
-    sctx.fillText("Publish", 502, 323);
-
-    // Windows 10 Taskbar strip
-    sctx.fillStyle = "#0F131D";
-    sctx.fillRect(0, 368, 640, 32);
-    drawRoundedRect(sctx, 14, 375, 18, 18, 3);
-    sctx.fillStyle = "#2F4BE0";
-    sctx.fill();
-    sctx.fillStyle = "#8A96B2";
-    sctx.font = "500 11px 'JetBrains Mono', monospace";
-    sctx.fillText("23:45", 588, 388);
-  }
-
-  function renderPixelatedRegion(x, y, w, h, block) {
-    const img = sctx.getImageData(x, y, w, h);
-    for (let by = 0; by < h; by += block) {
-      for (let bx = 0; bx < w; bx += block) {
-        const sx = Math.min(w - 1, bx + Math.floor(block / 2));
-        const sy = Math.min(h - 1, by + Math.floor(block / 2));
-        const idx = (sy * w + sx) * 4;
-        ctx.fillStyle = `rgb(${img.data[idx]}, ${img.data[idx + 1]}, ${img.data[idx + 2]})`;
-        ctx.fillRect(x + bx, y + by, Math.min(block, w - bx), Math.min(block, h - by));
-      }
-    }
-  }
-
-  function drawStepBadge(x, y, num) {
-    ctx.beginPath();
-    ctx.arc(x, y, 13, 0, Math.PI * 2);
-    ctx.fillStyle = "#EF4444";
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = "#FFFFFF";
-    ctx.stroke();
-
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "700 13px 'Space Grotesk', sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(String(num), x, y + 0.5);
-    ctx.textAlign = "left";
-    ctx.textBaseline = "alphabetic";
-  }
-
-  function drawArrow(x1, y1, x2, y2) {
-    const angle = Math.atan2(y2 - y1, x2 - x1);
-    const head = 13;
-    ctx.strokeStyle = "#FFC83D";
-    ctx.fillStyle = "#FFC83D";
-    ctx.lineWidth = 3.5;
-    ctx.lineCap = "round";
-
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2 - Math.cos(angle) * 6, y2 - Math.sin(angle) * 6);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(x2, y2);
-    ctx.lineTo(x2 - head * Math.cos(angle - Math.PI / 6), y2 - head * Math.sin(angle - Math.PI / 6));
-    ctx.lineTo(x2 - head * Math.cos(angle + Math.PI / 6), y2 - head * Math.sin(angle + Math.PI / 6));
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  function renderDemoFrame() {
-    if (!ctx) return;
-
-    // 1. Draw base mock desktop
-    ctx.drawImage(sceneCanvas, 0, 0);
-
-    // Selection rectangle for visual authenticity
-    const sel = demoMode === "ocr"
-      ? { x: 190, y: 122, w: 388, h: 118 }
-      : { x: 184, y: 78, w: 400, h: 266 };
-
-    // 2. Dim outside selection (SnipTen capture overlay veil)
-    ctx.fillStyle = "rgba(8, 11, 18, 0.56)";
-    ctx.fillRect(0, 0, 640, sel.y);
-    ctx.fillRect(0, sel.y + sel.h, 640, 400 - (sel.y + sel.h));
-    ctx.fillRect(0, sel.y, sel.x, sel.h);
-    ctx.fillRect(sel.x + sel.w, sel.y, 640 - (sel.x + sel.w), sel.h);
-
-    // 3. Mode-specific annotations inside capture frame
-    if (demoMode === "markup") {
-      if (layers.blur) {
-        renderPixelatedRegion(294, 256, 200, 28, 7);
-      }
-      if (layers.arrow) {
-        drawArrow(402, 319, 469, 319);
-      }
-      if (layers.steps) {
-        drawStepBadge(204, 136, 1);
-        drawStepBadge(484, 304, 2);
-      }
-    }
-
-    // 4. Crisp selection border + 8 resize handles
-    ctx.strokeStyle = demoMode === "ocr" ? "#60CDFF" : "#FFFFFF";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(sel.x + 0.5, sel.y + 0.5, sel.w - 1, sel.h - 1);
-
-    const handles = [
-      [sel.x, sel.y], [sel.x + sel.w / 2, sel.y], [sel.x + sel.w, sel.y],
-      [sel.x, sel.y + sel.h / 2], [sel.x + sel.w, sel.y + sel.h / 2],
-      [sel.x, sel.y + sel.h], [sel.x + sel.w / 2, sel.y + sel.h], [sel.x + sel.w, sel.y + sel.h]
-    ];
-    handles.forEach(([hx, hy]) => {
-      ctx.fillStyle = "#FFFFFF";
-      ctx.strokeStyle = "#2F4BE0";
-      ctx.lineWidth = 1.5;
-      ctx.fillRect(hx - 3.5, hy - 3.5, 7, 7);
-      ctx.strokeRect(hx - 3.5, hy - 3.5, 7, 7);
-    });
-
-    // Size pill badge cleanly below bottom-left corner of selection (never colliding with titlebar)
-    drawRoundedRect(ctx, sel.x, sel.y + sel.h + 6, 78, 20, 5);
-    ctx.fillStyle = "rgba(18, 22, 33, 0.92)";
-    ctx.fill();
-    ctx.fillStyle = "#E8EEF9";
-    ctx.font = "500 11px 'JetBrains Mono', monospace";
-    ctx.fillText(`${sel.w}×${sel.h}`, sel.x + 11, sel.y + sel.h + 20);
-
-    // 5. Crosshair & live 11x11 Pixel Loupe sampling in loupe mode
-    if (demoMode === "loupe") {
-      ctx.strokeStyle = "rgba(255, 200, 61, 0.55)";
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(pointerX + 0.5, 0);
-      ctx.lineTo(pointerX + 0.5, 400);
-      ctx.moveTo(0, pointerY + 0.5);
-      ctx.lineTo(640, pointerY + 0.5);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      updateLoupeAt(pointerX, pointerY);
-    }
-  }
-
-  function toHex(r, g, b) {
-    return "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
-  }
-
-  function updateLoupeAt(cx, cy) {
-    if (!loupeCtx) return;
-    const grid = 11;
-    const half = 5;
-    const cell = 10;
-
-    loupeCtx.fillStyle = "#0D1018";
-    loupeCtx.fillRect(0, 0, 110, 110);
-
-    const sx = Math.max(0, Math.min(639, Math.round(cx)));
-    const sy = Math.max(0, Math.min(399, Math.round(cy)));
-
-    for (let dy = -half; dy <= half; dy++) {
-      for (let dx = -half; dx <= half; dx++) {
-        const px = Math.max(0, Math.min(639, sx + dx));
-        const py = Math.max(0, Math.min(399, sy + dy));
-        const data = sctx.getImageData(px, py, 1, 1).data;
-        loupeCtx.fillStyle = `rgb(${data[0]},${data[1]},${data[2]})`;
-        loupeCtx.fillRect((dx + half) * cell, (dy + half) * cell, cell, cell);
-
-        if (dx === 0 && dy === 0) {
-          activeHex = toHex(data[0], data[1], data[2]);
-        }
-      }
-    }
-
-    // Subtle pixel grid lines
-    loupeCtx.strokeStyle = "rgba(255,255,255,0.12)";
-    loupeCtx.lineWidth = 1;
-    for (let i = 1; i < grid; i++) {
-      loupeCtx.beginPath();
-      loupeCtx.moveTo(i * cell + 0.5, 0);
-      loupeCtx.lineTo(i * cell + 0.5, 110);
-      loupeCtx.moveTo(0, i * cell + 0.5);
-      loupeCtx.lineTo(110, i * cell + 0.5);
-      loupeCtx.stroke();
-    }
-
-    // Highlight center pixel
-    loupeCtx.strokeStyle = "#FFC83D";
-    loupeCtx.lineWidth = 2;
-    loupeCtx.strokeRect(half * cell + 1, half * cell + 1, cell - 2, cell - 2);
-
-    if (loupeSwatch) loupeSwatch.style.background = activeHex;
-    if (loupeHex) loupeHex.textContent = activeHex;
-    if (loupeCoords) loupeCoords.textContent = `${sx}, ${sy}`;
-  }
-
-  function showHexCopiedToast(hex) {
-    if (!hexToast) return;
-    hexToast.textContent = `${I18N[currentLang].hexCopied} ${hex}`;
-    hexToast.classList.add("is-visible");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => hexToast.classList.remove("is-visible"), 1600);
-  }
-
-  function copyActiveHex() {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(activeHex).catch(() => {});
-    }
-    showHexCopiedToast(activeHex);
-  }
-
-  function updateStageHint() {
-    if (!stageHint) return;
-    const dict = I18N[currentLang];
-    if (demoMode === "loupe") stageHint.textContent = dict.demoHintLoupe;
-    else if (demoMode === "markup") stageHint.textContent = dict.demoHintMarkup;
-    else stageHint.textContent = dict.demoHintOcr;
-  }
-
-  function setDemoMode(mode) {
-    demoMode = mode;
-    document.querySelectorAll(".mode-tab").forEach((btn) => {
-      const active = btn.getAttribute("data-demo-mode") === mode;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-selected", active ? "true" : "false");
-    });
-
-    if (liveLoupe) liveLoupe.hidden = mode !== "loupe";
-    if (markupControls) markupControls.hidden = mode !== "markup";
-    if (ocrDemoCard) ocrDemoCard.hidden = mode !== "ocr";
-
-    updateStageHint();
-    renderDemoFrame();
-  }
-
-  // Event wiring
+  // Theme & language & tabs
   document.getElementById("themeToggle")?.addEventListener("click", () => {
     applyTheme(currentTheme === "dark" ? "light" : "dark");
   });
@@ -707,66 +407,16 @@
   });
 
   document.querySelectorAll(".mode-tab").forEach((btn) => {
-    btn.addEventListener("click", () => setDemoMode(btn.getAttribute("data-demo-mode") || "loupe"));
-  });
-
-  document.querySelectorAll(".markup-chip").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const key = btn.getAttribute("data-layer");
-      if (key && key in layers) {
-        layers[key] = !layers[key];
-        btn.classList.toggle("is-on", layers[key]);
-        renderDemoFrame();
+      const key = btn.getAttribute("data-shot");
+      if (key && HERO_SHOTS[key]) {
+        activeShotKey = key;
+        renderHeroShot();
       }
     });
   });
 
-  const OCR_SAMPLES = {
-    ru: "Сборка завершена за 1.84&nbsp;с.<br>0 предупреждений, 0 ошибок.<br>Готово к публикации v1.0.0.",
-    de: "Build erfolgreich in 1.84&nbsp;s.<br>0 Warnungen, 0 Fehler.<br>Bereit zur Veröffentlichung v1.0.0."
-  };
-
-  document.querySelectorAll(".ocr-lang-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const target = btn.getAttribute("data-ocr-target") || "ru";
-      document.querySelectorAll(".ocr-lang-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
-      const out = document.getElementById("ocrTranslatedText");
-      if (out && OCR_SAMPLES[target]) out.innerHTML = OCR_SAMPLES[target];
-    });
-  });
-
-  if (canvas) {
-    const updateFromEvent = (e) => {
-      if (demoMode !== "loupe") return;
-      const rect = canvas.getBoundingClientRect();
-      pointerX = ((e.clientX - rect.left) / rect.width) * 640;
-      pointerY = ((e.clientY - rect.top) / rect.height) * 400;
-      renderDemoFrame();
-    };
-
-    canvas.addEventListener("mousemove", updateFromEvent);
-    canvas.addEventListener("touchmove", (e) => {
-      if (e.touches[0]) updateFromEvent(e.touches[0]);
-    }, { passive: true });
-
-    canvas.addEventListener("click", () => {
-      if (demoMode === "loupe") copyActiveHex();
-    });
-  }
-
-  document.addEventListener("keydown", (e) => {
-    if (demoMode === "loupe" && (e.key === "c" || e.key === "C" || e.key === "с" || e.key === "С") && !e.ctrlKey && !e.metaKey) {
-      const activeTag = document.activeElement?.tagName;
-      if (activeTag !== "INPUT" && activeTag !== "TEXTAREA") {
-        copyActiveHex();
-      }
-    }
-  });
-
-  // Boot
   applyTheme(currentTheme);
-  renderMockDesktopScene();
   applyLanguage(currentLang);
-  setDemoMode("loupe");
   loadLatestRelease();
 })();

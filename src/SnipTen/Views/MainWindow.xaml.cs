@@ -81,6 +81,7 @@ public partial class MainWindow : Window
     private bool _committingInlineText;
     private WpfPoint _dragOutStartPt;
     private bool _dragOutArmed;
+    private bool _isAutoRedactingPii;
 
     public bool AllowTrueClose { get; set; }
 
@@ -88,6 +89,8 @@ public partial class MainWindow : Window
     public event Action? RepeatLastRegionRequested;
     public event Action<BitmapSource>? PinFloatingImageRequested;
     public event Action<BitmapSource>? OcrImageRequested;
+    public event Action<BitmapSource>? QrScanImageRequested;
+    public event Action<BitmapSource, Action<BitmapSource>>? BeautifyExportRequested;
     public event Action? OpenSettingsRequested;
     public event Action? OpenScreenshotsFolderRequested;
 
@@ -258,6 +261,11 @@ public partial class MainWindow : Window
         UpdateDelayDisplay();
         UpdateDimensionsStatus();
         UpdateSavedFileChip();
+        if (EditorCanvas.HasImage)
+        {
+            BtnAutoRedactPii.Visibility = _settingsService.Current.AutoRedactPersonalDataEnabled ? Visibility.Visible : Visibility.Collapsed;
+            BtnPopupAutoRedact.Visibility = _settingsService.Current.AutoRedactPersonalDataEnabled ? Visibility.Visible : Visibility.Collapsed;
+        }
         ThemeService.ApplyWindowDarkFrame(this, _theme.IsDarkActive);
     }
 
@@ -275,13 +283,20 @@ public partial class MainWindow : Window
         EditorWorkspacePanel.Visibility = Visibility.Visible;
         EditorToolsHost.Visibility = Visibility.Visible;
         StatusBar.Visibility = Visibility.Visible;
+        BtnAutoRedactPii.Visibility = _settingsService.Current.AutoRedactPersonalDataEnabled ? Visibility.Visible : Visibility.Collapsed;
+        BtnPopupAutoRedact.Visibility = _settingsService.Current.AutoRedactPersonalDataEnabled ? Visibility.Visible : Visibility.Collapsed;
+        BtnBeautify.Visibility = Visibility.Visible;
         BtnOcr.Visibility = Visibility.Visible;
+        BtnQrScan.Visibility = Visibility.Visible;
         BtnPinFloat.Visibility = Visibility.Visible;
         BtnDragOut.Visibility = Visibility.Visible;
         BtnCopy.Visibility = Visibility.Visible;
         BtnSave.Visibility = Visibility.Visible;
         BtnQuickSettings.Visibility = Visibility.Collapsed;
         MenuSaveAsItem.IsEnabled = true;
+        MenuBeautifyItem.IsEnabled = true;
+        MenuQrScanItem.IsEnabled = true;
+        MenuAutoRedactItem.IsEnabled = true;
         MenuPinFloatItem.IsEnabled = true;
         MenuClearCanvasItem.IsEnabled = true;
 
@@ -328,13 +343,19 @@ public partial class MainWindow : Window
         EditorWorkspacePanel.Visibility = Visibility.Collapsed;
         EditorToolsHost.Visibility = Visibility.Collapsed;
         StatusBar.Visibility = Visibility.Collapsed;
+        BtnAutoRedactPii.Visibility = Visibility.Collapsed;
+        BtnBeautify.Visibility = Visibility.Collapsed;
         BtnOcr.Visibility = Visibility.Collapsed;
+        BtnQrScan.Visibility = Visibility.Collapsed;
         BtnPinFloat.Visibility = Visibility.Collapsed;
         BtnDragOut.Visibility = Visibility.Collapsed;
         BtnCopy.Visibility = Visibility.Collapsed;
         BtnSave.Visibility = Visibility.Collapsed;
         BtnQuickSettings.Visibility = Visibility.Visible;
         MenuSaveAsItem.IsEnabled = false;
+        MenuBeautifyItem.IsEnabled = false;
+        MenuQrScanItem.IsEnabled = false;
+        MenuAutoRedactItem.IsEnabled = false;
         MenuPinFloatItem.IsEnabled = false;
         MenuClearCanvasItem.IsEnabled = false;
         CropActionBar.Visibility = Visibility.Collapsed;
@@ -368,11 +389,11 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (w < 1040)
+        if (w < 1180)
         {
             // Wrap editor tools onto a dedicated centered second row so nothing EVER clips
-            ActiveModeLabel.Visibility = w < 660 ? Visibility.Collapsed : Visibility.Visible;
-            ActiveDelayLabel.Visibility = w < 660 ? Visibility.Collapsed : Visibility.Visible;
+            ActiveModeLabel.Visibility = w < 720 ? Visibility.Collapsed : Visibility.Visible;
+            ActiveDelayLabel.Visibility = w < 720 ? Visibility.Collapsed : Visibility.Visible;
             Grid.SetRow(EditorToolsHost, 1);
             Grid.SetColumn(EditorToolsHost, 0);
             Grid.SetColumnSpan(EditorToolsHost, 3);
@@ -382,7 +403,7 @@ public partial class MainWindow : Window
             EditorToolsHost.BorderThickness = new Thickness(0, 1, 0, 0);
             EditorToolsHost.Padding = new Thickness(0, 6, 0, 0);
         }
-        else if (w < 1260)
+        else if (w < 1400)
         {
             // Compact single-row mode: collapse Mode & Delay text labels to sleek icon+chevron buttons
             ActiveModeLabel.Visibility = Visibility.Collapsed;
@@ -708,6 +729,7 @@ public partial class MainWindow : Window
         BtnToolStepMarker.IsChecked = tool == EditorTool.StepMarker;
         BtnToolEraser.IsChecked = tool == EditorTool.Eraser;
         BtnToolCrop.IsChecked = tool == EditorTool.Crop;
+        BtnToolRuler.IsChecked = tool == EditorTool.Ruler;
 
         if (openFlyoutIfActive && wasAlreadyActive)
         {
@@ -826,6 +848,7 @@ public partial class MainWindow : Window
             CaptureMode.Window => "IconWindowSnip",
             CaptureMode.Fullscreen => "IconFullscreenSnip",
             CaptureMode.Freeform => "IconFreeformSnip",
+            CaptureMode.Ruler => "IconRuler",
             _ => "IconRectSnip"
         };
         string labelKey = mode switch
@@ -833,6 +856,7 @@ public partial class MainWindow : Window
             CaptureMode.Window => "ModeWindowShort",
             CaptureMode.Fullscreen => "ModeFullscreenShort",
             CaptureMode.Freeform => "ModeFreeformShort",
+            CaptureMode.Ruler => "ModeRulerShort",
             _ => "ModeRectangleShort"
         };
 
@@ -1186,6 +1210,69 @@ public partial class MainWindow : Window
         if (img != null) OcrImageRequested?.Invoke(img);
     }
 
+    private void BtnQrScan_Click(object sender, RoutedEventArgs e)
+    {
+        CommitInlineTextEdit();
+        var img = EditorCanvas.RenderFinalImage();
+        if (img != null) QrScanImageRequested?.Invoke(img);
+    }
+
+    private void BtnBeautify_Click(object sender, RoutedEventArgs e)
+    {
+        CommitInlineTextEdit();
+        var img = EditorCanvas.RenderFinalImage();
+        if (img != null)
+        {
+            BeautifyExportRequested?.Invoke(img, rendered =>
+            {
+                EditorCanvas.ReplaceWithRenderedImage(rendered);
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, FitImageToViewport);
+                ShowFeedback(_loc["StatusReady"]);
+            });
+        }
+    }
+
+    private async void BtnAutoRedactPii_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isAutoRedactingPii || !EditorCanvas.HasImage) return;
+        PopupBlur.IsOpen = false;
+        CommitInlineTextEdit();
+
+        var source = EditorCanvas.RenderFinalImage();
+        if (source == null) return;
+
+        _isAutoRedactingPii = true;
+        BtnAutoRedactPii.IsEnabled = false;
+        ShowFeedback(_loc["AutoRedactScanning"]);
+        try
+        {
+            var scan = await PersonalDataRedactionService.ScanAsync(source);
+            if (!scan.Success || scan.Regions.Count == 0)
+            {
+                ShowFeedback(_loc["AutoRedactNoneFound"]);
+                _feedbackTimer.Interval = TimeSpan.FromMilliseconds(3600);
+                _feedbackTimer.Stop();
+                _feedbackTimer.Start();
+            }
+            else
+            {
+                EditorCanvas.AddRedactionRegions(scan.Regions.Select(r => r.Bounds));
+                ShowFeedback(string.Format(_loc["AutoRedactFoundReminder"], scan.Regions.Count));
+                _feedbackTimer.Interval = TimeSpan.FromMilliseconds(4500);
+                _feedbackTimer.Stop();
+                _feedbackTimer.Start();
+            }
+        }
+        finally
+        {
+            _isAutoRedactingPii = false;
+            BtnAutoRedactPii.IsEnabled = true;
+            _feedbackTimer.Interval = TimeSpan.FromMilliseconds(1800);
+        }
+    }
+
+    private void BtnToolRuler_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Ruler, false);
+
     private void BtnPinFloat_Click(object sender, RoutedEventArgs e)
     {
         CommitInlineTextEdit();
@@ -1480,6 +1567,14 @@ public partial class MainWindow : Window
                     BtnOcr_Click(this, new RoutedEventArgs());
                     e.Handled = true;
                     return;
+                case Key.Q when shift && EditorCanvas.HasImage:
+                    BtnQrScan_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
+                case Key.B when shift && EditorCanvas.HasImage:
+                    BtnBeautify_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
                 case Key.Z when !shift && EditorCanvas.CanUndo:
                     EditorCanvas.Undo();
                     e.Handled = true;
@@ -1547,6 +1642,7 @@ public partial class MainWindow : Window
                 case Key.N: SelectTool(EditorTool.StepMarker, false); e.Handled = true; return;
                 case Key.E: SelectTool(EditorTool.Eraser, false); e.Handled = true; return;
                 case Key.C: BtnToolCrop_Click(this, new RoutedEventArgs()); e.Handled = true; return;
+                case Key.R: SelectTool(EditorTool.Ruler, false); e.Handled = true; return;
             }
         }
     }

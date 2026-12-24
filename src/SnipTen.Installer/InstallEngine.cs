@@ -8,15 +8,74 @@ using Microsoft.Win32;
 
 namespace SnipTen.Installer;
 
+internal sealed class PreConfigHotkey
+{
+    public int VirtualKey { get; set; }
+    public bool Ctrl { get; set; }
+    public bool Shift { get; set; }
+    public bool Alt { get; set; }
+    public bool Win { get; set; }
+
+    public string FormatDisplay()
+    {
+        if (VirtualKey <= 0) return "Отключено";
+        var parts = new List<string>(5);
+        if (Ctrl) parts.Add("Ctrl");
+        if (Alt) parts.Add("Alt");
+        if (Shift) parts.Add("Shift");
+        if (Win) parts.Add("Win");
+        parts.Add(FormatVk(VirtualKey));
+        return string.Join(" + ", parts);
+    }
+
+    private static string FormatVk(int vk)
+    {
+        if (vk is >= 0x41 and <= 0x5A) return ((char)vk).ToString();
+        if (vk is >= 0x30 and <= 0x39) return ((char)vk).ToString();
+        if (vk is >= 0x70 and <= 0x87) return $"F{vk - 0x6F}";
+        return vk switch
+        {
+            0x2C => "PrtSc",
+            0x20 => "Space",
+            0x09 => "Tab",
+            0x2D => "Insert",
+            _ => System.Windows.Input.KeyInterop.KeyFromVirtualKey(vk).ToString()
+        };
+    }
+
+    public JsonObject ToJson() => new()
+    {
+        ["VirtualKey"] = VirtualKey,
+        ["Ctrl"] = Ctrl,
+        ["Shift"] = Shift,
+        ["Alt"] = Alt,
+        ["Win"] = Win
+    };
+
+    public static PreConfigHotkey? FromJson(JsonNode? node)
+    {
+        if (node is not JsonObject o) return null;
+        return new PreConfigHotkey
+        {
+            VirtualKey = o["VirtualKey"] is JsonValue v && v.TryGetValue<int>(out int vk) ? vk : 0,
+            Ctrl = o["Ctrl"] is JsonValue c && c.TryGetValue<bool>(out bool cb) && cb,
+            Shift = o["Shift"] is JsonValue s && s.TryGetValue<bool>(out bool sb) && sb,
+            Alt = o["Alt"] is JsonValue a && a.TryGetValue<bool>(out bool ab) && ab,
+            Win = o["Win"] is JsonValue w && w.TryGetValue<bool>(out bool wb) && wb
+        };
+    }
+}
+
 internal sealed class PreConfigSettings
 {
     public string Language { get; set; } = "ru";
     public int Theme { get; set; } = 0; // 0=System, 1=Dark, 2=Light
     public int PostCaptureBehavior { get; set; } = 0; // 0=OpenEditor, 1=QuietToast, 2=QuickMarkup
     public bool CaptureOnPrintScreen { get; set; } = true;
-    public int SecondaryHotkey { get; set; } = 1; // 1=CtrlShiftS
-    public int RepeatRegionHotkey { get; set; } = 1; // 1=CtrlShiftR
+    public PreConfigHotkey CustomCaptureHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x53 };
+    public PreConfigHotkey CustomRepeatHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x52 };
     public bool ShowMagnifierLoupe { get; set; } = true;
+    public bool AutoRedactPersonalDataEnabled { get; set; } = true;
     public bool AutoCopyToClipboard { get; set; } = true;
     public bool AutoSaveScreenshots { get; set; } = true;
     public string AutoSaveFolder { get; set; } = GetDefaultScreenshotsFolder();
@@ -110,12 +169,14 @@ internal static class InstallEngine
                 cfg.PostCaptureBehavior = Math.Clamp(post, 0, 2);
             if (root["CaptureOnPrintScreen"] is JsonValue ps && ps.TryGetValue<bool>(out bool printSc))
                 cfg.CaptureOnPrintScreen = printSc;
-            if (root["SecondaryHotkey"] is JsonValue sh && sh.TryGetValue<int>(out int secHk))
-                cfg.SecondaryHotkey = Math.Clamp(secHk, 0, 3);
-            if (root["RepeatRegionHotkey"] is JsonValue rh && rh.TryGetValue<int>(out int repHk))
-                cfg.RepeatRegionHotkey = Math.Clamp(repHk, 0, 3);
+            if (PreConfigHotkey.FromJson(root["CustomCaptureHotkey"]) is PreConfigHotkey ch)
+                cfg.CustomCaptureHotkey = ch;
+            if (PreConfigHotkey.FromJson(root["CustomRepeatHotkey"]) is PreConfigHotkey rh)
+                cfg.CustomRepeatHotkey = rh;
             if (root["ShowMagnifierLoupe"] is JsonValue ml && ml.TryGetValue<bool>(out bool loupe))
                 cfg.ShowMagnifierLoupe = loupe;
+            if (root["AutoRedactPersonalDataEnabled"] is JsonValue ar && ar.TryGetValue<bool>(out bool autoRedact))
+                cfg.AutoRedactPersonalDataEnabled = autoRedact;
             if (root["AutoCopyToClipboard"] is JsonValue ac && ac.TryGetValue<bool>(out bool autoCopy))
                 cfg.AutoCopyToClipboard = autoCopy;
             if (root["AutoSaveScreenshots"] is JsonValue asv && asv.TryGetValue<bool>(out bool autoSave))
@@ -182,9 +243,10 @@ internal static class InstallEngine
             root["Theme"] = c.Theme;
             root["PostCaptureBehavior"] = c.PostCaptureBehavior;
             root["CaptureOnPrintScreen"] = c.CaptureOnPrintScreen;
-            root["SecondaryHotkey"] = c.SecondaryHotkey;
-            root["RepeatRegionHotkey"] = c.RepeatRegionHotkey;
+            root["CustomCaptureHotkey"] = c.CustomCaptureHotkey.ToJson();
+            root["CustomRepeatHotkey"] = c.CustomRepeatHotkey.ToJson();
             root["ShowMagnifierLoupe"] = c.ShowMagnifierLoupe;
+            root["AutoRedactPersonalDataEnabled"] = c.AutoRedactPersonalDataEnabled;
             root["AutoCopyToClipboard"] = c.AutoCopyToClipboard;
             root["AutoSaveScreenshots"] = c.AutoSaveScreenshots;
             root["AutoSaveFolder"] = string.IsNullOrWhiteSpace(c.AutoSaveFolder)

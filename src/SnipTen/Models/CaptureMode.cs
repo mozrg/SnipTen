@@ -5,7 +5,8 @@ public enum CaptureMode
     Rectangle = 0,
     Window = 1,
     Fullscreen = 2,
-    Freeform = 3
+    Freeform = 3,
+    Ruler = 4
 }
 
 public enum EditorTool
@@ -18,7 +19,8 @@ public enum EditorTool
     Crop = 5,
     Text = 6,
     Redact = 7,
-    StepMarker = 8
+    StepMarker = 8,
+    Ruler = 9
 }
 
 public enum ShapeKind

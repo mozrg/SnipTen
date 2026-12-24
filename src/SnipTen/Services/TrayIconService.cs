@@ -24,6 +24,8 @@ public sealed class TrayIconService : IDisposable
 
     public event Action<int>? CaptureRequested;
     public event Action? RepeatLastRegionRequested;
+    public event Action? RulerRequested;
+    public event Action? QrScanRequested;
     public event Action? OpenMainWindowRequested;
     public event Action? OpenScreenshotsFolderRequested;
     public event Action? OpenSettingsRequested;
@@ -79,6 +81,8 @@ public sealed class TrayIconService : IDisposable
         _activeMenu = new TrayMenuWindow(
             delay => CaptureRequested?.Invoke(delay),
             () => RepeatLastRegionRequested?.Invoke(),
+            () => RulerRequested?.Invoke(),
+            () => QrScanRequested?.Invoke(),
             () => OpenMainWindowRequested?.Invoke(),
             () => OpenScreenshotsFolderRequested?.Invoke(),
             () => OpenSettingsRequested?.Invoke(),

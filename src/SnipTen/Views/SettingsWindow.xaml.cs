@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using SnipTen.Models;
 using SnipTen.Services;
+using WpfButton = System.Windows.Controls.Button;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
 
 namespace SnipTen.Views;
@@ -17,7 +18,9 @@ public partial class SettingsWindow : Window
     private readonly Action<UpdateInfo> _onUpdateAvailable;
     private readonly Action _onResetLayout;
     private readonly Func<AppSettings> _onResetAllSettings;
+    private readonly Action<bool> _setHookSuppressed;
     private bool _isLoading;
+    private string? _recordingTarget;
 
     public SettingsWindow(
         AppSettings settings,
@@ -27,7 +30,8 @@ public partial class SettingsWindow : Window
         Action onSettingsChanged,
         Action<UpdateInfo> onUpdateAvailable,
         Action onResetLayout,
-        Func<AppSettings> onResetAllSettings)
+        Func<AppSettings> onResetAllSettings,
+        Action<bool> setHookSuppressed)
     {
         InitializeComponent();
         _settings = settings;
@@ -37,6 +41,7 @@ public partial class SettingsWindow : Window
         _onUpdateAvailable = onUpdateAvailable;
         _onResetLayout = onResetLayout;
         _onResetAllSettings = onResetAllSettings;
+        _setHookSuppressed = setHookSuppressed;
 
         var logo = TrayIconService.GetCachedWpfAppIcon(64);
         Icon = logo;
@@ -44,6 +49,8 @@ public partial class SettingsWindow : Window
         VersionRun.Text = $" v{UpdateService.CurrentVersionString}";
 
         SourceInitialized += (_, _) => ThemeService.ApplyWindowDarkFrame(this, theme.IsDarkActive);
+        Closed += (_, _) => StopHotkeyRecording();
+        _loc.LanguageChanged += RefreshHotkeyButtons;
         LoadFromSettings();
     }
 
@@ -52,6 +59,8 @@ public partial class SettingsWindow : Window
         _isLoading = true;
         try
         {
+            _settings.EnsureHotkeysInitialized(migratedFromLegacy: false);
+
             SelectComboByTag(ComboLanguage, _settings.Language);
             SelectComboByTag(ComboTheme, _settings.Theme.ToString());
             ToggleSmoothScroll.IsChecked = _settings.SmoothScrolling;
@@ -61,8 +70,8 @@ public partial class SettingsWindow : Window
             ToggleTrayClose.IsChecked = _settings.MinimizeToTrayOnClose;
 
             TogglePrintScreen.IsChecked = _settings.CaptureOnPrintScreen;
-            SelectComboByTag(ComboSecondaryHotkey, _settings.SecondaryHotkey.ToString());
-            SelectComboByTag(ComboRepeatHotkey, _settings.RepeatRegionHotkey.ToString());
+            RefreshHotkeyButtons();
+            ToggleAutoRedactPii.IsChecked = _settings.AutoRedactPersonalDataEnabled;
             ToggleLoupe.IsChecked = _settings.ShowMagnifierLoupe;
             SelectComboByTag(ComboPostCapture, _settings.PostCaptureBehavior.ToString());
             SelectComboByTag(ComboToastDuration, _settings.ToastDurationSeconds.ToString());
@@ -87,6 +96,67 @@ public partial class SettingsWindow : Window
         {
             _isLoading = false;
         }
+    }
+
+    private void RefreshHotkeyButtons()
+    {
+        string disabled = _loc["HotkeyNone"];
+        string press = _loc["SettingsHotkeyPress"];
+
+        SetHotkeyButtonState(BtnHkCapture, "Capture", _settings.CustomCaptureHotkey, disabled, press);
+        SetHotkeyButtonState(BtnHkRepeat, "Repeat", _settings.CustomRepeatHotkey, disabled, press);
+        SetHotkeyButtonState(BtnHkRuler, "Ruler", _settings.CustomRulerHotkey, disabled, press);
+        SetHotkeyButtonState(BtnHkQr, "Qr", _settings.CustomQrHotkey, disabled, press);
+    }
+
+    private void SetHotkeyButtonState(WpfButton btn, string tag, HotkeyBinding? binding, string disabled, string pressText)
+    {
+        bool active = _recordingTarget == tag;
+        btn.Content = active ? pressText : (binding?.FormatDisplay(disabled) ?? disabled);
+        btn.Style = (Style)FindResource(active ? "AccentButtonStyle" : "FluentButtonStyle");
+    }
+
+    private void BtnRecordHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not WpfButton btn || btn.Tag is not string target) return;
+
+        if (_recordingTarget == target)
+        {
+            StopHotkeyRecording();
+            return;
+        }
+
+        _recordingTarget = target;
+        _setHookSuppressed(true);
+        RefreshHotkeyButtons();
+    }
+
+    private void StopHotkeyRecording()
+    {
+        if (_recordingTarget == null) return;
+        _recordingTarget = null;
+        _setHookSuppressed(false);
+        RefreshHotkeyButtons();
+    }
+
+    private void AssignRecordedHotkey(string target, HotkeyBinding binding)
+    {
+        switch (target)
+        {
+            case "Capture": _settings.CustomCaptureHotkey = binding; break;
+            case "Repeat": _settings.CustomRepeatHotkey = binding; break;
+            case "Ruler": _settings.CustomRulerHotkey = binding; break;
+            case "Qr": _settings.CustomQrHotkey = binding; break;
+        }
+        _onSettingsChanged();
+    }
+
+    private void BtnClearHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.Tag is not string target) return;
+        StopHotkeyRecording();
+        AssignRecordedHotkey(target, new HotkeyBinding());
+        RefreshHotkeyButtons();
     }
 
     private static void SelectComboByTag(System.Windows.Controls.ComboBox combo, string tag)
@@ -125,10 +195,7 @@ public partial class SettingsWindow : Window
         _settings.MinimizeToTrayOnClose = ToggleTrayClose.IsChecked == true;
 
         _settings.CaptureOnPrintScreen = TogglePrintScreen.IsChecked == true;
-        if (Enum.TryParse<SecondaryHotkeyOption>(GetSelectedTag(ComboSecondaryHotkey), out var hotkey))
-            _settings.SecondaryHotkey = hotkey;
-        if (Enum.TryParse<RepeatHotkeyOption>(GetSelectedTag(ComboRepeatHotkey), out var repeatHk))
-            _settings.RepeatRegionHotkey = repeatHk;
+        _settings.AutoRedactPersonalDataEnabled = ToggleAutoRedactPii.IsChecked == true;
         _settings.ShowMagnifierLoupe = ToggleLoupe.IsChecked == true;
         if (Enum.TryParse<PostCaptureBehavior>(GetSelectedTag(ComboPostCapture), out var postCap))
             _settings.PostCaptureBehavior = postCap;
@@ -193,6 +260,7 @@ public partial class SettingsWindow : Window
 
         if (answer != MessageBoxResult.Yes) return;
 
+        StopHotkeyRecording();
         _settings = _onResetAllSettings();
         LoadFromSettings();
         ResetFeedbackText.Text = $"✓ {_loc["SettingsResetDone"]}";
@@ -249,6 +317,43 @@ public partial class SettingsWindow : Window
 
     private void Window_PreviewKeyDown(object sender, WpfKeyEventArgs e)
     {
+        if (_recordingTarget != null)
+        {
+            Key actualKey = e.Key == Key.System ? e.SystemKey : e.Key;
+
+            if (actualKey == Key.Escape)
+            {
+                StopHotkeyRecording();
+                e.Handled = true;
+                return;
+            }
+
+            if (actualKey is Key.Back or Key.Delete && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                string t = _recordingTarget;
+                StopHotkeyRecording();
+                AssignRecordedHotkey(t, new HotkeyBinding());
+                RefreshHotkeyButtons();
+                e.Handled = true;
+                return;
+            }
+
+            if (!HotkeyBinding.IsModifierKey(actualKey))
+            {
+                var binding = HotkeyBinding.FromKeyEvent(actualKey, Keyboard.Modifiers);
+                if (binding != null)
+                {
+                    string t = _recordingTarget;
+                    StopHotkeyRecording();
+                    AssignRecordedHotkey(t, binding);
+                    RefreshHotkeyButtons();
+                }
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Escape)
         {
             Close();

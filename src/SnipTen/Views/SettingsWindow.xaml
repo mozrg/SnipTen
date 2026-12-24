@@ -267,45 +267,99 @@
                         </Grid>
                     </Border>
 
-                    <!-- Secondary Hotkey -->
+                    <!-- Custom Secondary Capture Hotkey Recorder -->
                     <Border Style="{StaticResource SettingsCardStyle}">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="170"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                                 <TextBlock Text="{DynamicResource SettingsSecondaryHotkey}" Style="{StaticResource RowTitleStyle}"/>
                                 <TextBlock Text="{DynamicResource SettingsSecondaryHotkeyDesc}" Style="{StaticResource RowDescStyle}"/>
                             </StackPanel>
-                            <ComboBox x:Name="ComboSecondaryHotkey" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}"
-                                      VerticalAlignment="Center" SelectionChanged="SettingsControl_Changed">
-                                <ComboBoxItem Content="{DynamicResource HotkeyNone}" Tag="None"/>
-                                <ComboBoxItem Content="Ctrl + Shift + S" Tag="CtrlShiftS"/>
-                                <ComboBoxItem Content="Alt + S" Tag="AltS"/>
-                                <ComboBoxItem Content="Ctrl + Alt + S" Tag="CtrlAltS"/>
-                            </ComboBox>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BtnHkCapture" Style="{StaticResource FluentButtonStyle}" MinWidth="148" FontFamily="Consolas" FontSize="12.5" Tag="Capture" Click="BtnRecordHotkey_Click"/>
+                                <Button Style="{StaticResource ToolIconButtonStyle}" Width="30" Height="30" MinWidth="30" Padding="0" Margin="4,0,0,0" ToolTip="{DynamicResource SettingsHotkeyClear}" Tag="Capture" Click="BtnClearHotkey_Click">
+                                    <Path Data="{StaticResource IconClose}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform"/>
+                                </Button>
+                            </StackPanel>
                         </Grid>
                     </Border>
 
-                    <!-- Repeat Last Region Hotkey -->
+                    <!-- Custom Repeat Last Region Hotkey Recorder -->
                     <Border Style="{StaticResource SettingsCardStyle}">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="170"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                                 <TextBlock Text="{DynamicResource SettingsRepeatHotkey}" Style="{StaticResource RowTitleStyle}"/>
                                 <TextBlock Text="{DynamicResource SettingsRepeatHotkeyDesc}" Style="{StaticResource RowDescStyle}"/>
                             </StackPanel>
-                            <ComboBox x:Name="ComboRepeatHotkey" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}"
-                                      VerticalAlignment="Center" SelectionChanged="SettingsControl_Changed">
-                                <ComboBoxItem Content="{DynamicResource HotkeyNone}" Tag="None"/>
-                                <ComboBoxItem Content="Ctrl + Shift + R" Tag="CtrlShiftR"/>
-                                <ComboBoxItem Content="Alt + R" Tag="AltR"/>
-                                <ComboBoxItem Content="Shift + PrtSc" Tag="ShiftPrintScreen"/>
-                            </ComboBox>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BtnHkRepeat" Style="{StaticResource FluentButtonStyle}" MinWidth="148" FontFamily="Consolas" FontSize="12.5" Tag="Repeat" Click="BtnRecordHotkey_Click"/>
+                                <Button Style="{StaticResource ToolIconButtonStyle}" Width="30" Height="30" MinWidth="30" Padding="0" Margin="4,0,0,0" ToolTip="{DynamicResource SettingsHotkeyClear}" Tag="Repeat" Click="BtnClearHotkey_Click">
+                                    <Path Data="{StaticResource IconClose}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform"/>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Custom Ruler Hotkey Recorder -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{DynamicResource SettingsRulerHotkey}" Style="{StaticResource RowTitleStyle}"/>
+                                <TextBlock Text="{DynamicResource SettingsRulerHotkeyDesc}" Style="{StaticResource RowDescStyle}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BtnHkRuler" Style="{StaticResource FluentButtonStyle}" MinWidth="148" FontFamily="Consolas" FontSize="12.5" Tag="Ruler" Click="BtnRecordHotkey_Click"/>
+                                <Button Style="{StaticResource ToolIconButtonStyle}" Width="30" Height="30" MinWidth="30" Padding="0" Margin="4,0,0,0" ToolTip="{DynamicResource SettingsHotkeyClear}" Tag="Ruler" Click="BtnClearHotkey_Click">
+                                    <Path Data="{StaticResource IconClose}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform"/>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Custom QR Scanner Hotkey Recorder -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{DynamicResource SettingsQrHotkey}" Style="{StaticResource RowTitleStyle}"/>
+                                <TextBlock Text="{DynamicResource SettingsQrHotkeyDesc}" Style="{StaticResource RowDescStyle}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BtnHkQr" Style="{StaticResource FluentButtonStyle}" MinWidth="148" FontFamily="Consolas" FontSize="12.5" Tag="Qr" Click="BtnRecordHotkey_Click"/>
+                                <Button Style="{StaticResource ToolIconButtonStyle}" Width="30" Height="30" MinWidth="30" Padding="0" Margin="4,0,0,0" ToolTip="{DynamicResource SettingsHotkeyClear}" Tag="Qr" Click="BtnClearHotkey_Click">
+                                    <Path Data="{StaticResource IconClose}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform"/>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Auto-redact Personal Data (default ON) -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{DynamicResource SettingsAutoRedactPii}" Style="{StaticResource RowTitleStyle}"/>
+                                <TextBlock Text="{DynamicResource SettingsAutoRedactPiiDesc}" Style="{StaticResource RowDescStyle}"/>
+                            </StackPanel>
+                            <CheckBox x:Name="ToggleAutoRedactPii" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                      VerticalAlignment="Center" Click="SettingsControl_Changed"/>
                         </Grid>
                     </Border>
 

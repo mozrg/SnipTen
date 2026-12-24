@@ -13,6 +13,8 @@ public partial class TrayMenuWindow : Window
 {
     private readonly Action<int> _onCapture;
     private readonly Action _onRepeatLast;
+    private readonly Action _onRuler;
+    private readonly Action _onQrScan;
     private readonly Action _onOpenApp;
     private readonly Action _onOpenFolder;
     private readonly Action _onOpenSettings;
@@ -22,6 +24,8 @@ public partial class TrayMenuWindow : Window
     public TrayMenuWindow(
         Action<int> onCapture,
         Action onRepeatLast,
+        Action onRuler,
+        Action onQrScan,
         Action onOpenApp,
         Action onOpenFolder,
         Action onOpenSettings,
@@ -30,6 +34,8 @@ public partial class TrayMenuWindow : Window
         InitializeComponent();
         _onCapture = onCapture;
         _onRepeatLast = onRepeatLast;
+        _onRuler = onRuler;
+        _onQrScan = onQrScan;
         _onOpenApp = onOpenApp;
         _onOpenFolder = onOpenFolder;
         _onOpenSettings = onOpenSettings;
@@ -109,6 +115,8 @@ public partial class TrayMenuWindow : Window
 
     private void BtnNewSnip_Click(object sender, RoutedEventArgs e) => CloseAndRun(() => _onCapture(0));
     private void BtnRepeatLast_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onRepeatLast);
+    private void BtnRuler_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onRuler);
+    private void BtnQrScan_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onQrScan);
     private void BtnDelay3_Click(object sender, RoutedEventArgs e) => CloseAndRun(() => _onCapture(3));
     private void BtnDelay5_Click(object sender, RoutedEventArgs e) => CloseAndRun(() => _onCapture(5));
     private void BtnOpenApp_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onOpenApp);
