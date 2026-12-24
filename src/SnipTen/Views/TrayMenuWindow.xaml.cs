@@ -18,6 +18,7 @@ public partial class TrayMenuWindow : Window
     private readonly Action _onOpenApp;
     private readonly Action _onOpenFolder;
     private readonly Action _onOpenSettings;
+    private readonly Action _onRestartAsAdmin;
     private readonly Action _onExit;
     private bool _closed;
 
@@ -29,6 +30,7 @@ public partial class TrayMenuWindow : Window
         Action onOpenApp,
         Action onOpenFolder,
         Action onOpenSettings,
+        Action onRestartAsAdmin,
         Action onExit)
     {
         InitializeComponent();
@@ -39,10 +41,14 @@ public partial class TrayMenuWindow : Window
         _onOpenApp = onOpenApp;
         _onOpenFolder = onOpenFolder;
         _onOpenSettings = onOpenSettings;
+        _onRestartAsAdmin = onRestartAsAdmin;
         _onExit = onExit;
 
         LogoImage.Source = TrayIconService.GetCachedWpfAppIcon(32);
         VersionText.Text = $"v{UpdateService.CurrentVersionString}";
+        bool isAdmin = ElevationService.IsRunningAsAdmin;
+        AdminBadge.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
+        BtnRestartAdmin.Visibility = isAdmin ? Visibility.Collapsed : Visibility.Visible;
 
         Loaded += OnLoaded;
     }
@@ -121,6 +127,7 @@ public partial class TrayMenuWindow : Window
     private void BtnDelay5_Click(object sender, RoutedEventArgs e) => CloseAndRun(() => _onCapture(5));
     private void BtnOpenApp_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onOpenApp);
     private void BtnOpenFolder_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onOpenFolder);
+    private void BtnRestartAdmin_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onRestartAsAdmin);
     private void BtnSettings_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onOpenSettings);
     private void BtnExit_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onExit);
 }

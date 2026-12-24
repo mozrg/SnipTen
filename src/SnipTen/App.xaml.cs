@@ -27,6 +27,7 @@ public partial class App : WpfApplication
     private UpdateService _updateService = null!;
     private TrayIconService _trayIcon = null!;
     private GlobalKeyboardHook _keyboardHook = null!;
+    private ElevatedGamePrintScreenFallback? _clipboardFallback;
 
     // Lazy-initialized so launching --minimized keeps background RAM ultra-low!
     private MainWindow? _mainWindow;
@@ -49,6 +50,7 @@ public partial class App : WpfApplication
         base.OnStartup(e);
 
         SetupExceptionLogging();
+        ElevationService.WaitForPreviousProcessIfRequested(e.Args);
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
         if (!createdNew)
@@ -83,9 +85,31 @@ public partial class App : WpfApplication
         _trayIcon.RepeatLastRegionRequested += () => _ = RepeatLastRegionAsync();
         _trayIcon.RulerRequested += () => _ = BeginCaptureAsync(CaptureMode.Ruler, 0, instantFullscreen: false);
         _trayIcon.QrScanRequested += () => _ = BeginCaptureAsync(CaptureMode.Rectangle, 0, instantFullscreen: false, directQrMode: true);
+        bool startMinimized = e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
+        bool startSnip = e.Args.Any(a => a.Equals("--snip", StringComparison.OrdinalIgnoreCase));
+        bool previewSettings = e.Args.Any(a => a.Equals("--preview-settings", StringComparison.OrdinalIgnoreCase));
+        bool previewToast = e.Args.Any(a => a.Equals("--preview-toast", StringComparison.OrdinalIgnoreCase));
+        bool previewTray = e.Args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase));
+        bool previewOcr = e.Args.Any(a => a.Equals("--preview-ocr", StringComparison.OrdinalIgnoreCase));
+        bool previewBeautify = e.Args.Any(a => a.Equals("--preview-beautify", StringComparison.OrdinalIgnoreCase));
+        bool previewQr = e.Args.Any(a => a.Equals("--preview-qr", StringComparison.OrdinalIgnoreCase));
+        bool isPreviewMode = previewSettings || previewToast || previewTray || previewOcr || previewBeautify || previewQr;
+
+        // If user opted into Admin Game Mode and launched non-elevated (e.g. from shortcut), offer UAC handoff once
+        if (_settingsService.Current.RunAsAdminForGames && !ElevationService.IsRunningAsAdmin && !isPreviewMode &&
+            !e.Args.Any(a => a.Equals("--no-elevate", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (ElevationService.TryRestartAsAdministrator(startMinimized))
+            {
+                ExitApplication();
+                return;
+            }
+        }
+
         _trayIcon.OpenMainWindowRequested += BringMainWindowToFront;
         _trayIcon.OpenScreenshotsFolderRequested += OpenScreenshotsFolder;
         _trayIcon.OpenSettingsRequested += ShowSettingsWindow;
+        _trayIcon.RestartAsAdminRequested += RestartAsAdminInteractive;
         _trayIcon.ExitRequested += ExitApplication;
 
         _localization.LanguageChanged += () => _trayIcon.UpdateLocalization(_localization);
@@ -101,16 +125,16 @@ public partial class App : WpfApplication
         _keyboardHook.QrScanTriggered += () => _ = BeginCaptureAsync(CaptureMode.Rectangle, delaySeconds: 0, instantFullscreen: false, directQrMode: true);
         _keyboardHook.Install();
 
+        // Fallback for non-elevated mode: if an elevated game blocks WH_KEYBOARD_LL on PrintScreen and Windows copies
+        // the raw fullscreen frame to clipboard, SnipTen still auto-saves it and shows a toast.
+        _clipboardFallback = new ElevatedGamePrintScreenFallback(
+            Dispatcher,
+            () => !_isCapturing && !_isExiting && _settingsService.Current.CaptureOnPrintScreen);
+        _clipboardFallback.ElevatedGamePrintScreenCaptured += OnElevatedGamePrintScreenCaptured;
+        _clipboardFallback.Start();
+
         Task.Run(DragOutService.CleanupOldDragFiles);
 
-        bool startMinimized = e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
-        bool startSnip = e.Args.Any(a => a.Equals("--snip", StringComparison.OrdinalIgnoreCase));
-        bool previewSettings = e.Args.Any(a => a.Equals("--preview-settings", StringComparison.OrdinalIgnoreCase));
-        bool previewToast = e.Args.Any(a => a.Equals("--preview-toast", StringComparison.OrdinalIgnoreCase));
-        bool previewTray = e.Args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase));
-        bool previewOcr = e.Args.Any(a => a.Equals("--preview-ocr", StringComparison.OrdinalIgnoreCase));
-        bool previewBeautify = e.Args.Any(a => a.Equals("--preview-beautify", StringComparison.OrdinalIgnoreCase));
-        bool previewQr = e.Args.Any(a => a.Equals("--preview-qr", StringComparison.OrdinalIgnoreCase));
         string? imageFileArg = e.Args.FirstOrDefault(a =>
             !a.StartsWith("--", StringComparison.Ordinal) && File.Exists(a));
 
@@ -133,6 +157,7 @@ public partial class App : WpfApplication
         {
             var menu = new TrayMenuWindow(
                 _ => { },
+                () => { },
                 () => { },
                 () => { },
                 () => { },
@@ -253,6 +278,7 @@ public partial class App : WpfApplication
 
         bool wasMainVisible = _mainWindow?.IsVisible == true;
         WindowState prevState = _mainWindow?.WindowState ?? WindowState.Normal;
+        IntPtr prevForeground = NativeMethods.GetForegroundWindow();
 
         try
         {
@@ -314,6 +340,7 @@ public partial class App : WpfApplication
 
         bool wasMainVisible = _mainWindow?.IsVisible == true;
         WindowState prevState = _mainWindow?.WindowState ?? WindowState.Normal;
+        IntPtr prevForeground = NativeMethods.GetForegroundWindow();
 
         try
         {
@@ -394,6 +421,8 @@ public partial class App : WpfApplication
             if (capturedBitmap == null || outcome == CaptureOverlayOutcome.Cancelled)
             {
                 RestoreMainWindowIfNeeded(wasMainVisible, prevState);
+                if (!wasMainVisible)
+                    NativeMethods.TryRestoreForegroundWindow(prevForeground);
                 return;
             }
 
@@ -442,6 +471,8 @@ public partial class App : WpfApplication
                     CopiedToClipboard = copied,
                     AutoSavedPaths = autoSavedPaths
                 });
+                if (!wasMainVisible)
+                    NativeMethods.TryRestoreForegroundWindow(prevForeground);
                 return;
             }
 
@@ -471,6 +502,8 @@ public partial class App : WpfApplication
             else
             {
                 ShowToastNotification(result);
+                if (!wasMainVisible)
+                    NativeMethods.TryRestoreForegroundWindow(prevForeground);
             }
         }
         catch (Exception ex)
@@ -783,6 +816,42 @@ public partial class App : WpfApplication
         }
     }
 
+    private void OnElevatedGamePrintScreenCaptured(BitmapSource image)
+    {
+        if (_isCapturing || _isExiting) return;
+        try
+        {
+            var savedPaths = _settingsService.Current.AutoSaveScreenshots
+                ? ImageExportService.AutoSaveAll(image, _settingsService.Current)
+                : [];
+
+            var result = new CaptureResult
+            {
+                Image = image,
+                Mode = CaptureMode.Fullscreen,
+                Timestamp = DateTime.Now,
+                CopiedToClipboard = true,
+                AutoSavedPaths = savedPaths
+            };
+
+            ShowToastNotification(result);
+        }
+        catch (Exception ex)
+        {
+            LogError("ElevatedGamePrintScreen fallback failed", ex);
+        }
+    }
+
+    private void RestartAsAdminInteractive()
+    {
+        if (_isExiting || ElevationService.IsRunningAsAdmin) return;
+        bool minimized = _mainWindow == null || !_mainWindow.IsVisible;
+        if (ElevationService.TryRestartAsAdministrator(minimized))
+        {
+            ExitApplication();
+        }
+    }
+
     private void ShowSettingsWindow()
     {
         if (_isExiting) return;
@@ -801,7 +870,8 @@ public partial class App : WpfApplication
             OnSettingsLiveChanged,
             ShowUpdateWindow,
             OnResetLayoutRequested,
-            OnResetAllSettingsRequested);
+            OnResetAllSettingsRequested,
+            RestartAsAdminInteractive);
 
         if (_mainWindow?.IsVisible == true)
             _settingsWindow.Owner = _mainWindow;
@@ -878,6 +948,8 @@ public partial class App : WpfApplication
         try { _updateSchedulerCts?.Dispose(); } catch { }
         _updateSchedulerCts = null;
         try { _wakeListenerCts?.Cancel(); } catch { }
+        try { _clipboardFallback?.Dispose(); } catch { }
+        _clipboardFallback = null;
         try { _keyboardHook?.Dispose(); } catch { }
         try { _trayIcon?.Dispose(); } catch { }
         try { _activeToast?.Close(); } catch { }

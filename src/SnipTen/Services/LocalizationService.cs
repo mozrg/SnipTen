@@ -260,6 +260,7 @@ public sealed partial class LocalizationService
         ["TrayOpenApp"] = "Открыть SnipTen",
         ["TrayOpenFolder"] = "Открыть папку снимков",
         ["TraySettings"] = "Параметры...",
+        ["TrayRestartAsAdmin"] = "Перезапустить от админа (для игр)",
         ["TrayExit"] = "Выход",
 
         // Settings Window
@@ -324,6 +325,10 @@ public sealed partial class LocalizationService
 
         ["SettingsPrintScreen"] = "Использовать клавишу PrintScreen",
         ["SettingsPrintScreenDesc"] = "Мгновенный запуск выбора области экрана по нажатию PrintScreen",
+        ["SettingsAdminGame"] = "Режим для игр (запуск от администратора)",
+        ["SettingsAdminGameDesc"] = "Нужен для игр и окон, запущенных от администратора (иначе Windows блокирует PrintScreen и оверлей).",
+        ["SettingsAdminGameActiveDesc"] = "✓ Запущено от имени администратора — PrintScreen и оверлей работают поверх игр.",
+        ["SettingsAdminRestartBtn"] = "Перезапустить",
         ["SettingsSecondaryHotkey"] = "Дополнительная горячая клавиша",
         ["SettingsSecondaryHotkeyDesc"] = "Альтернативное сочетание клавиш для быстрого снимка",
         ["HotkeyNone"] = "Отключено",
@@ -574,6 +579,7 @@ public sealed partial class LocalizationService
         ["TrayOpenApp"] = "Open SnipTen",
         ["TrayOpenFolder"] = "Open screenshots folder",
         ["TraySettings"] = "Settings...",
+        ["TrayRestartAsAdmin"] = "Restart as Admin (for games)",
         ["TrayExit"] = "Exit",
 
         // Settings Window
@@ -638,6 +644,10 @@ public sealed partial class LocalizationService
 
         ["SettingsPrintScreen"] = "Use the PrintScreen key",
         ["SettingsPrintScreenDesc"] = "Instantly open screen snipping when pressing PrintScreen",
+        ["SettingsAdminGame"] = "Game mode (run as Administrator)",
+        ["SettingsAdminGameDesc"] = "Required for Administrator-elevated games & windows (otherwise Windows UIPI blocks PrintScreen and overlays).",
+        ["SettingsAdminGameActiveDesc"] = "✓ Running as Administrator — PrintScreen and overlays work over elevated games.",
+        ["SettingsAdminRestartBtn"] = "Restart now",
         ["SettingsSecondaryHotkey"] = "Secondary shortcut",
         ["SettingsSecondaryHotkeyDesc"] = "Optional keyboard shortcut to trigger a snip",
         ["HotkeyNone"] = "Disabled",

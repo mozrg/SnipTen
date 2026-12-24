@@ -66,7 +66,7 @@ public sealed class SettingsService
 
         try
         {
-            ApplyAutostart(Current.StartWithWindows);
+            ApplyAutostart(Current.StartWithWindows, Current.RunAsAdminForGames);
             var json = JsonSerializer.Serialize(Current, JsonOptions);
             File.WriteAllText(_settingsPath, json);
         }
@@ -82,24 +82,37 @@ public sealed class SettingsService
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: false);
             var val = key?.GetValue(AutostartValueName) as string;
-            return !string.IsNullOrWhiteSpace(val);
+            if (!string.IsNullOrWhiteSpace(val)) return true;
         }
-        catch
-        {
-            return false;
-        }
+        catch { }
+
+        return ElevationService.IsElevatedAutostartTaskPresent();
     }
 
-    private static void ApplyAutostart(bool enabled)
+    private static void ApplyAutostart(bool enabled, bool runAsAdminForGames)
     {
         try
         {
+            var exePath = Environment.ProcessPath;
+            if (enabled && runAsAdminForGames && ElevationService.IsRunningAsAdmin && !string.IsNullOrWhiteSpace(exePath))
+            {
+                // Use Task Scheduler with RL HIGHEST so elevated autostart launches cleanly without UAC on every reboot
+                if (ElevationService.ConfigureElevatedAutostartTask(true, exePath))
+                {
+                    using var runKey = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: true);
+                    runKey?.DeleteValue(AutostartValueName, throwOnMissingValue: false);
+                    return;
+                }
+            }
+
+            if (ElevationService.IsRunningAsAdmin)
+                ElevationService.ConfigureElevatedAutostartTask(false, exePath);
+
             using var key = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: true);
             if (key == null) return;
 
             if (enabled)
             {
-                var exePath = Environment.ProcessPath;
                 if (!string.IsNullOrWhiteSpace(exePath))
                 {
                     key.SetValue(AutostartValueName, $"\"{exePath}\" --minimized");

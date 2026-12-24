@@ -20,6 +20,7 @@ public partial class SettingsWindow : Window
     private readonly Action<UpdateInfo> _onUpdateAvailable;
     private readonly Action _onResetLayout;
     private readonly Func<AppSettings> _onResetAllSettings;
+    private readonly Action _onRestartAsAdmin;
     private bool _isLoading;
     private string? _recordingTarget;
 
@@ -32,7 +33,8 @@ public partial class SettingsWindow : Window
         Action onSettingsChanged,
         Action<UpdateInfo> onUpdateAvailable,
         Action onResetLayout,
-        Func<AppSettings> onResetAllSettings)
+        Func<AppSettings> onResetAllSettings,
+        Action onRestartAsAdmin)
     {
         InitializeComponent();
         _settings = settings;
@@ -43,6 +45,7 @@ public partial class SettingsWindow : Window
         _onUpdateAvailable = onUpdateAvailable;
         _onResetLayout = onResetLayout;
         _onResetAllSettings = onResetAllSettings;
+        _onRestartAsAdmin = onRestartAsAdmin;
 
         var logo = TrayIconService.GetCachedWpfAppIcon(64);
         Icon = logo;
@@ -52,8 +55,25 @@ public partial class SettingsWindow : Window
         SourceInitialized += (_, _) => ThemeService.ApplyWindowDarkFrame(this, theme.IsDarkActive);
         Deactivated += (_, _) => StopHotkeyRecording();
         Closed += (_, _) => StopHotkeyRecording();
-        _loc.LanguageChanged += RefreshHotkeyButtons;
+        _loc.LanguageChanged += OnLanguageUpdated;
         LoadFromSettings();
+    }
+
+    private void OnLanguageUpdated()
+    {
+        RefreshHotkeyButtons();
+        UpdateAdminModeUi();
+    }
+
+    private void UpdateAdminModeUi()
+    {
+        bool isAdmin = ElevationService.IsRunningAsAdmin;
+        BtnRestartAsAdmin.Visibility = isAdmin ? Visibility.Collapsed : Visibility.Visible;
+        TxtAdminGameDesc.Text = isAdmin ? _loc["SettingsAdminGameActiveDesc"] : _loc["SettingsAdminGameDesc"];
+        if (isAdmin && TryFindResource("SuccessBrush") is System.Windows.Media.Brush okBrush)
+            TxtAdminGameDesc.Foreground = okBrush;
+        else if (TryFindResource("TextSecondaryBrush") is System.Windows.Media.Brush secBrush)
+            TxtAdminGameDesc.Foreground = secBrush;
     }
 
     private void LoadFromSettings()
@@ -72,6 +92,8 @@ public partial class SettingsWindow : Window
             ToggleTrayClose.IsChecked = _settings.MinimizeToTrayOnClose;
 
             TogglePrintScreen.IsChecked = _settings.CaptureOnPrintScreen;
+            ToggleRunAsAdmin.IsChecked = _settings.RunAsAdminForGames;
+            UpdateAdminModeUi();
             RefreshHotkeyButtons();
             ToggleAutoRedactPii.IsChecked = _settings.AutoRedactPersonalDataEnabled;
             ToggleLoupe.IsChecked = _settings.ShowMagnifierLoupe;
@@ -228,6 +250,7 @@ public partial class SettingsWindow : Window
         _settings.MinimizeToTrayOnClose = ToggleTrayClose.IsChecked == true;
 
         _settings.CaptureOnPrintScreen = TogglePrintScreen.IsChecked == true;
+        _settings.RunAsAdminForGames = ToggleRunAsAdmin.IsChecked == true;
         _settings.AutoRedactPersonalDataEnabled = ToggleAutoRedactPii.IsChecked == true;
         _settings.ShowMagnifierLoupe = ToggleLoupe.IsChecked == true;
         if (Enum.TryParse<PostCaptureBehavior>(GetSelectedTag(ComboPostCapture), out var postCap))
@@ -344,6 +367,27 @@ public partial class SettingsWindow : Window
             TxtSaveFolder.Text = dlg.SelectedPath;
             _onSettingsChanged();
         }
+    }
+
+    private void ToggleRunAsAdmin_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isLoading) return;
+        bool wantAdmin = ToggleRunAsAdmin.IsChecked == true;
+        _settings.RunAsAdminForGames = wantAdmin;
+        _onSettingsChanged();
+
+        if (wantAdmin && !ElevationService.IsRunningAsAdmin)
+        {
+            _onRestartAsAdmin();
+        }
+    }
+
+    private void BtnRestartAsAdmin_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.RunAsAdminForGames = true;
+        ToggleRunAsAdmin.IsChecked = true;
+        _onSettingsChanged();
+        _onRestartAsAdmin();
     }
 
     private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();

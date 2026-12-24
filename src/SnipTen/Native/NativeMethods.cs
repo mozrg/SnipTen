@@ -20,6 +20,9 @@ internal static class NativeMethods
     public const int WM_SYSKEYUP = 0x0105;
     public const int WM_DPICHANGED = 0x02E0;
     public const int WM_HOTKEY = 0x0312;
+    public const int WM_CLIPBOARDUPDATE = 0x031D;
+
+    public const uint PROCESS_QUERY_INFORMATION = 0x0400;
 
     public const uint MOD_ALT = 0x0001;
     public const uint MOD_CONTROL = 0x0002;
@@ -259,6 +262,59 @@ internal static class NativeMethods
 
     [DllImport("kernel32.dll")]
     public static extern uint GetCurrentThreadId();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool CloseHandle(IntPtr hObject);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool AddClipboardFormatListener(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+
+    /// <summary>
+    /// Returns true if the foreground window belongs to a higher-integrity (Administrator/Elevated) process
+    /// that blocks non-elevated WH_KEYBOARD_LL hooks via Windows UIPI.
+    /// </summary>
+    public static bool IsForegroundProcessElevated()
+    {
+        try
+        {
+            IntPtr fg = GetForegroundWindow();
+            if (fg == IntPtr.Zero) return false;
+            GetWindowThreadProcessId(fg, out uint pid);
+            if (pid == 0 || pid == (uint)Environment.ProcessId) return false;
+
+            IntPtr h = OpenProcess(PROCESS_QUERY_INFORMATION, false, pid);
+            if (h != IntPtr.Zero)
+            {
+                CloseHandle(h);
+                return false;
+            }
+            return Marshal.GetLastWin32Error() == 5; // ERROR_ACCESS_DENIED => higher integrity / elevated process
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static void TryRestoreForegroundWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || !IsWindowVisible(hwnd)) return;
+        try
+        {
+            AllowSetForegroundWindow(ASFW_ANY);
+            SetForegroundWindow(hwnd);
+        }
+        catch { }
+    }
 
     [DllImport("shell32.dll")]
     private static extern int SHQueryUserNotificationState(out int pquns);

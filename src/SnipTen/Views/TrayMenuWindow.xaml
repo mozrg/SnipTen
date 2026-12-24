@@ -95,11 +95,23 @@
                         <Run Text="Snip" Foreground="{DynamicResource TextPrimaryBrush}"/><Run Text="Ten" Foreground="{DynamicResource BrandBlueBrush}"/>
                     </TextBlock>
                 </StackPanel>
-                <TextBlock x:Name="VersionText"
-                           HorizontalAlignment="Right"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextSecondaryBrush}"
-                           FontSize="11"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Border x:Name="AdminBadge"
+                            Visibility="Collapsed"
+                            Background="#2422C55E"
+                            BorderBrush="#6622C55E"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="5,1"
+                            Margin="0,0,6,0"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="Admin" Foreground="#FF6CCB5F" FontSize="10" FontWeight="SemiBold"/>
+                    </Border>
+                    <TextBlock x:Name="VersionText"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               FontSize="11"/>
+                </StackPanel>
             </Grid>
 
             <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="6,0,6,5"/>
@@ -172,6 +184,14 @@
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="{StaticResource IconFolder}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
                     <TextBlock Text="{DynamicResource TrayOpenFolder}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+
+            <!-- Restart as Admin for Fullscreen Games (hidden when already elevated) -->
+            <Button x:Name="BtnRestartAdmin" Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnRestartAdmin_Click">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Path Data="{StaticResource IconAutoRedact}" Stroke="#FFFFC83D" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                    <TextBlock Text="{DynamicResource TrayRestartAsAdmin}" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
 

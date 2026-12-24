@@ -35,6 +35,8 @@ public static class ImageExportService
         return ScreenCaptureService.NormalizeTo96DpiBgra32(rtb);
     }
 
+    public static long LastInternalCopyTick { get; private set; }
+
     public static bool CopyToClipboard(BitmapSource image)
     {
         byte[] pngBytes;
@@ -50,10 +52,12 @@ public static class ImageExportService
         {
             try
             {
+                LastInternalCopyTick = Environment.TickCount64;
                 var data = new WpfDataObject();
                 data.SetImage(image);
                 data.SetData("PNG", new MemoryStream(pngBytes), false);
                 WpfClipboard.SetDataObject(data, true);
+                LastInternalCopyTick = Environment.TickCount64;
                 return true;
             }
             catch

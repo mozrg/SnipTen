@@ -271,6 +271,31 @@
                         </Grid>
                     </Border>
 
+                    <!-- Admin Game Mode (for Elevated Fullscreen Games) -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{DynamicResource SettingsAdminGame}" Style="{StaticResource RowTitleStyle}"/>
+                                <TextBlock x:Name="TxtAdminGameDesc" Text="{DynamicResource SettingsAdminGameDesc}" Style="{StaticResource RowDescStyle}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BtnRestartAsAdmin"
+                                        Style="{StaticResource FluentButtonStyle}"
+                                        Content="{DynamicResource SettingsAdminRestartBtn}"
+                                        Margin="0,0,10,0"
+                                        Click="BtnRestartAsAdmin_Click"/>
+                                <CheckBox x:Name="ToggleRunAsAdmin"
+                                          Style="{StaticResource FluentToggleSwitchStyle}"
+                                          VerticalAlignment="Center"
+                                          Click="ToggleRunAsAdmin_Click"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
                     <!-- Custom Secondary Capture Hotkey Recorder -->
                     <Border Style="{StaticResource SettingsCardStyle}">
                         <Grid>

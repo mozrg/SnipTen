@@ -29,6 +29,7 @@ public sealed class TrayIconService : IDisposable
     public event Action? OpenMainWindowRequested;
     public event Action? OpenScreenshotsFolderRequested;
     public event Action? OpenSettingsRequested;
+    public event Action? RestartAsAdminRequested;
     public event Action? ExitRequested;
 
     private static ImageSource? _cachedIcon32;
@@ -86,6 +87,7 @@ public sealed class TrayIconService : IDisposable
             () => OpenMainWindowRequested?.Invoke(),
             () => OpenScreenshotsFolderRequested?.Invoke(),
             () => OpenSettingsRequested?.Invoke(),
+            () => RestartAsAdminRequested?.Invoke(),
             () => ExitRequested?.Invoke());
 
         _activeMenu.Closed += (_, _) => _activeMenu = null;

@@ -518,7 +518,21 @@ internal static class InstallEngine
             if (enabled && !string.IsNullOrWhiteSpace(exePath))
                 key.SetValue(AppName, $"\"{exePath}\" --minimized");
             else
+            {
                 key.DeleteValue(AppName, throwOnMissingValue: false);
+                try
+                {
+                    using var p = Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "schtasks.exe",
+                        Arguments = "/Delete /TN \"SnipTenAutoStart\" /F",
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    });
+                    p?.WaitForExit(3000);
+                }
+                catch { }
+            }
         }
         catch { }
     }

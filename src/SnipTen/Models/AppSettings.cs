@@ -50,6 +50,7 @@ public sealed class AppSettings
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool HideWindowDuringCapture { get; set; } = true;
     public bool StartWithWindows { get; set; } = false;
+    public bool RunAsAdminForGames { get; set; } = false;
 
     // Window bounds & layout persistence
     public bool RememberWindowBounds { get; set; } = true;
