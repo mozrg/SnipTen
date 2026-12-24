@@ -78,6 +78,8 @@ public sealed class LocalizationService
         ["ToolPen"] = "Шариковая ручка (P)",
         ["ToolHighlighter"] = "Маркер (H)",
         ["ToolShapes"] = "Фигуры (S)",
+        ["ToolText"] = "Текст (T)",
+        ["ToolBlur"] = "Размытие / пикселизация (B)",
         ["ToolEraser"] = "Ластик (E)",
         ["ToolCrop"] = "Обрезка изображения (C)",
         ["ToolUndo"] = "Отменить (Ctrl+Z)",
@@ -91,6 +93,16 @@ public sealed class LocalizationService
         ["FlyoutHighlighterTitle"] = "Маркер",
         ["FlyoutShapesTitle"] = "Фигуры",
         ["FlyoutEraserTitle"] = "Ластик",
+        ["FlyoutTextTitle"] = "Текст",
+        ["FlyoutTextSize"] = "Размер шрифта",
+        ["FlyoutTextBold"] = "Жирный шрифт",
+        ["FlyoutTextBg"] = "Подложка для читаемости",
+        ["FlyoutTextHint"] = "Кликните на холст, чтобы ввести текст (Enter — готово)",
+        ["FlyoutBlurTitle"] = "Скрытие области",
+        ["FlyoutBlurPixelate"] = "Пикселизация",
+        ["FlyoutBlurSmooth"] = "Размытие",
+        ["FlyoutBlurStrength"] = "Интенсивность",
+        ["FlyoutBlurHint"] = "Выделите область, чтобы скрыть пароли, телефоны или переписку",
         ["FlyoutSize"] = "Толщина",
         ["FlyoutColor"] = "Цвет",
         ["FlyoutOutlineColor"] = "Контур",
@@ -210,12 +222,13 @@ public sealed class LocalizationService
         ["SettingsAutoCopyDesc"] = "Снимок сразу попадает в буфер обмена (Ctrl+V)",
         ["SettingsAutoCopyEdits"] = "Копировать изменения после редактирования",
         ["SettingsAutoCopyEditsDesc"] = "Обновляет буфер обмена после каждого штриха, фигуры или обрезки",
-        ["SettingsAutoSave"] = "Автоматически сохранять исходные снимки",
-        ["SettingsAutoSaveDesc"] = "Сохраняет каждый новый снимок в выбранную папку",
+        ["SettingsAutoSave"] = "Автоматически сохранять скриншоты в папку",
+        ["SettingsAutoSaveDesc"] = "Выключите, если хотите сохранять файлы только вручную через кнопку «Сохранить»",
         ["SettingsSaveFolder"] = "Папка для автосохранения",
         ["SettingsBrowse"] = "Обзор...",
-        ["SettingsFormat"] = "Формат файлов по умолчанию",
-        ["SettingsFormatDesc"] = "Используется для автосохранения и диалога сохранения",
+        ["SettingsFormat"] = "Форматы сохранения (можно выбрать несколько)",
+        ["SettingsFormatDesc"] = "Автосохранение и кнопка «Сохранить» запишут файл во всех отмеченных форматах",
+        ["SaveMultiFilterPrefix"] = "Все выбранные форматы",
         ["SettingsDone"] = "Готово",
 
         // Updates
@@ -241,8 +254,8 @@ public sealed class LocalizationService
         ["DialogSaveTitle"] = "Сохранить снимок экрана",
         ["DialogOpenTitle"] = "Открыть изображение",
         ["DialogFolderTitle"] = "Выберите папку для сохранения снимков",
-        ["ImageFilter"] = "Изображение PNG (*.png)|*.png|Изображение JPEG (*.jpg)|*.jpg|Точечный рисунок BMP (*.bmp)|*.bmp",
-        ["OpenImageFilter"] = "Изображения (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp|Все файлы (*.*)|*.*"
+        ["ImageFilter"] = "Изображение PNG (*.png)|*.png|Изображение JPEG (*.jpg)|*.jpg|Точечный рисунок BMP (*.bmp)|*.bmp|Изображение GIF (*.gif)|*.gif|Изображение TIFF (*.tiff)|*.tiff|Значок ICO (*.ico)|*.ico|Документ PDF (*.pdf)|*.pdf",
+        ["OpenImageFilter"] = "Изображения (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff|Все файлы (*.*)|*.*"
     };
 
     private static readonly Dictionary<string, string> EnglishStrings = new()
@@ -278,6 +291,8 @@ public sealed class LocalizationService
         ["ToolPen"] = "Ballpoint pen (P)",
         ["ToolHighlighter"] = "Highlighter (H)",
         ["ToolShapes"] = "Shapes (S)",
+        ["ToolText"] = "Text (T)",
+        ["ToolBlur"] = "Blur / Pixelate (B)",
         ["ToolEraser"] = "Eraser (E)",
         ["ToolCrop"] = "Image crop (C)",
         ["ToolUndo"] = "Undo (Ctrl+Z)",
@@ -291,6 +306,16 @@ public sealed class LocalizationService
         ["FlyoutHighlighterTitle"] = "Highlighter",
         ["FlyoutShapesTitle"] = "Shapes",
         ["FlyoutEraserTitle"] = "Eraser",
+        ["FlyoutTextTitle"] = "Text",
+        ["FlyoutTextSize"] = "Font size",
+        ["FlyoutTextBold"] = "Bold text",
+        ["FlyoutTextBg"] = "Contrast background",
+        ["FlyoutTextHint"] = "Click on the image to type text (Enter to confirm)",
+        ["FlyoutBlurTitle"] = "Hide sensitive area",
+        ["FlyoutBlurPixelate"] = "Pixelate",
+        ["FlyoutBlurSmooth"] = "Blur",
+        ["FlyoutBlurStrength"] = "Intensity",
+        ["FlyoutBlurHint"] = "Drag over passwords, phone numbers, or messages to hide them",
         ["FlyoutSize"] = "Size",
         ["FlyoutColor"] = "Color",
         ["FlyoutOutlineColor"] = "Outline",
@@ -414,8 +439,9 @@ public sealed class LocalizationService
         ["SettingsAutoSaveDesc"] = "Saves every new snip to your screenshots folder",
         ["SettingsSaveFolder"] = "Auto-save folder",
         ["SettingsBrowse"] = "Browse...",
-        ["SettingsFormat"] = "Default file format",
-        ["SettingsFormatDesc"] = "Used for auto-saving and Save As",
+        ["SettingsFormat"] = "Save formats (select one or multiple)",
+        ["SettingsFormatDesc"] = "Auto-save and Save As will export to all checked formats at once",
+        ["SaveMultiFilterPrefix"] = "All selected formats",
         ["SettingsDone"] = "Done",
 
         // Updates
@@ -441,7 +467,7 @@ public sealed class LocalizationService
         ["DialogSaveTitle"] = "Save screenshot",
         ["DialogOpenTitle"] = "Open image",
         ["DialogFolderTitle"] = "Choose screenshots folder",
-        ["ImageFilter"] = "PNG Image (*.png)|*.png|JPEG Image (*.jpg)|*.jpg|BMP Image (*.bmp)|*.bmp",
-        ["OpenImageFilter"] = "Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp|All Files (*.*)|*.*"
+        ["ImageFilter"] = "PNG Image (*.png)|*.png|JPEG Image (*.jpg)|*.jpg|BMP Image (*.bmp)|*.bmp|GIF Image (*.gif)|*.gif|TIFF Image (*.tiff)|*.tiff|ICO Icon (*.ico)|*.ico|PDF Document (*.pdf)|*.pdf",
+        ["OpenImageFilter"] = "Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff|All Files (*.*)|*.*"
     };
 }

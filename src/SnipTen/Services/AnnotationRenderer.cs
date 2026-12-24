@@ -1,7 +1,9 @@
 ﻿using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using SnipTen.Models;
 using MediaBrush = System.Windows.Media.Brush;
+using MediaColor = System.Windows.Media.Color;
 using MediaPen = System.Windows.Media.Pen;
 using WpfPoint = System.Windows.Point;
 using WpfRect = System.Windows.Rect;
@@ -10,24 +12,274 @@ namespace SnipTen.Services;
 
 public static class AnnotationRenderer
 {
-    public static void RenderAll(DrawingContext dc, IEnumerable<AnnotationItem> annotations)
+    private readonly record struct RedactionCacheKey(
+        int ImageHash,
+        int X, int Y, int W, int H,
+        RedactionKind Kind,
+        int Strength);
+
+    private static readonly Dictionary<RedactionCacheKey, BitmapSource> RedactionCache = [];
+
+    public static void ClearCache() => RedactionCache.Clear();
+
+    public static void RenderAll(DrawingContext dc, IEnumerable<AnnotationItem> annotations, BitmapSource? baseImage = null)
     {
         foreach (var item in annotations)
         {
-            RenderItem(dc, item);
+            RenderItem(dc, item, baseImage);
         }
     }
 
-    public static void RenderItem(DrawingContext dc, AnnotationItem item)
+    public static void RenderItem(DrawingContext dc, AnnotationItem item, BitmapSource? baseImage = null)
     {
         switch (item)
         {
+            case RedactionAnnotation redaction:
+                RenderRedaction(dc, redaction, baseImage);
+                break;
             case StrokeAnnotation stroke:
                 RenderStroke(dc, stroke);
                 break;
             case ShapeAnnotation shape:
                 RenderShape(dc, shape);
                 break;
+            case TextAnnotation text:
+                RenderText(dc, text);
+                break;
+        }
+    }
+
+    private static void RenderText(DrawingContext dc, TextAnnotation text)
+    {
+        if (string.IsNullOrEmpty(text.Text)) return;
+
+        var ft = text.BuildFormattedText();
+        if (text.HasBackgroundPill)
+        {
+            double lum = (0.299 * text.Color.R + 0.587 * text.Color.G + 0.114 * text.Color.B) / 255.0;
+            var pillColor = lum > 0.55
+                ? MediaColor.FromArgb(0xCC, 0x14, 0x14, 0x14)
+                : MediaColor.FromArgb(0xD8, 0xFF, 0xFF, 0xFF);
+            var pillBrush = new SolidColorBrush(pillColor);
+            pillBrush.Freeze();
+
+            var bgRect = new WpfRect(
+                text.Position.X - 8,
+                text.Position.Y - 4,
+                Math.Max(12, ft.WidthIncludingTrailingWhitespace) + 16,
+                Math.Max(text.FontSize, ft.Height) + 8);
+            dc.DrawRoundedRectangle(pillBrush, null, bgRect, 6, 6);
+        }
+        else
+        {
+            // Subtle shadow for readability on mixed light/dark screenshots
+            var shadowBrush = new SolidColorBrush(MediaColor.FromArgb(0x90, 0x00, 0x00, 0x00));
+            shadowBrush.Freeze();
+            var shadowFt = text.BuildFormattedText();
+            shadowFt.SetForegroundBrush(shadowBrush);
+            dc.DrawText(shadowFt, new WpfPoint(text.Position.X + 1.2, text.Position.Y + 1.2));
+        }
+
+        dc.DrawText(ft, text.Position);
+    }
+
+    private static void RenderRedaction(DrawingContext dc, RedactionAnnotation redaction, BitmapSource? baseImage)
+    {
+        var r = redaction.NormalizedRect;
+        if (r.Width < 2 || r.Height < 2) return;
+
+        if (baseImage == null)
+        {
+            var fallback = new SolidColorBrush(MediaColor.FromArgb(0xD0, 0x20, 0x20, 0x20));
+            fallback.Freeze();
+            dc.DrawRectangle(fallback, null, r);
+            return;
+        }
+
+        int x = Math.Clamp((int)Math.Floor(r.X), 0, Math.Max(0, baseImage.PixelWidth - 1));
+        int y = Math.Clamp((int)Math.Floor(r.Y), 0, Math.Max(0, baseImage.PixelHeight - 1));
+        int right = Math.Clamp((int)Math.Ceiling(r.Right), x + 1, baseImage.PixelWidth);
+        int bottom = Math.Clamp((int)Math.Ceiling(r.Bottom), y + 1, baseImage.PixelHeight);
+        int w = right - x;
+        int h = bottom - y;
+        if (w < 2 || h < 2) return;
+
+        int strength = Math.Clamp(redaction.Strength, 4, 36);
+        var key = new RedactionCacheKey(baseImage.GetHashCode(), x, y, w, h, redaction.Kind, strength);
+
+        if (!RedactionCache.TryGetValue(key, out var processed))
+        {
+            if (RedactionCache.Count > 64) RedactionCache.Clear();
+            processed = BuildRedactedRegionBitmap(baseImage, x, y, w, h, redaction.Kind, strength);
+            RedactionCache[key] = processed;
+        }
+
+        dc.DrawImage(processed, new WpfRect(x, y, w, h));
+    }
+
+    private static BitmapSource BuildRedactedRegionBitmap(
+        BitmapSource source, int x, int y, int w, int h, RedactionKind kind, int strength)
+    {
+        int stride = w * 4;
+        byte[] pixels = new byte[stride * h];
+        source.CopyPixels(new Int32Rect(x, y, w, h), pixels, stride, 0);
+
+        if (kind == RedactionKind.Pixelate)
+        {
+            ApplyPixelateInPlace(pixels, w, h, strength);
+        }
+        else
+        {
+            ApplyFastBoxBlurInPlace(pixels, w, h, Math.Max(2, strength));
+        }
+
+        var wb = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
+        wb.WritePixels(new Int32Rect(0, 0, w, h), pixels, stride, 0);
+        wb.Freeze();
+        return wb;
+    }
+
+    private static void ApplyPixelateInPlace(byte[] pixels, int w, int h, int blockSize)
+    {
+        int bs = Math.Clamp(blockSize, 4, 48);
+        int stride = w * 4;
+
+        for (int by = 0; by < h; by += bs)
+        {
+            int yEnd = Math.Min(by + bs, h);
+            for (int bx = 0; bx < w; bx += bs)
+            {
+                int xEnd = Math.Min(bx + bs, w);
+                long sumB = 0, sumG = 0, sumR = 0, sumA = 0;
+                int count = 0;
+
+                for (int py = by; py < yEnd; py++)
+                {
+                    int row = py * stride;
+                    for (int px = bx; px < xEnd; px++)
+                    {
+                        int idx = row + px * 4;
+                        sumB += pixels[idx];
+                        sumG += pixels[idx + 1];
+                        sumR += pixels[idx + 2];
+                        sumA += pixels[idx + 3];
+                        count++;
+                    }
+                }
+
+                byte avgB = (byte)(sumB / count);
+                byte avgG = (byte)(sumG / count);
+                byte avgR = (byte)(sumR / count);
+                byte avgA = (byte)(sumA / count);
+
+                for (int py = by; py < yEnd; py++)
+                {
+                    int row = py * stride;
+                    for (int px = bx; px < xEnd; px++)
+                    {
+                        int idx = row + px * 4;
+                        pixels[idx] = avgB;
+                        pixels[idx + 1] = avgG;
+                        pixels[idx + 2] = avgR;
+                        pixels[idx + 3] = avgA;
+                    }
+                }
+            }
+        }
+    }
+
+    private static void ApplyFastBoxBlurInPlace(byte[] pixels, int w, int h, int radius)
+    {
+        int r = Math.Clamp(radius, 2, 32);
+        byte[] temp = new byte[pixels.Length];
+
+        // 3 separable box blur passes closely approximate a smooth Gaussian blur in O(N)
+        for (int pass = 0; pass < 3; pass++)
+        {
+            BoxBlurHorizontal(pixels, temp, w, h, r);
+            BoxBlurVertical(temp, pixels, w, h, r);
+        }
+    }
+
+    private static void BoxBlurHorizontal(byte[] src, byte[] dst, int w, int h, int r)
+    {
+        int stride = w * 4;
+        int window = r * 2 + 1;
+
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * stride;
+            int sumB = 0, sumG = 0, sumR = 0, sumA = 0;
+
+            for (int k = -r; k <= r; k++)
+            {
+                int sx = Math.Clamp(k, 0, w - 1);
+                int idx = row + sx * 4;
+                sumB += src[idx];
+                sumG += src[idx + 1];
+                sumR += src[idx + 2];
+                sumA += src[idx + 3];
+            }
+
+            for (int x = 0; x < w; x++)
+            {
+                int dstIdx = row + x * 4;
+                dst[dstIdx] = (byte)(sumB / window);
+                dst[dstIdx + 1] = (byte)(sumG / window);
+                dst[dstIdx + 2] = (byte)(sumR / window);
+                dst[dstIdx + 3] = (byte)(sumA / window);
+
+                int remX = Math.Clamp(x - r, 0, w - 1);
+                int addX = Math.Clamp(x + r + 1, 0, w - 1);
+                int remIdx = row + remX * 4;
+                int addIdx = row + addX * 4;
+
+                sumB += src[addIdx] - src[remIdx];
+                sumG += src[addIdx + 1] - src[remIdx + 1];
+                sumR += src[addIdx + 2] - src[remIdx + 2];
+                sumA += src[addIdx + 3] - src[remIdx + 3];
+            }
+        }
+    }
+
+    private static void BoxBlurVertical(byte[] src, byte[] dst, int w, int h, int r)
+    {
+        int stride = w * 4;
+        int window = r * 2 + 1;
+
+        for (int x = 0; x < w; x++)
+        {
+            int col = x * 4;
+            int sumB = 0, sumG = 0, sumR = 0, sumA = 0;
+
+            for (int k = -r; k <= r; k++)
+            {
+                int sy = Math.Clamp(k, 0, h - 1);
+                int idx = sy * stride + col;
+                sumB += src[idx];
+                sumG += src[idx + 1];
+                sumR += src[idx + 2];
+                sumA += src[idx + 3];
+            }
+
+            for (int y = 0; y < h; y++)
+            {
+                int dstIdx = y * stride + col;
+                dst[dstIdx] = (byte)(sumB / window);
+                dst[dstIdx + 1] = (byte)(sumG / window);
+                dst[dstIdx + 2] = (byte)(sumR / window);
+                dst[dstIdx + 3] = (byte)(sumA / window);
+
+                int remY = Math.Clamp(y - r, 0, h - 1);
+                int addY = Math.Clamp(y + r + 1, 0, h - 1);
+                int remIdx = remY * stride + col;
+                int addIdx = addY * stride + col;
+
+                sumB += src[addIdx] - src[remIdx];
+                sumG += src[addIdx + 1] - src[remIdx + 1];
+                sumR += src[addIdx + 2] - src[remIdx + 2];
+                sumA += src[addIdx + 3] - src[remIdx + 3];
+            }
         }
     }
 
@@ -180,13 +432,11 @@ public static class AnnotationRenderer
         double headLen = Math.Clamp(shape.Thickness * 4.2, 14.0, Math.Min(48.0, len * 0.65));
         double headWidth = headLen * 0.72;
 
-        // Shorten shaft slightly so rounded line cap doesn't poke past sharp arrow tip
         var shaftEnd = new WpfPoint(
             shape.End.X - ux * (headLen * 0.55),
             shape.End.Y - uy * (headLen * 0.55));
         dc.DrawLine(pen, shape.Start, shaftEnd);
 
-        // Filled sharp triangle arrowhead
         var baseCenter = new WpfPoint(shape.End.X - ux * headLen, shape.End.Y - uy * headLen);
         var perpX = -uy * (headWidth * 0.5);
         var perpY = ux * (headWidth * 0.5);

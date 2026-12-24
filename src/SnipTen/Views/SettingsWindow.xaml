@@ -44,6 +44,43 @@
             <Setter Property="FontWeight" Value="Medium"/>
         </Style>
 
+        <Style x:Key="FormatChipStyle" TargetType="ToggleButton">
+            <Setter Property="Background" Value="{DynamicResource ControlFillBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="Margin" Value="0,0,6,6"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="RowDescStyle" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Setter Property="FontSize" Value="12"/>
@@ -344,7 +381,7 @@
                     </Border>
 
                     <!-- Save folder -->
-                    <Border Style="{StaticResource SettingsCardStyle}">
+                    <Border x:Name="AutoSaveFolderCard" Style="{StaticResource SettingsCardStyle}">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -376,24 +413,21 @@
                         </Grid>
                     </Border>
 
-                    <!-- Default format -->
+                    <!-- Multi-select Save Formats -->
                     <Border Style="{StaticResource SettingsCardStyle}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="150"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                                <TextBlock Text="{DynamicResource SettingsFormat}" Style="{StaticResource RowTitleStyle}"/>
-                                <TextBlock Text="{DynamicResource SettingsFormatDesc}" Style="{StaticResource RowDescStyle}"/>
-                            </StackPanel>
-                            <ComboBox x:Name="ComboFormat" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}"
-                                      VerticalAlignment="Center" SelectionChanged="SettingsControl_Changed">
-                                <ComboBoxItem Content="PNG" Tag="Png"/>
-                                <ComboBoxItem Content="JPEG" Tag="Jpeg"/>
-                                <ComboBoxItem Content="BMP" Tag="Bmp"/>
-                            </ComboBox>
-                        </Grid>
+                        <StackPanel>
+                            <TextBlock Text="{DynamicResource SettingsFormat}" Style="{StaticResource RowTitleStyle}"/>
+                            <TextBlock Text="{DynamicResource SettingsFormatDesc}" Style="{StaticResource RowDescStyle}"/>
+                            <WrapPanel x:Name="FormatsChipsPanel" Margin="0,10,0,-6">
+                                <ToggleButton x:Name="FmtPng" Style="{StaticResource FormatChipStyle}" Content="PNG" Tag="Png" Click="FormatChip_Click"/>
+                                <ToggleButton x:Name="FmtJpeg" Style="{StaticResource FormatChipStyle}" Content="JPEG" Tag="Jpeg" Click="FormatChip_Click"/>
+                                <ToggleButton x:Name="FmtBmp" Style="{StaticResource FormatChipStyle}" Content="BMP" Tag="Bmp" Click="FormatChip_Click"/>
+                                <ToggleButton x:Name="FmtGif" Style="{StaticResource FormatChipStyle}" Content="GIF" Tag="Gif" Click="FormatChip_Click"/>
+                                <ToggleButton x:Name="FmtTiff" Style="{StaticResource FormatChipStyle}" Content="TIFF" Tag="Tiff" Click="FormatChip_Click"/>
+                                <ToggleButton x:Name="FmtIco" Style="{StaticResource FormatChipStyle}" Content="ICO" Tag="Ico" Click="FormatChip_Click"/>
+                                <ToggleButton x:Name="FmtPdf" Style="{StaticResource FormatChipStyle}" Content="PDF" Tag="Pdf" Click="FormatChip_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
                     </Border>
 
                     <!-- SECTION: UPDATES & ABOUT -->

@@ -76,6 +76,9 @@ public partial class MainWindow : Window
     private double _panStartVOffset;
     private long _lastPopupClosedTick;
     private Popup? _lastClosedPopup;
+    private WpfPoint _pendingTextPos;
+    private TextAnnotation? _editingTextAnnotation;
+    private bool _committingInlineText;
 
     public bool AllowTrueClose { get; set; }
 
@@ -109,6 +112,7 @@ public partial class MainWindow : Window
         EditorCanvas.DocumentModified += OnDocumentModified;
         EditorCanvas.CropModeChanged += OnCropModeChanged;
         EditorCanvas.ImageDimensionsChanged += UpdateDimensionsStatus;
+        EditorCanvas.TextPlacementRequested += OnTextPlacementRequested;
 
         BuildColorSwatches();
         ApplySettingsToToolbars();
@@ -118,13 +122,17 @@ public partial class MainWindow : Window
 
     public void LoadCaptureResult(CaptureResult result)
     {
+        CancelInlineTextEdit();
         _lastSavedFilePath = result.AutoSavedPath;
         EditorCanvas.LoadImage(result.Image, result.InitialAnnotations);
         SwitchToEditorLayout();
 
         UpdateDimensionsStatus();
         UpdateSavedFileChip();
-        SelectTool(EditorTool.Pen, openFlyoutIfActive: false);
+
+        var rememberedTool = _settingsService.Current.LastEditorTool;
+        if (rememberedTool == EditorTool.Crop) rememberedTool = EditorTool.Pen;
+        SelectTool(rememberedTool, openFlyoutIfActive: false);
 
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, FitImageToViewport);
 
@@ -136,6 +144,7 @@ public partial class MainWindow : Window
     {
         try
         {
+            CancelInlineTextEdit();
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
@@ -148,7 +157,11 @@ public partial class MainWindow : Window
             SwitchToEditorLayout();
             UpdateDimensionsStatus();
             UpdateSavedFileChip();
-            SelectTool(EditorTool.Pen, openFlyoutIfActive: false);
+
+            var rememberedTool = _settingsService.Current.LastEditorTool;
+            if (rememberedTool == EditorTool.Crop) rememberedTool = EditorTool.Pen;
+            SelectTool(rememberedTool, openFlyoutIfActive: false);
+
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, FitImageToViewport);
         }
         catch (Exception ex)
@@ -244,7 +257,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (w < 810)
+        if (w < 920)
         {
             // Wrap editor tools onto a dedicated centered second row so nothing EVER clips
             ActiveModeLabel.Visibility = w < 610 ? Visibility.Collapsed : Visibility.Visible;
@@ -258,7 +271,7 @@ public partial class MainWindow : Window
             EditorToolsHost.BorderThickness = new Thickness(0, 1, 0, 0);
             EditorToolsHost.Padding = new Thickness(0, 6, 0, 0);
         }
-        else if (w < 1010)
+        else if (w < 1140)
         {
             // Compact single-row mode: collapse Mode & Delay text labels to sleek icon+chevron buttons
             ActiveModeLabel.Visibility = Visibility.Collapsed;
@@ -299,6 +312,7 @@ public partial class MainWindow : Window
         var hiColor = ParseColor(s.HighlighterColor, MediaColor.FromRgb(0xFF, 0xEB, 0x3B));
         var shapeStroke = ParseColor(s.ShapeStrokeColor, MediaColor.FromRgb(0xEF, 0x44, 0x44));
         var shapeFill = ParseColor(s.ShapeFillColor, Colors.Transparent);
+        var textColor = ParseColor(s.TextColor, MediaColor.FromRgb(0xEF, 0x44, 0x44));
 
         EditorCanvas.PenColor = penColor;
         EditorCanvas.PenThickness = Math.Clamp(s.PenThickness, 1, 28);
@@ -309,12 +323,25 @@ public partial class MainWindow : Window
         EditorCanvas.ShapeFillColor = shapeFill;
         EditorCanvas.ShapeThickness = Math.Clamp(s.ShapeThickness, 1, 20);
 
+        EditorCanvas.TextColor = textColor;
+        EditorCanvas.TextFontSize = Math.Clamp(s.TextFontSize, 12, 72);
+        EditorCanvas.TextBold = s.TextBold;
+        EditorCanvas.TextBackgroundPill = s.TextBackgroundPill;
+
+        EditorCanvas.ActiveRedactionKind = s.LastRedactionKind;
+        EditorCanvas.RedactionStrength = Math.Clamp(s.RedactionStrength, 4, 30);
+
         SliderPenSize.Value = EditorCanvas.PenThickness;
         SliderHighlighterSize.Value = EditorCanvas.HighlighterThickness;
         SliderShapeSize.Value = EditorCanvas.ShapeThickness;
+        SliderTextSize.Value = EditorCanvas.TextFontSize;
+        ToggleTextBold.IsChecked = EditorCanvas.TextBold;
+        ToggleTextBg.IsChecked = EditorCanvas.TextBackgroundPill;
+        SliderBlurStrength.Value = EditorCanvas.RedactionStrength;
 
         UpdateToolColorPreviews();
         UpdateShapeKindUI();
+        UpdateRedactionKindUI();
     }
 
     private void BuildColorSwatches()
@@ -356,6 +383,16 @@ public partial class MainWindow : Window
             _settingsService.Current.ShapeFillColor = hex;
             _settingsService.Save();
             HighlightSelectedSwatch(ShapeFillSwatchesPanel, hex);
+        });
+
+        PopulateSwatchPanel(TextSwatchesPanel, PenPaletteHex, hex =>
+        {
+            var c = ParseColor(hex, Colors.Red);
+            EditorCanvas.TextColor = c;
+            _settingsService.Current.TextColor = hex;
+            _settingsService.Save();
+            UpdateToolColorPreviews();
+            HighlightSelectedSwatch(TextSwatchesPanel, hex);
         });
     }
 
@@ -471,10 +508,21 @@ public partial class MainWindow : Window
         ShapeColorDot.Fill = new SolidColorBrush(EditorCanvas.ShapeStrokeColor);
         ShapeSizeValueText.Text = $"{(int)Math.Round(EditorCanvas.ShapeThickness)} px";
 
+        TextColorDot.Fill = new SolidColorBrush(EditorCanvas.TextColor);
+        TextSizeValueText.Text = $"{(int)Math.Round(EditorCanvas.TextFontSize)} px";
+        BlurStrengthValueText.Text = $"{EditorCanvas.RedactionStrength}";
+
         HighlightSelectedSwatch(PenSwatchesPanel, _settingsService.Current.PenColor);
         HighlightSelectedSwatch(HighlighterSwatchesPanel, _settingsService.Current.HighlighterColor);
         HighlightSelectedSwatch(ShapeStrokeSwatchesPanel, _settingsService.Current.ShapeStrokeColor);
         HighlightSelectedSwatch(ShapeFillSwatchesPanel, _settingsService.Current.ShapeFillColor);
+        HighlightSelectedSwatch(TextSwatchesPanel, _settingsService.Current.TextColor);
+    }
+
+    private void UpdateRedactionKindUI()
+    {
+        BtnRedactPixelate.IsChecked = EditorCanvas.ActiveRedactionKind == RedactionKind.Pixelate;
+        BtnRedactBlur.IsChecked = EditorCanvas.ActiveRedactionKind == RedactionKind.Blur;
     }
 
     private void UpdateShapeKindUI()
@@ -504,13 +552,24 @@ public partial class MainWindow : Window
 
     private void SelectTool(EditorTool tool, bool openFlyoutIfActive)
     {
+        if (InlineTextOverlayCanvas.Visibility == Visibility.Visible)
+            CommitInlineTextEdit();
+
         bool wasAlreadyActive = EditorCanvas.ActiveTool == tool;
         EditorCanvas.ActiveTool = tool;
+
+        if (tool != EditorTool.Crop && _settingsService.Current.LastEditorTool != tool)
+        {
+            _settingsService.Current.LastEditorTool = tool;
+            _settingsService.Save();
+        }
 
         BtnToolSelect.IsChecked = tool == EditorTool.Select;
         BtnToolPen.IsChecked = tool == EditorTool.Pen;
         BtnToolHighlighter.IsChecked = tool == EditorTool.Highlighter;
         BtnToolShapes.IsChecked = tool == EditorTool.Shape;
+        BtnToolText.IsChecked = tool == EditorTool.Text;
+        BtnToolBlur.IsChecked = tool == EditorTool.Redact;
         BtnToolEraser.IsChecked = tool == EditorTool.Eraser;
         BtnToolCrop.IsChecked = tool == EditorTool.Crop;
 
@@ -521,12 +580,90 @@ public partial class MainWindow : Window
                 EditorTool.Pen => PopupPen,
                 EditorTool.Highlighter => PopupHighlighter,
                 EditorTool.Shape => PopupShapes,
+                EditorTool.Text => PopupText,
+                EditorTool.Redact => PopupBlur,
                 EditorTool.Eraser => PopupEraser,
                 _ => null
             };
             if (popup != null)
                 TogglePopupCleanly(popup);
         }
+    }
+
+    private void OnTextPlacementRequested(WpfPoint imagePos, TextAnnotation? existing)
+    {
+        _editingTextAnnotation = existing;
+        _pendingTextPos = imagePos;
+
+        if (existing != null)
+        {
+            EditorCanvas.TextColor = existing.Color;
+            EditorCanvas.TextFontSize = existing.FontSize;
+            EditorCanvas.TextBold = existing.IsBold;
+            EditorCanvas.TextBackgroundPill = existing.HasBackgroundPill;
+        }
+
+        InlineTextBox.Text = existing?.Text ?? string.Empty;
+        InlineTextBox.Foreground = new SolidColorBrush(EditorCanvas.TextColor);
+        InlineTextBox.FontSize = EditorCanvas.TextFontSize;
+        InlineTextBox.FontWeight = EditorCanvas.TextBold ? FontWeights.Bold : FontWeights.Normal;
+
+        Canvas.SetLeft(InlineTextBox, Math.Max(0, imagePos.X - 6));
+        Canvas.SetTop(InlineTextBox, Math.Max(0, imagePos.Y - 4));
+
+        InlineTextOverlayCanvas.Width = EditorCanvas.Width;
+        InlineTextOverlayCanvas.Height = EditorCanvas.Height;
+        InlineTextOverlayCanvas.Visibility = Visibility.Visible;
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            InlineTextBox.Focus();
+            InlineTextBox.CaretIndex = InlineTextBox.Text.Length;
+        });
+    }
+
+    private void CommitInlineTextEdit()
+    {
+        if (_committingInlineText || InlineTextOverlayCanvas.Visibility != Visibility.Visible) return;
+        _committingInlineText = true;
+        try
+        {
+            string text = InlineTextBox.Text;
+            var editing = _editingTextAnnotation;
+            var pos = _pendingTextPos;
+            InlineTextOverlayCanvas.Visibility = Visibility.Collapsed;
+            _editingTextAnnotation = null;
+            EditorCanvas.CommitTextAnnotation(editing, pos, text);
+        }
+        finally
+        {
+            _committingInlineText = false;
+        }
+    }
+
+    private void CancelInlineTextEdit()
+    {
+        InlineTextOverlayCanvas.Visibility = Visibility.Collapsed;
+        _editingTextAnnotation = null;
+    }
+
+    private void InlineTextBox_PreviewKeyDown(object sender, WpfKeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        {
+            CommitInlineTextEdit();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            CancelInlineTextEdit();
+            e.Handled = true;
+        }
+    }
+
+    private void InlineTextBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        CommitInlineTextEdit();
     }
 
     private void TogglePopupCleanly(Popup popup)
@@ -743,22 +880,41 @@ public partial class MainWindow : Window
 
     private void SaveCurrentImageAs()
     {
+        CommitInlineTextEdit();
         var composite = EditorCanvas.RenderFinalImage();
         if (composite == null) return;
+
+        var selectedFormats = _settingsService.Current.GetEffectiveSaveFormats();
+        bool multiMode = selectedFormats.Count > 1;
 
         string prefix = _loc.CurrentLanguage == "en" ? "Screenshot" : "Снимок экрана";
         string defaultName = $"{prefix} {DateTime.Now:yyyy-MM-dd HHmmss}";
 
+        string filter = _loc["ImageFilter"];
+        int filterIndex = selectedFormats[0] switch
+        {
+            SaveImageFormat.Jpeg => 2,
+            SaveImageFormat.Bmp => 3,
+            SaveImageFormat.Gif => 4,
+            SaveImageFormat.Tiff => 5,
+            SaveImageFormat.Ico => 6,
+            SaveImageFormat.Pdf => 7,
+            _ => 1
+        };
+
+        if (multiMode)
+        {
+            string labelList = string.Join(", ", selectedFormats.Select(ImageExportService.GetDisplayLabel));
+            string firstExt = ImageExportService.GetExtension(selectedFormats[0]);
+            filter = $"{_loc["SaveMultiFilterPrefix"]} ({labelList})|*{firstExt}|{filter}";
+            filterIndex = 1;
+        }
+
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
             Title = _loc["DialogSaveTitle"],
-            Filter = _loc["ImageFilter"],
-            FilterIndex = _settingsService.Current.DefaultSaveFormat switch
-            {
-                SaveImageFormat.Jpeg => 2,
-                SaveImageFormat.Bmp => 3,
-                _ => 1
-            },
+            Filter = filter,
+            FilterIndex = filterIndex,
             FileName = defaultName,
             InitialDirectory = Directory.Exists(_settingsService.Current.AutoSaveFolder)
                 ? _settingsService.Current.AutoSaveFolder
@@ -770,11 +926,22 @@ public partial class MainWindow : Window
         {
             try
             {
-                var fmt = ImageExportService.FormatFromExtension(dlg.FileName);
-                ImageExportService.SaveToFile(composite, dlg.FileName, fmt);
-                _lastSavedFilePath = dlg.FileName;
-                UpdateSavedFileChip();
-                ShowFeedback(_loc["StatusSaved"]);
+                if (multiMode && dlg.FilterIndex == 1)
+                {
+                    var paths = ImageExportService.SaveToMultipleFormats(composite, dlg.FileName, selectedFormats);
+                    _lastSavedFilePath = paths.FirstOrDefault();
+                    UpdateSavedFileChip();
+                    string labels = string.Join(", ", selectedFormats.Select(ImageExportService.GetDisplayLabel));
+                    ShowFeedback($"{_loc["StatusSaved"]} ({labels})");
+                }
+                else
+                {
+                    var fmt = ImageExportService.FormatFromExtension(dlg.FileName);
+                    ImageExportService.SaveToFile(composite, dlg.FileName, fmt);
+                    _lastSavedFilePath = dlg.FileName;
+                    UpdateSavedFileChip();
+                    ShowFeedback($"{_loc["StatusSaved"]} ({ImageExportService.GetDisplayLabel(fmt)})");
+                }
             }
             catch (Exception ex)
             {
@@ -852,8 +1019,51 @@ public partial class MainWindow : Window
     private void BtnToolHighlighter_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Highlighter, false); PopupHighlighter.IsOpen = true; }
     private void BtnToolShapes_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Shape, true);
     private void BtnToolShapes_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Shape, false); PopupShapes.IsOpen = true; }
+    private void BtnToolText_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Text, true);
+    private void BtnToolText_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Text, false); PopupText.IsOpen = true; }
+    private void BtnToolBlur_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Redact, true);
+    private void BtnToolBlur_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Redact, false); PopupBlur.IsOpen = true; }
     private void BtnToolEraser_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Eraser, true);
     private void BtnToolEraser_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Eraser, false); PopupEraser.IsOpen = true; }
+
+    private void SliderTextSize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsLoaded) return;
+        EditorCanvas.TextFontSize = e.NewValue;
+        _settingsService.Current.TextFontSize = e.NewValue;
+        _settingsService.Save();
+        UpdateToolColorPreviews();
+    }
+
+    private void TextOptions_Click(object sender, RoutedEventArgs e)
+    {
+        EditorCanvas.TextBold = ToggleTextBold.IsChecked == true;
+        EditorCanvas.TextBackgroundPill = ToggleTextBg.IsChecked == true;
+        _settingsService.Current.TextBold = EditorCanvas.TextBold;
+        _settingsService.Current.TextBackgroundPill = EditorCanvas.TextBackgroundPill;
+        _settingsService.Save();
+    }
+
+    private void RedactKind_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && Enum.TryParse<RedactionKind>(fe.Tag?.ToString(), out var kind))
+        {
+            EditorCanvas.ActiveRedactionKind = kind;
+            _settingsService.Current.LastRedactionKind = kind;
+            _settingsService.Save();
+            UpdateRedactionKindUI();
+            SelectTool(EditorTool.Redact, false);
+        }
+    }
+
+    private void SliderBlurStrength_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsLoaded) return;
+        EditorCanvas.RedactionStrength = (int)Math.Round(e.NewValue);
+        _settingsService.Current.RedactionStrength = EditorCanvas.RedactionStrength;
+        _settingsService.Save();
+        UpdateToolColorPreviews();
+    }
 
     private void BtnToolCrop_Click(object sender, RoutedEventArgs e)
     {
@@ -1041,6 +1251,10 @@ public partial class MainWindow : Window
     // Keyboard shortcuts
     private void Window_PreviewKeyDown(object sender, WpfKeyEventArgs e)
     {
+        // Do not steal typing keys while user is editing inline text
+        if (InlineTextOverlayCanvas.Visibility == Visibility.Visible && InlineTextBox.IsKeyboardFocusWithin)
+            return;
+
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         bool noMod = Keyboard.Modifiers == ModifierKeys.None;
@@ -1127,6 +1341,8 @@ public partial class MainWindow : Window
                 case Key.P: SelectTool(EditorTool.Pen, false); e.Handled = true; return;
                 case Key.H: SelectTool(EditorTool.Highlighter, false); e.Handled = true; return;
                 case Key.S: SelectTool(EditorTool.Shape, false); e.Handled = true; return;
+                case Key.T: SelectTool(EditorTool.Text, false); e.Handled = true; return;
+                case Key.B: SelectTool(EditorTool.Redact, false); e.Handled = true; return;
                 case Key.E: SelectTool(EditorTool.Eraser, false); e.Handled = true; return;
                 case Key.C: BtnToolCrop_Click(this, new RoutedEventArgs()); e.Handled = true; return;
             }

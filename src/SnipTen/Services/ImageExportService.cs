@@ -1,4 +1,6 @@
-﻿using System.IO;
+﻿using System.Globalization;
+using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -24,7 +26,7 @@ public static class ImageExportService
         {
             dc.PushClip(new RectangleGeometry(new WpfRect(0, 0, w, h)));
             dc.DrawImage(baseImage, new WpfRect(0, 0, w, h));
-            AnnotationRenderer.RenderAll(dc, annotations);
+            AnnotationRenderer.RenderAll(dc, annotations, baseImage);
             dc.Pop();
         }
 
@@ -35,7 +37,6 @@ public static class ImageExportService
 
     public static bool CopyToClipboard(BitmapSource image)
     {
-        // Encode PNG stream too so apps that support PNG clipboard format keep transparency (e.g. Freeform captures)
         byte[] pngBytes;
         using (var ms = new MemoryStream())
         {
@@ -63,11 +64,60 @@ public static class ImageExportService
         return false;
     }
 
+    public static string GetExtension(SaveImageFormat format) => format switch
+    {
+        SaveImageFormat.Jpeg => ".jpg",
+        SaveImageFormat.Bmp => ".bmp",
+        SaveImageFormat.Gif => ".gif",
+        SaveImageFormat.Tiff => ".tiff",
+        SaveImageFormat.Ico => ".ico",
+        SaveImageFormat.Pdf => ".pdf",
+        _ => ".png"
+    };
+
+    public static string GetDisplayLabel(SaveImageFormat format) => format switch
+    {
+        SaveImageFormat.Jpeg => "JPEG",
+        SaveImageFormat.Bmp => "BMP",
+        SaveImageFormat.Gif => "GIF",
+        SaveImageFormat.Tiff => "TIFF",
+        SaveImageFormat.Ico => "ICO",
+        SaveImageFormat.Pdf => "PDF",
+        _ => "PNG"
+    };
+
+    public static SaveImageFormat FormatFromExtension(string filePath)
+    {
+        var ext = Path.GetExtension(filePath).ToLowerInvariant();
+        return ext switch
+        {
+            ".jpg" or ".jpeg" => SaveImageFormat.Jpeg,
+            ".bmp" => SaveImageFormat.Bmp,
+            ".gif" => SaveImageFormat.Gif,
+            ".tif" or ".tiff" => SaveImageFormat.Tiff,
+            ".ico" => SaveImageFormat.Ico,
+            ".pdf" => SaveImageFormat.Pdf,
+            _ => SaveImageFormat.Png
+        };
+    }
+
     public static void SaveToFile(BitmapSource image, string filePath, SaveImageFormat format)
     {
         var dir = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
+
+        if (format == SaveImageFormat.Ico)
+        {
+            SaveAsIco(image, filePath);
+            return;
+        }
+
+        if (format == SaveImageFormat.Pdf)
+        {
+            SaveAsPdf(image, filePath);
+            return;
+        }
 
         BitmapEncoder encoder;
         BitmapSource toEncode = image;
@@ -82,6 +132,12 @@ public static class ImageExportService
                 toEncode = FlattenOnWhite(image);
                 encoder = new BmpBitmapEncoder();
                 break;
+            case SaveImageFormat.Gif:
+                encoder = new GifBitmapEncoder();
+                break;
+            case SaveImageFormat.Tiff:
+                encoder = new TiffBitmapEncoder { Compression = TiffCompressOption.Zip };
+                break;
             default:
                 encoder = new PngBitmapEncoder();
                 break;
@@ -92,8 +148,32 @@ public static class ImageExportService
         encoder.Save(fs);
     }
 
+    public static List<string> SaveToMultipleFormats(
+        BitmapSource image,
+        string filePathWithOrWithoutExt,
+        IEnumerable<SaveImageFormat> formats)
+    {
+        var formatList = formats.Distinct().ToList();
+        if (formatList.Count == 0) formatList.Add(SaveImageFormat.Png);
+
+        string dir = Path.GetDirectoryName(filePathWithOrWithoutExt) ?? "";
+        string baseName = Path.GetFileNameWithoutExtension(filePathWithOrWithoutExt);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+        var savedPaths = new List<string>(formatList.Count);
+        foreach (var fmt in formatList)
+        {
+            string outPath = Path.Combine(dir, baseName + GetExtension(fmt));
+            SaveToFile(image, outPath, fmt);
+            savedPaths.Add(outPath);
+        }
+        return savedPaths;
+    }
+
     public static string? AutoSave(BitmapSource image, AppSettings settings)
     {
+        if (!settings.AutoSaveScreenshots) return null;
+
         try
         {
             string folder = string.IsNullOrWhiteSpace(settings.AutoSaveFolder)
@@ -102,34 +182,144 @@ public static class ImageExportService
 
             Directory.CreateDirectory(folder);
 
-            string ext = settings.DefaultSaveFormat switch
-            {
-                SaveImageFormat.Jpeg => ".jpg",
-                SaveImageFormat.Bmp => ".bmp",
-                _ => ".png"
-            };
-
+            var formats = settings.GetEffectiveSaveFormats();
             string prefix = settings.Language.Equals("en", StringComparison.OrdinalIgnoreCase)
                 ? "Screenshot"
                 : "Снимок экрана";
 
             string baseName = $"{prefix} {DateTime.Now:yyyy-MM-dd HHmmss}";
-            string fullPath = Path.Combine(folder, baseName + ext);
-
-            int counter = 1;
-            while (File.Exists(fullPath))
+            int counter = 0;
+            string chosenBase;
+            while (true)
             {
-                fullPath = Path.Combine(folder, $"{baseName} ({counter}){ext}");
+                string candidate = counter == 0 ? baseName : $"{baseName} ({counter})";
+                bool conflict = formats.Any(f => File.Exists(Path.Combine(folder, candidate + GetExtension(f))));
+                if (!conflict)
+                {
+                    chosenBase = candidate;
+                    break;
+                }
                 counter++;
             }
 
-            SaveToFile(image, fullPath, settings.DefaultSaveFormat);
-            return fullPath;
+            var saved = SaveToMultipleFormats(image, Path.Combine(folder, chosenBase), formats);
+            return saved.FirstOrDefault();
         }
         catch
         {
             return null;
         }
+    }
+
+    private static void SaveAsIco(BitmapSource image, string filePath)
+    {
+        // Fit proportionally into max 256x256 square for valid Windows ICO header
+        int maxSide = Math.Max(image.PixelWidth, image.PixelHeight);
+        BitmapSource target = image;
+        if (maxSide > 256)
+        {
+            double scale = 256.0 / maxSide;
+            int nw = Math.Max(1, (int)Math.Round(image.PixelWidth * scale));
+            int nh = Math.Max(1, (int)Math.Round(image.PixelHeight * scale));
+            var tb = new TransformedBitmap(image, new ScaleTransform((double)nw / image.PixelWidth, (double)nh / image.PixelHeight));
+            target = ScreenCaptureService.NormalizeTo96DpiBgra32(tb);
+        }
+
+        byte[] pngData;
+        using (var ms = new MemoryStream())
+        {
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(target));
+            enc.Save(ms);
+            pngData = ms.ToArray();
+        }
+
+        using var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+        using var bw = new BinaryWriter(fs);
+        // ICONDIR (6 bytes)
+        bw.Write((ushort)0);
+        bw.Write((ushort)1);
+        bw.Write((ushort)1);
+        // ICONDIRENTRY (16 bytes)
+        bw.Write(target.PixelWidth >= 256 ? (byte)0 : (byte)target.PixelWidth);
+        bw.Write(target.PixelHeight >= 256 ? (byte)0 : (byte)target.PixelHeight);
+        bw.Write((byte)0);
+        bw.Write((byte)0);
+        bw.Write((ushort)1);
+        bw.Write((ushort)32);
+        bw.Write((uint)pngData.Length);
+        bw.Write((uint)22);
+        bw.Write(pngData);
+    }
+
+    private static void SaveAsPdf(BitmapSource image, string filePath)
+    {
+        var flat = FlattenOnWhite(image);
+        int w = flat.PixelWidth;
+        int h = flat.PixelHeight;
+
+        byte[] jpegData;
+        using (var ms = new MemoryStream())
+        {
+            var enc = new JpegBitmapEncoder { QualityLevel = 95 };
+            enc.Frames.Add(BitmapFrame.Create(flat));
+            enc.Save(ms);
+            jpegData = ms.ToArray();
+        }
+
+        // Page size in PDF points (72 pt/in at 96 dpi -> 0.75 pt/px)
+        double ptW = w * 0.75;
+        double ptH = h * 0.75;
+        string wStr = ptW.ToString("0.##", CultureInfo.InvariantCulture);
+        string hStr = ptH.ToString("0.##", CultureInfo.InvariantCulture);
+
+        string contentStream = $"q\n{wStr} 0 0 {hStr} 0 0 cm\n/Im0 Do\nQ\n";
+        byte[] contentBytes = Encoding.ASCII.GetBytes(contentStream);
+
+        using var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+        var offsets = new List<long> { 0 };
+
+        void WriteAscii(string s)
+        {
+            var bytes = Encoding.ASCII.GetBytes(s);
+            fs.Write(bytes, 0, bytes.Length);
+        }
+
+        WriteAscii("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+
+        // 1: Catalog
+        offsets.Add(fs.Position);
+        WriteAscii("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+
+        // 2: Pages
+        offsets.Add(fs.Position);
+        WriteAscii("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+
+        // 3: Page
+        offsets.Add(fs.Position);
+        WriteAscii($"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {wStr} {hStr}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n");
+
+        // 4: Image XObject (DCTDecode JPEG)
+        offsets.Add(fs.Position);
+        WriteAscii($"4 0 obj\n<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {jpegData.Length} >>\nstream\n");
+        fs.Write(jpegData, 0, jpegData.Length);
+        WriteAscii("\nendstream\nendobj\n");
+
+        // 5: Page Content Stream
+        offsets.Add(fs.Position);
+        WriteAscii($"5 0 obj\n<< /Length {contentBytes.Length} >>\nstream\n");
+        fs.Write(contentBytes, 0, contentBytes.Length);
+        WriteAscii("endstream\nendobj\n");
+
+        // xref
+        long xrefPos = fs.Position;
+        WriteAscii($"xref\n0 {offsets.Count}\n");
+        WriteAscii("0000000000 65535 f \n");
+        for (int i = 1; i < offsets.Count; i++)
+        {
+            WriteAscii($"{offsets[i]:D10} 00000 n \n");
+        }
+        WriteAscii($"trailer\n<< /Size {offsets.Count} /Root 1 0 R >>\nstartxref\n{xrefPos}\n%%EOF\n");
     }
 
     private static BitmapSource FlattenOnWhite(BitmapSource image)
@@ -147,16 +337,5 @@ public static class ImageExportService
         rtb.Render(visual);
         rtb.Freeze();
         return rtb;
-    }
-
-    public static SaveImageFormat FormatFromExtension(string filePath)
-    {
-        var ext = Path.GetExtension(filePath).ToLowerInvariant();
-        return ext switch
-        {
-            ".jpg" or ".jpeg" => SaveImageFormat.Jpeg,
-            ".bmp" => SaveImageFormat.Bmp,
-            _ => SaveImageFormat.Png
-        };
     }
 }

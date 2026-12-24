@@ -22,12 +22,14 @@ public sealed class AppSettings
     public bool AutoSaveScreenshots { get; set; } = true;
     public string AutoSaveFolder { get; set; } = GetDefaultScreenshotsFolder();
     public SaveImageFormat DefaultSaveFormat { get; set; } = SaveImageFormat.Png;
+    public List<SaveImageFormat> EnabledSaveFormats { get; set; } = [SaveImageFormat.Png];
 
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool HideWindowDuringCapture { get; set; } = true;
     public bool StartWithWindows { get; set; } = false;
 
-    // Remembered drawing preferences
+    // Remembered drawing & editor preferences
+    public EditorTool LastEditorTool { get; set; } = EditorTool.Pen;
     public string PenColor { get; set; } = "#FFEF4444";
     public double PenThickness { get; set; } = 4.0;
     public string HighlighterColor { get; set; } = "#FFFFEB3B";
@@ -37,9 +39,30 @@ public sealed class AppSettings
     public string ShapeFillColor { get; set; } = "#00000000";
     public double ShapeThickness { get; set; } = 4.0;
 
+    // Text tool preferences
+    public string TextColor { get; set; } = "#FFEF4444";
+    public double TextFontSize { get; set; } = 24.0;
+    public bool TextBold { get; set; } = true;
+    public bool TextBackgroundPill { get; set; } = false;
+
+    // Blur / Pixelate preferences
+    public RedactionKind LastRedactionKind { get; set; } = RedactionKind.Pixelate;
+    public int RedactionStrength { get; set; } = 12;
+
+    // Quick Markup preferences
+    public string QuickMarkupColor { get; set; } = "#FFEF4444";
+    public double QuickMarkupThickness { get; set; } = 5.0;
+
     // Remembered editor window geometry
     public double EditorWidth { get; set; } = 1080;
     public double EditorHeight { get; set; } = 720;
+
+    public List<SaveImageFormat> GetEffectiveSaveFormats()
+    {
+        if (EnabledSaveFormats == null || EnabledSaveFormats.Count == 0)
+            return [DefaultSaveFormat];
+        return EnabledSaveFormats.Distinct().ToList();
+    }
 
     public static string GetDefaultScreenshotsFolder()
     {
@@ -53,6 +76,8 @@ public sealed class AppSettings
 
     public AppSettings Clone()
     {
-        return (AppSettings)MemberwiseClone();
+        var copy = (AppSettings)MemberwiseClone();
+        copy.EnabledSaveFormats = [.. GetEffectiveSaveFormats()];
+        return copy;
     }
 }

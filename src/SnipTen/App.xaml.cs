@@ -34,6 +34,7 @@ public partial class App : WpfApplication
 
     private bool _isCapturing;
     private bool _isExiting;
+    private PostCaptureBehavior _lastNonQuickBehavior = PostCaptureBehavior.OpenEditor;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -64,6 +65,8 @@ public partial class App : WpfApplication
         _updateService = new UpdateService();
 
         ApplyMotionSettings();
+        if (_settingsService.Current.PostCaptureBehavior != PostCaptureBehavior.QuickMarkup)
+            _lastNonQuickBehavior = _settingsService.Current.PostCaptureBehavior;
         _localization.ApplyLanguage(_settingsService.Current.Language);
         _theme.ApplyTheme(_settingsService.Current.Theme);
 
@@ -241,8 +244,27 @@ public partial class App : WpfApplication
             }
             else
             {
-                var overlay = new CaptureOverlayWindow(snapshot, initialMode, useQuickMarkup, _localization);
+                var overlay = new CaptureOverlayWindow(snapshot, _settingsService.Current, initialMode, useQuickMarkup, _localization);
+                overlay.ModeOrQuickMarkupChanged += (newMode, quickEnabled) =>
+                {
+                    _settingsService.Current.LastCaptureMode = newMode;
+                    if (quickEnabled)
+                    {
+                        if (_settingsService.Current.PostCaptureBehavior != PostCaptureBehavior.QuickMarkup)
+                            _lastNonQuickBehavior = _settingsService.Current.PostCaptureBehavior;
+                        _settingsService.Current.PostCaptureBehavior = PostCaptureBehavior.QuickMarkup;
+                    }
+                    else if (_settingsService.Current.PostCaptureBehavior == PostCaptureBehavior.QuickMarkup)
+                    {
+                        _settingsService.Current.PostCaptureBehavior = _lastNonQuickBehavior;
+                    }
+                    _settingsService.Save();
+                    _mainWindow.RefreshAfterSettingsChange();
+                };
+
                 bool? ok = overlay.ShowDialog();
+                _settingsService.Save(); // Persist quick color / thickness changes too
+
                 if (ok == true && overlay.CapturedImage != null)
                 {
                     capturedBitmap = overlay.CapturedImage;
@@ -335,17 +357,35 @@ public partial class App : WpfApplication
         if (_settingsService.Current.AutoCopyToClipboard)
             ImageExportService.CopyToClipboard(image);
 
+        var selectedFormats = _settingsService.Current.GetEffectiveSaveFormats();
+        bool multiMode = selectedFormats.Count > 1;
+
         string prefix = _localization.CurrentLanguage == "en" ? "Screenshot" : "Снимок экрана";
+        string filter = _localization["ImageFilter"];
+        int filterIndex = selectedFormats[0] switch
+        {
+            SaveImageFormat.Jpeg => 2,
+            SaveImageFormat.Bmp => 3,
+            SaveImageFormat.Gif => 4,
+            SaveImageFormat.Tiff => 5,
+            SaveImageFormat.Ico => 6,
+            SaveImageFormat.Pdf => 7,
+            _ => 1
+        };
+
+        if (multiMode)
+        {
+            string labelList = string.Join(", ", selectedFormats.Select(ImageExportService.GetDisplayLabel));
+            string firstExt = ImageExportService.GetExtension(selectedFormats[0]);
+            filter = $"{_localization["SaveMultiFilterPrefix"]} ({labelList})|*{firstExt}|{filter}";
+            filterIndex = 1;
+        }
+
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
             Title = _localization["DialogSaveTitle"],
-            Filter = _localization["ImageFilter"],
-            FilterIndex = _settingsService.Current.DefaultSaveFormat switch
-            {
-                SaveImageFormat.Jpeg => 2,
-                SaveImageFormat.Bmp => 3,
-                _ => 1
-            },
+            Filter = filter,
+            FilterIndex = filterIndex,
             FileName = $"{prefix} {DateTime.Now:yyyy-MM-dd HHmmss}",
             InitialDirectory = Directory.Exists(_settingsService.Current.AutoSaveFolder)
                 ? _settingsService.Current.AutoSaveFolder
@@ -357,12 +397,23 @@ public partial class App : WpfApplication
         {
             try
             {
-                var fmt = ImageExportService.FormatFromExtension(dlg.FileName);
-                ImageExportService.SaveToFile(image, dlg.FileName, fmt);
+                string? savedPath;
+                if (multiMode && dlg.FilterIndex == 1)
+                {
+                    var paths = ImageExportService.SaveToMultipleFormats(image, dlg.FileName, selectedFormats);
+                    savedPath = paths.FirstOrDefault();
+                }
+                else
+                {
+                    var fmt = ImageExportService.FormatFromExtension(dlg.FileName);
+                    ImageExportService.SaveToFile(image, dlg.FileName, fmt);
+                    savedPath = dlg.FileName;
+                }
+
                 ShowToastNotification(new CaptureResult
                 {
                     Image = image,
-                    AutoSavedPath = dlg.FileName,
+                    AutoSavedPath = savedPath,
                     CopiedToClipboard = _settingsService.Current.AutoCopyToClipboard
                 });
             }
@@ -472,6 +523,8 @@ public partial class App : WpfApplication
     private void OnSettingsLiveChanged()
     {
         var s = _settingsService.Current;
+        if (s.PostCaptureBehavior != PostCaptureBehavior.QuickMarkup)
+            _lastNonQuickBehavior = s.PostCaptureBehavior;
         _settingsService.Save();
         ApplyMotionSettings();
         _localization.ApplyLanguage(s.Language);

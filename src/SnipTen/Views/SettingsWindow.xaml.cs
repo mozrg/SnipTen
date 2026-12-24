@@ -1,5 +1,6 @@
 ﻿using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using SnipTen.Models;
 using SnipTen.Services;
@@ -62,7 +63,14 @@ public partial class SettingsWindow : Window
             ToggleAutoCopyEdits.IsChecked = _settings.AutoCopyAfterEdits;
             ToggleAutoSave.IsChecked = _settings.AutoSaveScreenshots;
             TxtSaveFolder.Text = _settings.AutoSaveFolder;
-            SelectComboByTag(ComboFormat, _settings.DefaultSaveFormat.ToString());
+            UpdateAutoSaveFolderState();
+
+            var enabledFormats = _settings.GetEffectiveSaveFormats();
+            foreach (var chip in FormatsChipsPanel.Children.OfType<ToggleButton>())
+            {
+                if (Enum.TryParse<SaveImageFormat>(chip.Tag?.ToString(), out var fmt))
+                    chip.IsChecked = enabledFormats.Contains(fmt);
+            }
 
             ToggleAutoCheckUpdates.IsChecked = _settings.AutoCheckUpdates;
         }
@@ -118,12 +126,41 @@ public partial class SettingsWindow : Window
         _settings.AutoCopyToClipboard = ToggleAutoCopy.IsChecked == true;
         _settings.AutoCopyAfterEdits = ToggleAutoCopyEdits.IsChecked == true;
         _settings.AutoSaveScreenshots = ToggleAutoSave.IsChecked == true;
-
-        if (Enum.TryParse<SaveImageFormat>(GetSelectedTag(ComboFormat), out var fmt))
-            _settings.DefaultSaveFormat = fmt;
+        UpdateAutoSaveFolderState();
 
         _settings.AutoCheckUpdates = ToggleAutoCheckUpdates.IsChecked == true;
 
+        _onSettingsChanged();
+    }
+
+    private void UpdateAutoSaveFolderState()
+    {
+        bool enabled = ToggleAutoSave.IsChecked == true;
+        AutoSaveFolderCard.IsEnabled = enabled;
+        AutoSaveFolderCard.Opacity = enabled ? 1.0 : 0.45;
+    }
+
+    private void FormatChip_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isLoading) return;
+
+        var selected = new List<SaveImageFormat>();
+        foreach (var chip in FormatsChipsPanel.Children.OfType<ToggleButton>())
+        {
+            if (chip.IsChecked == true && Enum.TryParse<SaveImageFormat>(chip.Tag?.ToString(), out var fmt))
+                selected.Add(fmt);
+        }
+
+        // Always keep at least one format selected
+        if (selected.Count == 0 && sender is ToggleButton clicked)
+        {
+            clicked.IsChecked = true;
+            if (Enum.TryParse<SaveImageFormat>(clicked.Tag?.ToString(), out var fmt))
+                selected.Add(fmt);
+        }
+
+        _settings.EnabledSaveFormats = selected;
+        _settings.DefaultSaveFormat = selected[0];
         _onSettingsChanged();
     }
 

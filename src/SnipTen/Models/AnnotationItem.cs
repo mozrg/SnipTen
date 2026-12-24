@@ -1,4 +1,5 @@
-﻿using System.Windows;
+﻿using System.Globalization;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using MediaColor = System.Windows.Media.Color;
@@ -188,7 +189,7 @@ public sealed class ShapeAnnotation : AnnotationItem
                 return insideOuter && outsideInner;
             }
 
-            default: // Rectangle / RoundedRectangle
+            default:
             {
                 var r = NormalizedRect;
                 var outer = new WpfRect(r.X - tol, r.Y - tol, r.Width + tol * 2, r.Height + tol * 2);
@@ -200,6 +201,122 @@ public sealed class ShapeAnnotation : AnnotationItem
                 return !inner.Contains(point);
             }
         }
+    }
+}
+
+public sealed class TextAnnotation : AnnotationItem
+{
+    public WpfPoint Position { get; set; }
+    public string Text { get; set; } = string.Empty;
+    public MediaColor Color { get; set; } = MediaColor.FromRgb(0xEF, 0x44, 0x44);
+    public double FontSize { get; set; } = 24.0;
+    public bool IsBold { get; set; } = true;
+    public bool HasBackgroundPill { get; set; }
+
+    public FormattedText BuildFormattedText()
+    {
+        var typeface = new Typeface(
+            new System.Windows.Media.FontFamily("Segoe UI"),
+            FontStyles.Normal,
+            IsBold ? FontWeights.Bold : FontWeights.Normal,
+            FontStretches.Normal);
+
+        var brush = new SolidColorBrush(Color);
+        brush.Freeze();
+
+        return new FormattedText(
+            string.IsNullOrEmpty(Text) ? " " : Text,
+            CultureInfo.CurrentUICulture,
+            System.Windows.FlowDirection.LeftToRight,
+            typeface,
+            Math.Clamp(FontSize, 10, 120),
+            brush,
+            1.0);
+    }
+
+    public override AnnotationItem Clone()
+    {
+        return new TextAnnotation
+        {
+            Id = Id,
+            Position = Position,
+            Text = Text,
+            Color = Color,
+            FontSize = FontSize,
+            IsBold = IsBold,
+            HasBackgroundPill = HasBackgroundPill
+        };
+    }
+
+    public override void Translate(double dx, double dy)
+    {
+        Position = new WpfPoint(Position.X + dx, Position.Y + dy);
+    }
+
+    public override WpfRect GetBounds()
+    {
+        var ft = BuildFormattedText();
+        double padX = HasBackgroundPill ? 10 : 4;
+        double padY = HasBackgroundPill ? 6 : 2;
+        return new WpfRect(
+            Position.X - padX,
+            Position.Y - padY,
+            Math.Max(18, ft.WidthIncludingTrailingWhitespace) + padX * 2,
+            Math.Max(FontSize, ft.Height) + padY * 2);
+    }
+
+    public override bool HitTest(WpfPoint point, double tolerance)
+    {
+        var b = GetBounds();
+        var expanded = new WpfRect(b.X - tolerance, b.Y - tolerance, b.Width + tolerance * 2, b.Height + tolerance * 2);
+        return expanded.Contains(point);
+    }
+}
+
+public sealed class RedactionAnnotation : AnnotationItem
+{
+    public RedactionKind Kind { get; set; } = RedactionKind.Pixelate;
+    public WpfPoint Start { get; set; }
+    public WpfPoint End { get; set; }
+    public int Strength { get; set; } = 12;
+
+    public WpfRect NormalizedRect
+    {
+        get
+        {
+            double x = Math.Min(Start.X, End.X);
+            double y = Math.Min(Start.Y, End.Y);
+            double w = Math.Abs(End.X - Start.X);
+            double h = Math.Abs(End.Y - Start.Y);
+            return new WpfRect(x, y, w, h);
+        }
+    }
+
+    public override AnnotationItem Clone()
+    {
+        return new RedactionAnnotation
+        {
+            Id = Id,
+            Kind = Kind,
+            Start = Start,
+            End = End,
+            Strength = Strength
+        };
+    }
+
+    public override void Translate(double dx, double dy)
+    {
+        Start = new WpfPoint(Start.X + dx, Start.Y + dy);
+        End = new WpfPoint(End.X + dx, End.Y + dy);
+    }
+
+    public override WpfRect GetBounds() => NormalizedRect;
+
+    public override bool HitTest(WpfPoint point, double tolerance)
+    {
+        var r = NormalizedRect;
+        var expanded = new WpfRect(r.X - tolerance, r.Y - tolerance, r.Width + tolerance * 2, r.Height + tolerance * 2);
+        return expanded.Contains(point);
     }
 }
 

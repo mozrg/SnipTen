@@ -114,7 +114,7 @@
               Fill="#78000000"
               IsHitTestVisible="False"/>
 
-        <!-- Inline vector annotations + resize handles drawn directly over selection -->
+        <!-- Inline vector annotations + blur/pixelate + resize handles drawn directly over selection -->
         <Grid x:Name="InlineVisualHost" IsHitTestVisible="False"/>
 
         <!-- Selection visuals layer -->
@@ -153,16 +153,13 @@
             </Border>
         </Canvas>
 
-        <!-- Floating Toolbars Layer (Top Mode Pill + Lightshot-style Quick Markup Bars) -->
+        <!-- Floating Toolbars Layer -->
         <Canvas x:Name="ToolbarCanvas">
 
-            <!-- TOP-CENTER FLOATING CAPTURE MODE PILL (Fixed natural width via HorizontalAlignment="Center") -->
+            <!-- Monitor-width anchored container: TopPillBorder NEVER shifts even 1px when HintText changes! -->
             <StackPanel x:Name="ToolbarHost"
                         Orientation="Vertical"
-                        Cursor="Arrow"
-                        MouseLeftButtonDown="ToolbarHost_BlockMouse"
-                        MouseMove="ToolbarHost_BlockMouse"
-                        MouseLeftButtonUp="ToolbarHost_BlockMouse">
+                        Background="{x:Null}">
 
                 <Border x:Name="TopPillBorder"
                         HorizontalAlignment="Center"
@@ -170,7 +167,11 @@
                         BorderBrush="#38FFFFFF"
                         BorderThickness="1"
                         CornerRadius="10"
-                        Padding="6,5">
+                        Padding="6,5"
+                        Cursor="Arrow"
+                        MouseLeftButtonDown="ToolbarHost_BlockMouse"
+                        MouseMove="ToolbarHost_BlockMouse"
+                        MouseLeftButtonUp="ToolbarHost_BlockMouse">
                     <Border.Effect>
                         <DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.55" Color="#000000"/>
                     </Border.Effect>
@@ -232,7 +233,7 @@
 
                         <Border Width="1" Height="22" Background="#30FFFFFF" Margin="7,0"/>
 
-                        <!-- Inline Quick Markup Toggle (Lightshot-style editing right on screen) -->
+                        <!-- Inline Quick Markup Toggle -->
                         <ToggleButton x:Name="BtnToggleQuickMarkup"
                                       Style="{StaticResource OverlayPillToggleStyle}"
                                       ToolTip="{DynamicResource OverlayQuickMarkupToggle}"
@@ -262,7 +263,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Subtle Mode Hint Pill (never stretches TopPillBorder!) -->
+                <!-- Hint Pill (centered independently inside fixed monitor-width StackPanel) -->
                 <Border x:Name="HintPill"
                         HorizontalAlignment="Center"
                         Background="#CC1F1F1F"
@@ -278,7 +279,24 @@
                 </Border>
             </StackPanel>
 
-            <!-- LIGHTSHOT-STYLE VERTICAL DRAWING BAR (docked to right edge of selection) -->
+            <!-- INLINE TEXT INPUT BOX FOR QUICK MARKUP -->
+            <TextBox x:Name="QuickTextBox"
+                     Visibility="Collapsed"
+                     AcceptsReturn="True"
+                     MinWidth="80"
+                     Background="#77000000"
+                     BorderBrush="#FF60CDFF"
+                     BorderThickness="1.5"
+                     CaretBrush="#FFFFFFFF"
+                     Padding="6,3"
+                     FontFamily="Segoe UI"
+                     FontWeight="Bold"
+                     Cursor="IBeam"
+                     MouseLeftButtonDown="ToolbarHost_BlockMouse"
+                     PreviewKeyDown="QuickTextBox_PreviewKeyDown"
+                     LostFocus="QuickTextBox_LostFocus"/>
+
+            <!-- LIGHTSHOT-STYLE VERTICAL DRAWING BAR -->
             <Border x:Name="QuickDrawBar"
                     Visibility="Collapsed"
                     Background="#F0242424"
@@ -311,6 +329,12 @@
                     </ToggleButton>
                     <ToggleButton x:Name="QBtnHighlighter" Style="{StaticResource QuickToolToggleStyle}" ToolTip="{DynamicResource ToolHighlighter}" Margin="0,2,0,0" Click="QToolHighlighter_Click">
                         <Path Data="{StaticResource IconHighlighter}" Stroke="#FFFFFFFF" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform"/>
+                    </ToggleButton>
+                    <ToggleButton x:Name="QBtnText" Style="{StaticResource QuickToolToggleStyle}" ToolTip="{DynamicResource ToolText}" Margin="0,2,0,0" Click="QToolText_Click">
+                        <Path Data="{StaticResource IconText}" Stroke="#FFFFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" Width="15" Height="15" Stretch="Uniform"/>
+                    </ToggleButton>
+                    <ToggleButton x:Name="QBtnBlur" Style="{StaticResource QuickToolToggleStyle}" ToolTip="{DynamicResource ToolBlur}" Margin="0,2,0,0" Click="QToolBlur_Click">
+                        <Path Data="{StaticResource IconBlur}" Fill="#FFFFFFFF" Width="15" Height="15" Stretch="Uniform"/>
                     </ToggleButton>
 
                     <Border Height="1" Background="#30FFFFFF" Margin="4,5"/>
@@ -360,7 +384,7 @@
                 </StackPanel>
             </Border>
 
-            <!-- LIGHTSHOT-STYLE HORIZONTAL ACTION BAR (docked to bottom-right of selection) -->
+            <!-- LIGHTSHOT-STYLE HORIZONTAL ACTION BAR -->
             <Border x:Name="QuickActionBar"
                     Visibility="Collapsed"
                     Background="#F0242424"
@@ -376,7 +400,6 @@
                     <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.55" Color="#000000"/>
                 </Border.Effect>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <!-- Copy (Primary Accent CTA) -->
                     <Button x:Name="QBtnCopy" Style="{StaticResource QuickAccentActionButtonStyle}" ToolTip="{DynamicResource ToolCopy}" Click="QBtnCopy_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="{StaticResource IconCopy}" Stroke="#FF000000" StrokeThickness="1.7" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0"/>
@@ -384,19 +407,16 @@
                         </StackPanel>
                     </Button>
 
-                    <!-- Save As -->
                     <Button x:Name="QBtnSave" Style="{StaticResource QuickActionButtonStyle}" ToolTip="{DynamicResource ToolSave}" Margin="4,0,0,0" Click="QBtnSave_Click">
                         <Path Data="{StaticResource IconSave}" Stroke="#FFFFFFFF" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform"/>
                     </Button>
 
-                    <!-- Open in Full Editor -->
                     <Button x:Name="QBtnOpenEditor" Style="{StaticResource QuickActionButtonStyle}" ToolTip="{DynamicResource OverlayOpenEditor}" Margin="2,0,0,0" Click="QBtnOpenEditor_Click">
                         <Path Data="{StaticResource IconCrop}" Stroke="#FF60CDFF" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform"/>
                     </Button>
 
                     <Border Width="1" Height="20" Background="#30FFFFFF" Margin="5,0"/>
 
-                    <!-- Cancel -->
                     <Button x:Name="QBtnCancel" Style="{StaticResource QuickActionButtonStyle}" ToolTip="{DynamicResource OverlayClose}" Click="BtnCloseOverlay_Click">
                         <Path Data="{StaticResource IconClose}" Stroke="#FFFF6B6B" StrokeThickness="1.7" StrokeStartLineCap="Round" Width="12" Height="12" Stretch="Uniform"/>
                     </Button>

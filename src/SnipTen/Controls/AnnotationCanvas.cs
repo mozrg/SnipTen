@@ -52,10 +52,19 @@ public sealed class AnnotationCanvas : FrameworkElement
     public MediaColor ShapeFillColor { get; set; } = Colors.Transparent;
     public double ShapeThickness { get; set; } = 4.0;
 
+    public MediaColor TextColor { get; set; } = MediaColor.FromRgb(0xEF, 0x44, 0x44);
+    public double TextFontSize { get; set; } = 24.0;
+    public bool TextBold { get; set; } = true;
+    public bool TextBackgroundPill { get; set; }
+
+    public RedactionKind ActiveRedactionKind { get; set; } = RedactionKind.Pixelate;
+    public int RedactionStrength { get; set; } = 12;
+
     // Interaction state
     private StrokeAnnotation? _activeStroke;
     private ShapeAnnotation? _activeShape;
-    private ShapeAnnotation? _selectedShape;
+    private RedactionAnnotation? _activeRedaction;
+    private AnnotationItem? _selectedItem; // ShapeAnnotation, RedactionAnnotation, or TextAnnotation
     private HandleKind _dragHandle = HandleKind.None;
     private WpfPoint _dragStartPt;
     private WpfPoint _dragOrigStart;
@@ -79,7 +88,6 @@ public sealed class AnnotationCanvas : FrameworkElement
     public bool CanRedo => _redoStack.Count > 0;
     public bool HasAnnotations => _annotations.Count > 0;
     public bool IsCropping => _isCropping;
-    public ShapeAnnotation? SelectedShape => _selectedShape;
 
     public EditorTool ActiveTool
     {
@@ -93,9 +101,9 @@ public sealed class AnnotationCanvas : FrameworkElement
             }
 
             _activeTool = value;
-            if (value != EditorTool.Select && value != EditorTool.Shape)
+            if (value is not (EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Text))
             {
-                _selectedShape = null;
+                _selectedItem = null;
             }
             if (value == EditorTool.Crop && _baseImage != null)
             {
@@ -121,6 +129,7 @@ public sealed class AnnotationCanvas : FrameworkElement
     public event Action? DocumentModified;
     public event Action<bool>? CropModeChanged;
     public event Action? ImageDimensionsChanged;
+    public event Action<WpfPoint, TextAnnotation?>? TextPlacementRequested;
 
     public AnnotationCanvas()
     {
@@ -131,6 +140,7 @@ public sealed class AnnotationCanvas : FrameworkElement
 
     public void LoadImage(BitmapSource image, IEnumerable<AnnotationItem>? initialAnnotations = null)
     {
+        AnnotationRenderer.ClearCache();
         _baseImage = ScreenCaptureService.NormalizeTo96DpiBgra32(image);
         _annotations.Clear();
         if (initialAnnotations != null)
@@ -140,9 +150,10 @@ public sealed class AnnotationCanvas : FrameworkElement
         }
         _undoStack.Clear();
         _redoStack.Clear();
-        _selectedShape = null;
+        _selectedItem = null;
         _activeStroke = null;
         _activeShape = null;
+        _activeRedaction = null;
         CancelCropInternal(notify: true);
 
         Width = _baseImage.PixelWidth;
@@ -156,17 +167,67 @@ public sealed class AnnotationCanvas : FrameworkElement
 
     public void ClearDocument()
     {
+        AnnotationRenderer.ClearCache();
         _baseImage = null;
         _annotations.Clear();
         _undoStack.Clear();
         _redoStack.Clear();
-        _selectedShape = null;
+        _selectedItem = null;
         CancelCropInternal(notify: true);
         Width = 0;
         Height = 0;
         InvalidateMeasure();
         InvalidateVisual();
         HistoryChanged?.Invoke();
+    }
+
+    public void CommitTextAnnotation(TextAnnotation? editingExisting, WpfPoint position, string text)
+    {
+        if (_baseImage == null) return;
+        string trimmed = text.TrimEnd();
+
+        if (editingExisting != null)
+        {
+            if (string.IsNullOrWhiteSpace(trimmed))
+            {
+                PushUndoSnapshot();
+                _annotations.Remove(editingExisting);
+                if (_selectedItem == editingExisting) _selectedItem = null;
+            }
+            else
+            {
+                PushUndoSnapshot();
+                editingExisting.Text = trimmed;
+                editingExisting.Color = TextColor;
+                editingExisting.FontSize = TextFontSize;
+                editingExisting.IsBold = TextBold;
+                editingExisting.HasBackgroundPill = TextBackgroundPill;
+                _selectedItem = editingExisting;
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(trimmed))
+        {
+            PushUndoSnapshot();
+            var item = new TextAnnotation
+            {
+                Position = position,
+                Text = trimmed,
+                Color = TextColor,
+                FontSize = TextFontSize,
+                IsBold = TextBold,
+                HasBackgroundPill = TextBackgroundPill
+            };
+            _annotations.Add(item);
+            _selectedItem = item;
+        }
+        else
+        {
+            return;
+        }
+
+        InvalidateVisual();
+        HistoryChanged?.Invoke();
+        DocumentModified?.Invoke();
     }
 
     public BitmapSource? RenderFinalImage()
@@ -218,7 +279,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         if (_baseImage == null || _annotations.Count == 0) return;
         PushUndoSnapshot();
         _annotations.Clear();
-        _selectedShape = null;
+        _selectedItem = null;
         InvalidateVisual();
         HistoryChanged?.Invoke();
         DocumentModified?.Invoke();
@@ -226,10 +287,10 @@ public sealed class AnnotationCanvas : FrameworkElement
 
     public bool DeleteSelectedShape()
     {
-        if (_selectedShape == null) return false;
+        if (_selectedItem == null) return false;
         PushUndoSnapshot();
-        _annotations.Remove(_selectedShape);
-        _selectedShape = null;
+        _annotations.Remove(_selectedItem);
+        _selectedItem = null;
         InvalidateVisual();
         HistoryChanged?.Invoke();
         DocumentModified?.Invoke();
@@ -238,9 +299,9 @@ public sealed class AnnotationCanvas : FrameworkElement
 
     public void DeselectShape()
     {
-        if (_selectedShape != null)
+        if (_selectedItem != null)
         {
-            _selectedShape = null;
+            _selectedItem = null;
             InvalidateVisual();
         }
     }
@@ -255,7 +316,7 @@ public sealed class AnnotationCanvas : FrameworkElement
     private void BeginCropInternal()
     {
         if (_baseImage == null) return;
-        _selectedShape = null;
+        _selectedItem = null;
         _isCropping = true;
         _cropRect = new WpfRect(0, 0, _baseImage.PixelWidth, _baseImage.PixelHeight);
         UpdateDefaultCursor();
@@ -276,6 +337,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         if (changed && w >= 4 && h >= 4)
         {
             PushUndoSnapshot();
+            AnnotationRenderer.ClearCache();
             _baseImage = ScreenCaptureService.CropBitmap(_baseImage, new Int32Rect(x, y, w, h));
             foreach (var item in _annotations)
             {
@@ -292,10 +354,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         CancelCropInternal(notify: true);
     }
 
-    public void CancelCrop()
-    {
-        CancelCropInternal(notify: true);
-    }
+    public void CancelCrop() => CancelCropInternal(notify: true);
 
     private void CancelCropInternal(bool notify)
     {
@@ -328,10 +387,11 @@ public sealed class AnnotationCanvas : FrameworkElement
 
     private void RestoreSnapshot(EditorSnapshot snapshot)
     {
+        AnnotationRenderer.ClearCache();
         _baseImage = snapshot.BaseImage;
         _annotations.Clear();
         _annotations.AddRange(snapshot.Annotations.Select(a => a.Clone()));
-        _selectedShape = null;
+        _selectedItem = null;
         Width = _baseImage.PixelWidth;
         Height = _baseImage.PixelHeight;
         InvalidateMeasure();
@@ -345,6 +405,8 @@ public sealed class AnnotationCanvas : FrameworkElement
             EditorTool.Pen => WpfCursors.Pen,
             EditorTool.Highlighter => WpfCursors.Pen,
             EditorTool.Shape => WpfCursors.Cross,
+            EditorTool.Redact => WpfCursors.Cross,
+            EditorTool.Text => WpfCursors.IBeam,
             EditorTool.Eraser => WpfCursors.None,
             EditorTool.Crop => WpfCursors.Cross,
             _ => WpfCursors.Arrow
@@ -374,18 +436,25 @@ public sealed class AnnotationCanvas : FrameworkElement
             return;
         }
 
-        // First allow manipulating an already-selected shape in Select or Shape mode
-        if ((_activeTool == EditorTool.Select || _activeTool == EditorTool.Shape) && _selectedShape != null)
+        // Double-click existing text in Select or Text mode to edit it inline
+        if (e.ClickCount == 2 && (_activeTool == EditorTool.Select || _activeTool == EditorTool.Text))
         {
-            var handle = HitTestShapeHandle(_selectedShape, pt);
+            var hitText = FindTopmostSelectableAt(pt) as TextAnnotation;
+            if (hitText != null)
+            {
+                TextPlacementRequested?.Invoke(hitText.Position, hitText);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        // Manipulate handles / body of already-selected item
+        if (_selectedItem != null && _activeTool is EditorTool.Select or EditorTool.Shape or EditorTool.Redact)
+        {
+            var handle = HitTestSelectedItemHandle(_selectedItem, pt);
             if (handle != HandleKind.None)
             {
-                _dragHandle = handle;
-                _dragStartPt = pt;
-                _dragOrigStart = _selectedShape.Start;
-                _dragOrigEnd = _selectedShape.End;
-                _preInteractionSnapshot = CaptureSnapshot();
-                CaptureMouse();
+                BeginSelectedItemDrag(_selectedItem, handle, pt);
                 e.Handled = true;
                 return;
             }
@@ -395,16 +464,11 @@ public sealed class AnnotationCanvas : FrameworkElement
         {
             case EditorTool.Select:
             {
-                var hit = FindTopmostShapeAt(pt);
-                _selectedShape = hit;
+                var hit = FindTopmostSelectableAt(pt);
+                _selectedItem = hit;
                 if (hit != null)
                 {
-                    _dragHandle = HandleKind.Body;
-                    _dragStartPt = pt;
-                    _dragOrigStart = hit.Start;
-                    _dragOrigEnd = hit.End;
-                    _preInteractionSnapshot = CaptureSnapshot();
-                    CaptureMouse();
+                    BeginSelectedItemDrag(hit, HandleKind.Body, pt);
                 }
                 InvalidateVisual();
                 break;
@@ -413,7 +477,7 @@ public sealed class AnnotationCanvas : FrameworkElement
             case EditorTool.Pen:
             case EditorTool.Highlighter:
             {
-                _selectedShape = null;
+                _selectedItem = null;
                 _preInteractionSnapshot = CaptureSnapshot();
                 bool isHi = _activeTool == EditorTool.Highlighter;
                 _activeStroke = new StrokeAnnotation
@@ -431,7 +495,7 @@ public sealed class AnnotationCanvas : FrameworkElement
 
             case EditorTool.Shape:
             {
-                _selectedShape = null;
+                _selectedItem = null;
                 _preInteractionSnapshot = CaptureSnapshot();
                 _activeShape = new ShapeAnnotation
                 {
@@ -448,9 +512,44 @@ public sealed class AnnotationCanvas : FrameworkElement
                 break;
             }
 
+            case EditorTool.Redact:
+            {
+                _selectedItem = null;
+                _preInteractionSnapshot = CaptureSnapshot();
+                _activeRedaction = new RedactionAnnotation
+                {
+                    Kind = ActiveRedactionKind,
+                    Start = pt,
+                    End = pt,
+                    Strength = RedactionStrength
+                };
+                _annotations.Add(_activeRedaction);
+                CaptureMouse();
+                InvalidateVisual();
+                break;
+            }
+
+            case EditorTool.Text:
+            {
+                var hitText = FindTopmostSelectableAt(pt) as TextAnnotation;
+                if (hitText != null)
+                {
+                    _selectedItem = hitText;
+                    BeginSelectedItemDrag(hitText, HandleKind.Body, pt);
+                    InvalidateVisual();
+                }
+                else
+                {
+                    _selectedItem = null;
+                    InvalidateVisual();
+                    TextPlacementRequested?.Invoke(pt, null);
+                }
+                break;
+            }
+
             case EditorTool.Eraser:
             {
-                _selectedShape = null;
+                _selectedItem = null;
                 _isErasing = true;
                 _erasedAnyDuringDrag = false;
                 _preInteractionSnapshot = CaptureSnapshot();
@@ -463,6 +562,31 @@ public sealed class AnnotationCanvas : FrameworkElement
         }
 
         e.Handled = true;
+    }
+
+    private void BeginSelectedItemDrag(AnnotationItem item, HandleKind handle, WpfPoint pt)
+    {
+        _dragHandle = handle;
+        _dragStartPt = pt;
+        _preInteractionSnapshot = CaptureSnapshot();
+
+        switch (item)
+        {
+            case ShapeAnnotation s:
+                _dragOrigStart = s.Start;
+                _dragOrigEnd = s.End;
+                break;
+            case RedactionAnnotation r:
+                _dragOrigStart = r.Start;
+                _dragOrigEnd = r.End;
+                break;
+            case TextAnnotation t:
+                _dragOrigStart = t.Position;
+                _dragOrigEnd = t.Position;
+                break;
+        }
+
+        CaptureMouse();
     }
 
     protected override void OnMouseMove(WpfMouseEventArgs e)
@@ -497,7 +621,7 @@ public sealed class AnnotationCanvas : FrameworkElement
             var last = _activeStroke.Points[^1];
             double dx = pt.X - last.X;
             double dy = pt.Y - last.Y;
-            if (dx * dx + dy * dy >= 2.25) // >= 1.5px spacing
+            if (dx * dx + dy * dy >= 2.25)
             {
                 _activeStroke.Points.Add(pt);
                 InvalidateVisual();
@@ -513,9 +637,16 @@ public sealed class AnnotationCanvas : FrameworkElement
             return;
         }
 
-        if (_selectedShape != null && _dragHandle != HandleKind.None && IsMouseCaptured)
+        if (_activeRedaction != null && IsMouseCaptured)
         {
-            ApplyShapeDrag(_selectedShape, pt);
+            _activeRedaction.End = pt;
+            InvalidateVisual();
+            return;
+        }
+
+        if (_selectedItem != null && _dragHandle != HandleKind.None && IsMouseCaptured)
+        {
+            ApplySelectedItemDrag(_selectedItem, pt);
             InvalidateVisual();
             return;
         }
@@ -527,12 +658,12 @@ public sealed class AnnotationCanvas : FrameworkElement
             return;
         }
 
-        // Hover cursor feedback for selected shape handles or clickable shapes
-        if (_activeTool == EditorTool.Select || _activeTool == EditorTool.Shape)
+        // Hover cursor feedback
+        if (_activeTool is EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Text)
         {
-            if (_selectedShape != null)
+            if (_selectedItem != null)
             {
-                var h = HitTestShapeHandle(_selectedShape, pt);
+                var h = HitTestSelectedItemHandle(_selectedItem, pt);
                 if (h != HandleKind.None)
                 {
                     Cursor = CursorForHandle(h);
@@ -541,13 +672,11 @@ public sealed class AnnotationCanvas : FrameworkElement
             }
 
             if (_activeTool == EditorTool.Select)
-            {
-                Cursor = FindTopmostShapeAt(pt) != null ? WpfCursors.SizeAll : WpfCursors.Arrow;
-            }
+                Cursor = FindTopmostSelectableAt(pt) != null ? WpfCursors.SizeAll : WpfCursors.Arrow;
+            else if (_activeTool == EditorTool.Text)
+                Cursor = FindTopmostSelectableAt(pt) is TextAnnotation ? WpfCursors.SizeAll : WpfCursors.IBeam;
             else
-            {
                 Cursor = WpfCursors.Cross;
-            }
         }
     }
 
@@ -581,13 +710,12 @@ public sealed class AnnotationCanvas : FrameworkElement
             double dy = _activeShape.End.Y - _activeShape.Start.Y;
             if (dx * dx + dy * dy < 9.0)
             {
-                // Discard tiny accidental click
                 _annotations.Remove(_activeShape);
             }
             else
             {
                 PushUndoSnapshot(_preInteractionSnapshot);
-                _selectedShape = _activeShape;
+                _selectedItem = _activeShape;
                 HistoryChanged?.Invoke();
                 DocumentModified?.Invoke();
             }
@@ -597,9 +725,36 @@ public sealed class AnnotationCanvas : FrameworkElement
             return;
         }
 
-        if (_selectedShape != null && _dragHandle != HandleKind.None)
+        if (_activeRedaction != null)
         {
-            bool moved = _selectedShape.Start != _dragOrigStart || _selectedShape.End != _dragOrigEnd;
+            var r = _activeRedaction.NormalizedRect;
+            if (r.Width < 4 || r.Height < 4)
+            {
+                _annotations.Remove(_activeRedaction);
+            }
+            else
+            {
+                PushUndoSnapshot(_preInteractionSnapshot);
+                _selectedItem = _activeRedaction;
+                HistoryChanged?.Invoke();
+                DocumentModified?.Invoke();
+            }
+            _activeRedaction = null;
+            _preInteractionSnapshot = null;
+            InvalidateVisual();
+            return;
+        }
+
+        if (_selectedItem != null && _dragHandle != HandleKind.None)
+        {
+            bool moved = _selectedItem switch
+            {
+                ShapeAnnotation s => s.Start != _dragOrigStart || s.End != _dragOrigEnd,
+                RedactionAnnotation r => r.Start != _dragOrigStart || r.End != _dragOrigEnd,
+                TextAnnotation t => t.Position != _dragOrigStart,
+                _ => false
+            };
+
             if (moved)
             {
                 PushUndoSnapshot(_preInteractionSnapshot);
@@ -657,23 +812,29 @@ public sealed class AnnotationCanvas : FrameworkElement
         }
     }
 
-    private ShapeAnnotation? FindTopmostShapeAt(WpfPoint pt)
+    private AnnotationItem? FindTopmostSelectableAt(WpfPoint pt)
     {
         double tol = Math.Max(8.0, 10.0 / _zoomFactor);
         for (int i = _annotations.Count - 1; i >= 0; i--)
         {
-            if (_annotations[i] is ShapeAnnotation shape && shape.HitTest(pt, tol))
-                return shape;
+            var item = _annotations[i];
+            if (item is ShapeAnnotation or RedactionAnnotation or TextAnnotation && item.HitTest(pt, tol))
+                return item;
         }
         return null;
     }
 
-    private HandleKind HitTestShapeHandle(ShapeAnnotation shape, WpfPoint pt)
+    private HandleKind HitTestSelectedItemHandle(AnnotationItem item, WpfPoint pt)
     {
         double r = HandleHitRadius;
         double rSq = r * r;
 
-        if (shape.Kind is ShapeKind.Line or ShapeKind.Arrow)
+        if (item is TextAnnotation text)
+        {
+            return text.HitTest(pt, r * 0.5) ? HandleKind.Body : HandleKind.None;
+        }
+
+        if (item is ShapeAnnotation shape && shape.Kind is ShapeKind.Line or ShapeKind.Arrow)
         {
             if (StrokeAnnotation.DistanceSquared(pt, shape.Start) <= rSq) return HandleKind.LineStart;
             if (StrokeAnnotation.DistanceSquared(pt, shape.End) <= rSq) return HandleKind.LineEnd;
@@ -681,64 +842,87 @@ public sealed class AnnotationCanvas : FrameworkElement
             return HandleKind.None;
         }
 
-        var rect = shape.NormalizedRect;
-        var handles = GetRectHandles(rect);
-        foreach (var (kind, hp) in handles)
+        WpfRect rect = item switch
+        {
+            ShapeAnnotation s => s.NormalizedRect,
+            RedactionAnnotation rd => rd.NormalizedRect,
+            _ => WpfRect.Empty
+        };
+
+        if (rect.IsEmpty) return HandleKind.None;
+
+        foreach (var (kind, hp) in GetRectHandles(rect))
         {
             if (StrokeAnnotation.DistanceSquared(pt, hp) <= rSq)
                 return kind;
         }
 
-        if (shape.HitTest(pt, r) || rect.Contains(pt))
+        if (item.HitTest(pt, r) || rect.Contains(pt))
             return HandleKind.Body;
 
         return HandleKind.None;
     }
 
-    private void ApplyShapeDrag(ShapeAnnotation shape, WpfPoint current)
+    private void ApplySelectedItemDrag(AnnotationItem item, WpfPoint current)
     {
         double dx = current.X - _dragStartPt.X;
         double dy = current.Y - _dragStartPt.Y;
 
+        if (item is TextAnnotation text)
+        {
+            text.Position = new WpfPoint(_dragOrigStart.X + dx, _dragOrigStart.Y + dy);
+            return;
+        }
+
+        WpfPoint newStart, newEnd;
         if (_dragHandle == HandleKind.Body)
         {
-            shape.Start = new WpfPoint(_dragOrigStart.X + dx, _dragOrigStart.Y + dy);
-            shape.End = new WpfPoint(_dragOrigEnd.X + dx, _dragOrigEnd.Y + dy);
-            return;
+            newStart = new WpfPoint(_dragOrigStart.X + dx, _dragOrigStart.Y + dy);
+            newEnd = new WpfPoint(_dragOrigEnd.X + dx, _dragOrigEnd.Y + dy);
         }
-
-        if (_dragHandle == HandleKind.LineStart)
+        else if (_dragHandle == HandleKind.LineStart)
         {
-            shape.Start = current;
-            return;
+            newStart = current;
+            newEnd = _dragOrigEnd;
         }
-
-        if (_dragHandle == HandleKind.LineEnd)
+        else if (_dragHandle == HandleKind.LineEnd)
         {
-            shape.End = current;
-            return;
+            newStart = _dragOrigStart;
+            newEnd = current;
         }
-
-        // Rectangle/Ellipse handle resizing
-        double left = Math.Min(_dragOrigStart.X, _dragOrigEnd.X);
-        double right = Math.Max(_dragOrigStart.X, _dragOrigEnd.X);
-        double top = Math.Min(_dragOrigStart.Y, _dragOrigEnd.Y);
-        double bottom = Math.Max(_dragOrigStart.Y, _dragOrigEnd.Y);
-
-        switch (_dragHandle)
+        else
         {
-            case HandleKind.TopLeft: left = current.X; top = current.Y; break;
-            case HandleKind.Top: top = current.Y; break;
-            case HandleKind.TopRight: right = current.X; top = current.Y; break;
-            case HandleKind.Right: right = current.X; break;
-            case HandleKind.BottomRight: right = current.X; bottom = current.Y; break;
-            case HandleKind.Bottom: bottom = current.Y; break;
-            case HandleKind.BottomLeft: left = current.X; bottom = current.Y; break;
-            case HandleKind.Left: left = current.X; break;
+            double left = Math.Min(_dragOrigStart.X, _dragOrigEnd.X);
+            double right = Math.Max(_dragOrigStart.X, _dragOrigEnd.X);
+            double top = Math.Min(_dragOrigStart.Y, _dragOrigEnd.Y);
+            double bottom = Math.Max(_dragOrigStart.Y, _dragOrigEnd.Y);
+
+            switch (_dragHandle)
+            {
+                case HandleKind.TopLeft: left = current.X; top = current.Y; break;
+                case HandleKind.Top: top = current.Y; break;
+                case HandleKind.TopRight: right = current.X; top = current.Y; break;
+                case HandleKind.Right: right = current.X; break;
+                case HandleKind.BottomRight: right = current.X; bottom = current.Y; break;
+                case HandleKind.Bottom: bottom = current.Y; break;
+                case HandleKind.BottomLeft: left = current.X; bottom = current.Y; break;
+                case HandleKind.Left: left = current.X; break;
+            }
+
+            newStart = new WpfPoint(left, top);
+            newEnd = new WpfPoint(right, bottom);
         }
 
-        shape.Start = new WpfPoint(left, top);
-        shape.End = new WpfPoint(right, bottom);
+        if (item is ShapeAnnotation s)
+        {
+            s.Start = newStart;
+            s.End = newEnd;
+        }
+        else if (item is RedactionAnnotation rd)
+        {
+            rd.Start = newStart;
+            rd.End = newEnd;
+        }
     }
 
     private static WpfPoint ConstrainShapeEnd(ShapeKind kind, WpfPoint start, WpfPoint end)
@@ -748,7 +932,6 @@ public sealed class AnnotationCanvas : FrameworkElement
 
         if (kind is ShapeKind.Line or ShapeKind.Arrow)
         {
-            // Snap to nearest 45-degree angle
             double angle = Math.Atan2(dy, dx);
             double snapped = Math.Round(angle / (Math.PI / 4.0)) * (Math.PI / 4.0);
             double len = Math.Sqrt(dx * dx + dy * dy);
@@ -802,34 +985,14 @@ public sealed class AnnotationCanvas : FrameworkElement
 
         switch (_cropDragHandle)
         {
-            case HandleKind.TopLeft:
-                l = Math.Clamp(current.X, 0, r - minSize);
-                t = Math.Clamp(current.Y, 0, b - minSize);
-                break;
-            case HandleKind.Top:
-                t = Math.Clamp(current.Y, 0, b - minSize);
-                break;
-            case HandleKind.TopRight:
-                r = Math.Clamp(current.X, l + minSize, maxW);
-                t = Math.Clamp(current.Y, 0, b - minSize);
-                break;
-            case HandleKind.Right:
-                r = Math.Clamp(current.X, l + minSize, maxW);
-                break;
-            case HandleKind.BottomRight:
-                r = Math.Clamp(current.X, l + minSize, maxW);
-                b = Math.Clamp(current.Y, t + minSize, maxH);
-                break;
-            case HandleKind.Bottom:
-                b = Math.Clamp(current.Y, t + minSize, maxH);
-                break;
-            case HandleKind.BottomLeft:
-                l = Math.Clamp(current.X, 0, r - minSize);
-                b = Math.Clamp(current.Y, t + minSize, maxH);
-                break;
-            case HandleKind.Left:
-                l = Math.Clamp(current.X, 0, r - minSize);
-                break;
+            case HandleKind.TopLeft: l = Math.Clamp(current.X, 0, r - minSize); t = Math.Clamp(current.Y, 0, b - minSize); break;
+            case HandleKind.Top: t = Math.Clamp(current.Y, 0, b - minSize); break;
+            case HandleKind.TopRight: r = Math.Clamp(current.X, l + minSize, maxW); t = Math.Clamp(current.Y, 0, b - minSize); break;
+            case HandleKind.Right: r = Math.Clamp(current.X, l + minSize, maxW); break;
+            case HandleKind.BottomRight: r = Math.Clamp(current.X, l + minSize, maxW); b = Math.Clamp(current.Y, t + minSize, maxH); break;
+            case HandleKind.Bottom: b = Math.Clamp(current.Y, t + minSize, maxH); break;
+            case HandleKind.BottomLeft: l = Math.Clamp(current.X, 0, r - minSize); b = Math.Clamp(current.Y, t + minSize, maxH); break;
+            case HandleKind.Left: l = Math.Clamp(current.X, 0, r - minSize); break;
         }
 
         _cropRect = new WpfRect(l, t, Math.Max(minSize, r - l), Math.Max(minSize, b - t));
@@ -865,25 +1028,20 @@ public sealed class AnnotationCanvas : FrameworkElement
 
         var fullRect = new WpfRect(0, 0, _baseImage.PixelWidth, _baseImage.PixelHeight);
 
-        // 1. Subtle transparency checkerboard behind image (visible on freeform/PNG transparency)
         DrawCheckerboard(dc, fullRect);
 
-        // 2. Base image with crisp scaling
         RenderOptions.SetBitmapScalingMode(this, _zoomFactor > 2.0 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
         dc.DrawImage(_baseImage, fullRect);
 
-        // 3. Vector ink & shape annotations
         dc.PushClip(new RectangleGeometry(fullRect));
-        AnnotationRenderer.RenderAll(dc, _annotations);
+        AnnotationRenderer.RenderAll(dc, _annotations, _baseImage);
         dc.Pop();
 
-        // 4. Selected shape handles
-        if (_selectedShape != null && !_isCropping)
+        if (_selectedItem != null && !_isCropping)
         {
-            DrawShapeSelectionOverlay(dc, _selectedShape);
+            DrawSelectionOverlay(dc, _selectedItem);
         }
 
-        // 5. Eraser hover indicator circle
         if (_activeTool == EditorTool.Eraser && _eraserCursorPos.HasValue)
         {
             double inv = 1.0 / _zoomFactor;
@@ -894,7 +1052,6 @@ public sealed class AnnotationCanvas : FrameworkElement
             dc.DrawEllipse(null, penInner, _eraserCursorPos.Value, radius, radius);
         }
 
-        // 6. Crop overlay
         if (_isCropping)
         {
             DrawCropOverlay(dc, fullRect);
@@ -921,7 +1078,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         dc.DrawRectangle(brush, null, rect);
     }
 
-    private void DrawShapeSelectionOverlay(DrawingContext dc, ShapeAnnotation shape)
+    private void DrawSelectionOverlay(DrawingContext dc, AnnotationItem item)
     {
         double inv = 1.0 / _zoomFactor;
         var accent = new SolidColorBrush(MediaColor.FromRgb(0x60, 0xCD, 0xFF));
@@ -929,15 +1086,30 @@ public sealed class AnnotationCanvas : FrameworkElement
         var handlePen = new MediaPen(accent, 1.8 * inv);
         double hr = 5.0 * inv;
 
-        if (shape.Kind is ShapeKind.Line or ShapeKind.Arrow)
+        if (item is ShapeAnnotation shape && shape.Kind is ShapeKind.Line or ShapeKind.Arrow)
         {
             dc.DrawLine(dashPen, shape.Start, shape.End);
             dc.DrawEllipse(WpfBrushes.White, handlePen, shape.Start, hr, hr);
             dc.DrawEllipse(WpfBrushes.White, handlePen, shape.End, hr, hr);
+            return;
         }
-        else
+
+        if (item is TextAnnotation text)
         {
-            var r = shape.NormalizedRect;
+            var b = text.GetBounds();
+            dc.DrawRectangle(null, dashPen, b);
+            return;
+        }
+
+        WpfRect r = item switch
+        {
+            ShapeAnnotation s => s.NormalizedRect,
+            RedactionAnnotation rd => rd.NormalizedRect,
+            _ => WpfRect.Empty
+        };
+
+        if (!r.IsEmpty)
+        {
             dc.DrawRectangle(null, dashPen, r);
             foreach (var (_, pt) in GetRectHandles(r))
             {
@@ -956,7 +1128,6 @@ public sealed class AnnotationCanvas : FrameworkElement
             new RectangleGeometry(_cropRect));
         dc.DrawGeometry(new SolidColorBrush(MediaColor.FromArgb(0x9A, 0x00, 0x00, 0x00)), null, outside);
 
-        // Rule-of-thirds subtle grid
         var gridPen = new MediaPen(new SolidColorBrush(MediaColor.FromArgb(0x48, 0xFF, 0xFF, 0xFF)), 1.0 * inv);
         double w3 = _cropRect.Width / 3.0;
         double h3 = _cropRect.Height / 3.0;
@@ -965,11 +1136,9 @@ public sealed class AnnotationCanvas : FrameworkElement
         dc.DrawLine(gridPen, new WpfPoint(_cropRect.Left, _cropRect.Top + h3), new WpfPoint(_cropRect.Right, _cropRect.Top + h3));
         dc.DrawLine(gridPen, new WpfPoint(_cropRect.Left, _cropRect.Top + h3 * 2), new WpfPoint(_cropRect.Right, _cropRect.Top + h3 * 2));
 
-        // Crisp white crop border
         dc.DrawRectangle(null, new MediaPen(WpfBrushes.White, 1.8 * inv), _cropRect);
 
-        // Accent-ringed circular drag handles
-        var handlePen = new MediaPen(new SolidColorBrush(MediaColor.FromRgb(0x00, 0x67, 0xC0)), 1.8 * inv);
+        var handlePen = new MediaPen(new SolidColorBrush(MediaColor.FromRgb(0x2F, 0x4B, 0xE0)), 1.8 * inv);
         double hr = 5.5 * inv;
         foreach (var (_, pt) in GetRectHandles(_cropRect))
         {

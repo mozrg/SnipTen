@@ -15,7 +15,9 @@ public enum EditorTool
     Highlighter = 2,
     Shape = 3,
     Eraser = 4,
-    Crop = 5
+    Crop = 5,
+    Text = 6,
+    Redact = 7
 }
 
 public enum ShapeKind
@@ -25,6 +27,12 @@ public enum ShapeKind
     Ellipse = 2,
     Line = 3,
     Arrow = 4
+}
+
+public enum RedactionKind
+{
+    Pixelate = 0,
+    Blur = 1
 }
 
 public enum AppThemePreference
@@ -45,7 +53,11 @@ public enum SaveImageFormat
 {
     Png = 0,
     Jpeg = 1,
-    Bmp = 2
+    Bmp = 2,
+    Gif = 3,
+    Tiff = 4,
+    Ico = 5,
+    Pdf = 6
 }
 
 public enum SecondaryHotkeyOption

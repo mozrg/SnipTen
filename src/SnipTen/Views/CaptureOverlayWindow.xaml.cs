@@ -5,6 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using SnipTen.Models;
 using SnipTen.Native;
 using SnipTen.Services;
@@ -42,7 +43,9 @@ public partial class CaptureOverlayWindow : Window
         Arrow,
         Rectangle,
         Ellipse,
-        Highlighter
+        Highlighter,
+        Text,
+        Blur
     }
 
     private enum SelectionHandle
@@ -66,6 +69,7 @@ public partial class CaptureOverlayWindow : Window
     ];
 
     private readonly VirtualScreenSnapshot _snapshot;
+    private readonly AppSettings _settings;
     private readonly LocalizationService _loc;
     private readonly InlineMarkupCanvas _inlineCanvas;
 
@@ -77,18 +81,23 @@ public partial class CaptureOverlayWindow : Window
     private readonly List<WpfPoint> _freeformPhysicalPoints = [];
     private WindowCandidate? _hoveredWindow;
 
-    // Inline Quick Markup state (Lightshot-style editing right on screen)
+    // Inline Quick Markup state
     private bool _isMarkupStage;
-    private Int32Rect _selectionPhysical; // Relative to full virtual screen (0..VirtualWidth, 0..VirtualHeight)
+    private Int32Rect _selectionPhysical;
+    private BitmapSource? _selectionCropCache;
+    private Int32Rect _selectionCropCacheRect;
     private QuickDrawTool _quickTool = QuickDrawTool.AdjustFrame;
     private MediaColor _quickColor = MediaColor.FromRgb(0xEF, 0x44, 0x44);
     private double _quickThickness = 5.0;
     private readonly List<AnnotationItem> _inlineAnnotations = [];
     private StrokeAnnotation? _activeInlineStroke;
     private ShapeAnnotation? _activeInlineShape;
+    private RedactionAnnotation? _activeInlineRedaction;
     private SelectionHandle _resizeHandle = SelectionHandle.None;
     private WpfPoint _resizeStartPhysical;
     private Int32Rect _resizeOrigSelection;
+    private WpfPoint _pendingQuickTextLocal;
+    private bool _committingQuickText;
 
     public BitmapSource? CapturedImage { get; private set; }
     public List<AnnotationItem> InlineAnnotations => _inlineAnnotations.Select(a => a.Clone()).ToList();
@@ -96,17 +105,34 @@ public partial class CaptureOverlayWindow : Window
     public bool QuickMarkupUsed => _quickMarkupEnabled;
     internal CaptureOverlayOutcome Outcome { get; private set; } = CaptureOverlayOutcome.Cancelled;
 
+    public event Action<CaptureMode, bool>? ModeOrQuickMarkupChanged;
+
     internal CaptureOverlayWindow(
         VirtualScreenSnapshot snapshot,
+        AppSettings settings,
         CaptureMode initialMode,
         bool quickMarkupEnabled,
         LocalizationService loc)
     {
         InitializeComponent();
         _snapshot = snapshot;
+        _settings = settings;
         _loc = loc;
         _activeMode = initialMode;
         _quickMarkupEnabled = quickMarkupEnabled;
+
+        try
+        {
+            if (MediaColorConverter.ConvertFromString(settings.QuickMarkupColor) is MediaColor c)
+                _quickColor = c;
+        }
+        catch { }
+        _quickThickness = Math.Clamp(settings.QuickMarkupThickness, 3, 12);
+
+        QColorSwatch.Background = new SolidColorBrush(_quickColor);
+        QSizeS.IsChecked = _quickThickness <= 3.5;
+        QSizeM.IsChecked = _quickThickness > 3.5 && _quickThickness < 7;
+        QSizeL.IsChecked = _quickThickness >= 7;
 
         _inlineCanvas = new InlineMarkupCanvas(this);
         InlineVisualHost.Children.Add(_inlineCanvas);
@@ -144,9 +170,8 @@ public partial class CaptureOverlayWindow : Window
     {
         Activate();
         Focus();
-        SetMode(_activeMode, triggerFullscreenImmediately: false);
         PositionFloatingToolbar();
-        RefreshVisuals();
+        SetMode(_activeMode, triggerFullscreenImmediately: false, notifyChange: false);
     }
 
     private void BuildQuickColorSwatches()
@@ -182,9 +207,11 @@ public partial class CaptureOverlayWindow : Window
             btn.Template = tpl;
 
             MediaColor captured = c;
+            string capturedHex = hex;
             btn.Click += (_, _) =>
             {
                 _quickColor = captured;
+                _settings.QuickMarkupColor = capturedHex;
                 QColorSwatch.Background = new SolidColorBrush(captured);
                 QuickColorPanel.Visibility = Visibility.Collapsed;
             };
@@ -196,22 +223,18 @@ public partial class CaptureOverlayWindow : Window
     {
         if (ActualWidth <= 0 || ActualHeight <= 0) return;
 
-        ToolbarHost.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
-        double hostWidth = ToolbarHost.DesiredSize.Width;
-
+        // Lock ToolbarHost to the EXACT full width of the active monitor so TopPillBorder stays 100% stationary!
         var mon = _snapshot.ActiveMonitorBounds;
         var monTopLeft = PhysicalToCanvas(mon.Left, mon.Top);
         var monBottomRight = PhysicalToCanvas(mon.Right, mon.Bottom);
 
-        double monCenterX = (monTopLeft.X + monBottomRight.X) * 0.5;
-        double left = Math.Clamp(monCenterX - hostWidth * 0.5, 12, Math.Max(12, ActualWidth - hostWidth - 12));
-        double top = monTopLeft.Y + 16;
-
-        Canvas.SetLeft(ToolbarHost, left);
-        Canvas.SetTop(ToolbarHost, top);
+        double monWidth = Math.Max(300, monBottomRight.X - monTopLeft.X);
+        ToolbarHost.Width = monWidth;
+        Canvas.SetLeft(ToolbarHost, monTopLeft.X);
+        Canvas.SetTop(ToolbarHost, monTopLeft.Y + 16);
     }
 
-    private void SetMode(CaptureMode mode, bool triggerFullscreenImmediately)
+    private void SetMode(CaptureMode mode, bool triggerFullscreenImmediately, bool notifyChange = true)
     {
         ExitMarkupStage();
         _activeMode = mode;
@@ -235,7 +258,8 @@ public partial class CaptureOverlayWindow : Window
         HintPill.Visibility = Visibility.Visible;
         Cursor = mode == CaptureMode.Window ? WpfCursors.Hand : WpfCursors.Cross;
 
-        PositionFloatingToolbar();
+        if (notifyChange)
+            ModeOrQuickMarkupChanged?.Invoke(_activeMode, _quickMarkupEnabled);
 
         if (mode == CaptureMode.Fullscreen && triggerFullscreenImmediately)
         {
@@ -261,10 +285,13 @@ public partial class CaptureOverlayWindow : Window
     {
         _isMarkupStage = true;
         _selectionPhysical = physicalCropRect;
+        _selectionCropCache = null;
         _inlineAnnotations.Clear();
         _activeInlineStroke = null;
         _activeInlineShape = null;
+        _activeInlineRedaction = null;
         _resizeHandle = SelectionHandle.None;
+        CancelQuickTextEdit();
 
         SetQuickTool(QuickDrawTool.AdjustFrame);
         HintText.Text = _loc["OverlayHintQuickMarkup"];
@@ -274,17 +301,19 @@ public partial class CaptureOverlayWindow : Window
         QuickColorPanel.Visibility = Visibility.Collapsed;
         QBtnUndo.IsEnabled = false;
 
-        PositionFloatingToolbar();
         RefreshVisuals();
         PositionQuickMarkupBars();
     }
 
     private void ExitMarkupStage()
     {
+        CancelQuickTextEdit();
         _isMarkupStage = false;
+        _selectionCropCache = null;
         _inlineAnnotations.Clear();
         _activeInlineStroke = null;
         _activeInlineShape = null;
+        _activeInlineRedaction = null;
         _resizeHandle = SelectionHandle.None;
         QuickDrawBar.Visibility = Visibility.Collapsed;
         QuickActionBar.Visibility = Visibility.Collapsed;
@@ -294,6 +323,7 @@ public partial class CaptureOverlayWindow : Window
 
     private void SetQuickTool(QuickDrawTool tool)
     {
+        CommitQuickTextEdit();
         _quickTool = tool;
         QBtnPen.IsChecked = tool == QuickDrawTool.Pen;
         QBtnLine.IsChecked = tool == QuickDrawTool.Line;
@@ -301,12 +331,15 @@ public partial class CaptureOverlayWindow : Window
         QBtnRect.IsChecked = tool == QuickDrawTool.Rectangle;
         QBtnEllipse.IsChecked = tool == QuickDrawTool.Ellipse;
         QBtnHighlighter.IsChecked = tool == QuickDrawTool.Highlighter;
+        QBtnText.IsChecked = tool == QuickDrawTool.Text;
+        QBtnBlur.IsChecked = tool == QuickDrawTool.Blur;
         QuickColorPanel.Visibility = Visibility.Collapsed;
 
         Cursor = tool switch
         {
             QuickDrawTool.AdjustFrame => WpfCursors.Arrow,
             QuickDrawTool.Pen or QuickDrawTool.Highlighter => WpfCursors.Pen,
+            QuickDrawTool.Text => WpfCursors.IBeam,
             _ => WpfCursors.Cross
         };
     }
@@ -333,7 +366,6 @@ public partial class CaptureOverlayWindow : Window
         const double gap = 8.0;
         const double pad = 8.0;
 
-        // Vertical Draw Bar: prefer right of selection, flip left or inside if near right monitor edge
         double drawX = selCanvas.Right + gap;
         if (drawX + drawW > ActualWidth - pad)
         {
@@ -345,7 +377,6 @@ public partial class CaptureOverlayWindow : Window
         Canvas.SetLeft(QuickDrawBar, drawX);
         Canvas.SetTop(QuickDrawBar, drawY);
 
-        // Horizontal Action Bar: prefer below bottom-right, flip above or inside if near bottom edge
         double actX = Math.Clamp(selCanvas.Right - actW, pad, Math.Max(pad, ActualWidth - actW - pad));
         double actY = selCanvas.Bottom + gap;
         if (actY + actH > ActualHeight - pad)
@@ -369,6 +400,16 @@ public partial class CaptureOverlayWindow : Window
             Canvas.SetLeft(QuickColorPanel, cx);
             Canvas.SetTop(QuickColorPanel, cy);
         }
+    }
+
+    private BitmapSource GetSelectionCropBase()
+    {
+        if (_selectionCropCache == null || _selectionCropCacheRect != _selectionPhysical)
+        {
+            _selectionCropCache = ScreenCaptureService.CropBitmap(_snapshot.FullScreenBitmap, _selectionPhysical);
+            _selectionCropCacheRect = _selectionPhysical;
+        }
+        return _selectionCropCache;
     }
 
     private WpfPoint GetPhysicalCursorPosition()
@@ -608,16 +649,88 @@ public partial class CaptureOverlayWindow : Window
         _ => WpfCursors.Arrow
     };
 
+    private void BeginQuickTextEdit(WpfPoint canvasPt, WpfPoint cropLocalPt)
+    {
+        CommitQuickTextEdit();
+        _pendingQuickTextLocal = cropLocalPt;
+
+        double fontSizePx = Math.Clamp(_quickThickness * 4.4, 16, 42);
+        var cRect = GetSelectionCanvasRect();
+        double scaleY = cRect.Height / Math.Max(1, _selectionPhysical.Height);
+
+        QuickTextBox.Text = string.Empty;
+        QuickTextBox.Foreground = new SolidColorBrush(_quickColor);
+        QuickTextBox.FontSize = Math.Max(12, fontSizePx * scaleY);
+        QuickTextBox.FontWeight = _settings.TextBold ? FontWeights.Bold : FontWeights.Normal;
+        Canvas.SetLeft(QuickTextBox, Math.Clamp(canvasPt.X - 6, cRect.Left, Math.Max(cRect.Left, cRect.Right - 90)));
+        Canvas.SetTop(QuickTextBox, Math.Clamp(canvasPt.Y - 4, cRect.Top, Math.Max(cRect.Top, cRect.Bottom - 36)));
+        QuickTextBox.Visibility = Visibility.Visible;
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () => QuickTextBox.Focus());
+    }
+
+    private void CommitQuickTextEdit()
+    {
+        if (_committingQuickText || QuickTextBox.Visibility != Visibility.Visible) return;
+        _committingQuickText = true;
+        try
+        {
+            string text = QuickTextBox.Text.TrimEnd();
+            QuickTextBox.Visibility = Visibility.Collapsed;
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                _inlineAnnotations.Add(new TextAnnotation
+                {
+                    Position = _pendingQuickTextLocal,
+                    Text = text,
+                    Color = _quickColor,
+                    FontSize = Math.Clamp(_quickThickness * 4.4, 16, 42),
+                    IsBold = _settings.TextBold,
+                    HasBackgroundPill = _settings.TextBackgroundPill
+                });
+                QBtnUndo.IsEnabled = _inlineAnnotations.Count > 0;
+                _inlineCanvas.InvalidateVisual();
+            }
+        }
+        finally
+        {
+            _committingQuickText = false;
+        }
+    }
+
+    private void CancelQuickTextEdit()
+    {
+        QuickTextBox.Visibility = Visibility.Collapsed;
+    }
+
+    private void QuickTextBox_PreviewKeyDown(object sender, WpfKeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        {
+            CommitQuickTextEdit();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            CancelQuickTextEdit();
+            e.Handled = true;
+        }
+    }
+
+    private void QuickTextBox_LostFocus(object sender, RoutedEventArgs e) => CommitQuickTextEdit();
+
     private void RootGrid_MouseLeftButtonDown(object sender, WpfMouseButtonEventArgs e)
     {
         if (_isMarkupStage)
         {
+            if (QuickTextBox.Visibility == Visibility.Visible)
+                CommitQuickTextEdit();
+
             QuickColorPanel.Visibility = Visibility.Collapsed;
             var canvasPt = e.GetPosition(RootGrid);
             var physPt = GetPhysicalCursorPosition();
             var hit = HitTestSelectionHandles(canvasPt);
 
-            // Resize handles always work regardless of selected drawing tool
             if (hit != SelectionHandle.None && hit != SelectionHandle.Body)
             {
                 _resizeHandle = hit;
@@ -638,9 +751,26 @@ public partial class CaptureOverlayWindow : Window
                     return;
                 }
 
-                // Start inline drawing inside selection
                 var localPt = PhysicalToCropLocal(physPt);
-                if (_quickTool is QuickDrawTool.Pen or QuickDrawTool.Highlighter)
+
+                if (_quickTool == QuickDrawTool.Text)
+                {
+                    BeginQuickTextEdit(canvasPt, localPt);
+                    return;
+                }
+
+                if (_quickTool == QuickDrawTool.Blur)
+                {
+                    _activeInlineRedaction = new RedactionAnnotation
+                    {
+                        Kind = _settings.LastRedactionKind,
+                        Start = localPt,
+                        End = localPt,
+                        Strength = _settings.RedactionStrength
+                    };
+                    _inlineAnnotations.Add(_activeInlineRedaction);
+                }
+                else if (_quickTool is QuickDrawTool.Pen or QuickDrawTool.Highlighter)
                 {
                     bool isHi = _quickTool == QuickDrawTool.Highlighter;
                     _activeInlineStroke = new StrokeAnnotation
@@ -681,15 +811,10 @@ public partial class CaptureOverlayWindow : Window
                 return;
             }
 
-            // Clicking outside selection in AdjustFrame mode starts a fresh selection
             if (_quickTool == QuickDrawTool.AdjustFrame && _activeMode == CaptureMode.Rectangle)
-            {
                 ExitMarkupStage();
-            }
             else
-            {
                 return;
-            }
         }
 
         if (_activeMode == CaptureMode.Fullscreen)
@@ -776,6 +901,13 @@ public partial class CaptureOverlayWindow : Window
                 return;
             }
 
+            if (_activeInlineRedaction != null && RootGrid.IsMouseCaptured)
+            {
+                _activeInlineRedaction.End = PhysicalToCropLocal(physPt);
+                _inlineCanvas.InvalidateVisual();
+                return;
+            }
+
             if (_activeInlineShape != null && RootGrid.IsMouseCaptured)
             {
                 var localPt = PhysicalToCropLocal(physPt);
@@ -802,7 +934,6 @@ public partial class CaptureOverlayWindow : Window
                 return;
             }
 
-            // Hover cursor feedback
             var hit = HitTestSelectionHandles(e.GetPosition(RootGrid));
             if (hit != SelectionHandle.None && hit != SelectionHandle.Body)
             {
@@ -814,6 +945,7 @@ public partial class CaptureOverlayWindow : Window
                 {
                     QuickDrawTool.AdjustFrame => WpfCursors.SizeAll,
                     QuickDrawTool.Pen or QuickDrawTool.Highlighter => WpfCursors.Pen,
+                    QuickDrawTool.Text => WpfCursors.IBeam,
                     _ => WpfCursors.Cross
                 };
             }
@@ -895,7 +1027,6 @@ public partial class CaptureOverlayWindow : Window
 
         _selectionPhysical = new Int32Rect(l, t, Math.Max(minSz, r - l), Math.Max(minSz, b - t));
 
-        // Shift annotations cleanly if top or left edge moved so drawings stay anchored to screen pixels!
         int shiftX = oldX - _selectionPhysical.X;
         int shiftY = oldY - _selectionPhysical.Y;
         if (shiftX != 0 || shiftY != 0)
@@ -919,6 +1050,15 @@ public partial class CaptureOverlayWindow : Window
                 if (dx * dx + dy * dy < 9.0)
                     _inlineAnnotations.Remove(_activeInlineShape);
                 _activeInlineShape = null;
+                QBtnUndo.IsEnabled = _inlineAnnotations.Count > 0;
+                _inlineCanvas.InvalidateVisual();
+            }
+            if (_activeInlineRedaction != null)
+            {
+                var r = _activeInlineRedaction.NormalizedRect;
+                if (r.Width < 4 || r.Height < 4)
+                    _inlineAnnotations.Remove(_activeInlineRedaction);
+                _activeInlineRedaction = null;
                 QBtnUndo.IsEnabled = _inlineAnnotations.Count > 0;
                 _inlineCanvas.InvalidateVisual();
             }
@@ -983,11 +1123,11 @@ public partial class CaptureOverlayWindow : Window
     private void CompleteQuickMarkup(CaptureOverlayOutcome outcome)
     {
         if (!_isMarkupStage) return;
-        var baseCrop = ScreenCaptureService.CropBitmap(_snapshot.FullScreenBitmap, _selectionPhysical);
+        CommitQuickTextEdit();
+        var baseCrop = GetSelectionCropBase();
 
         if (outcome == CaptureOverlayOutcome.QuickOpenEditor)
         {
-            // Keep base image + vector annotations separate so they remain editable in MainWindow!
             CapturedImage = baseCrop;
         }
         else
@@ -1020,6 +1160,9 @@ public partial class CaptureOverlayWindow : Window
 
     private void Window_PreviewKeyDown(object sender, WpfKeyEventArgs e)
     {
+        if (QuickTextBox.Visibility == Visibility.Visible && QuickTextBox.IsKeyboardFocusWithin)
+            return;
+
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
 
         if (_isMarkupStage)
@@ -1085,6 +1228,7 @@ public partial class CaptureOverlayWindow : Window
     private void BtnToggleQuickMarkup_Click(object sender, RoutedEventArgs e)
     {
         _quickMarkupEnabled = BtnToggleQuickMarkup.IsChecked == true;
+        ModeOrQuickMarkupChanged?.Invoke(_activeMode, _quickMarkupEnabled);
         if (!_quickMarkupEnabled && _isMarkupStage)
         {
             CompleteQuickMarkup(CaptureOverlayOutcome.QuickCopy);
@@ -1100,6 +1244,8 @@ public partial class CaptureOverlayWindow : Window
     private void QToolRect_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Rectangle);
     private void QToolEllipse_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Ellipse);
     private void QToolHighlighter_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Highlighter);
+    private void QToolText_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Text);
+    private void QToolBlur_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Blur);
 
     private void QBtnColor_Click(object sender, RoutedEventArgs e)
     {
@@ -1114,6 +1260,7 @@ public partial class CaptureOverlayWindow : Window
         if (sender is FrameworkElement fe && double.TryParse(fe.Tag?.ToString(), out double sz))
         {
             _quickThickness = sz;
+            _settings.QuickMarkupThickness = sz;
             QSizeS.IsChecked = sz <= 3.5;
             QSizeM.IsChecked = sz > 3.5 && sz < 7;
             QSizeL.IsChecked = sz >= 7;
@@ -1127,6 +1274,7 @@ public partial class CaptureOverlayWindow : Window
 
     private void CancelCapture()
     {
+        CancelQuickTextEdit();
         if (_isDraggingSelection || RootGrid.IsMouseCaptured)
         {
             _isDraggingSelection = false;
@@ -1138,7 +1286,6 @@ public partial class CaptureOverlayWindow : Window
         Close();
     }
 
-    // Lightweight inline renderer directly synchronized to physical selection coordinates
     private sealed class InlineMarkupCanvas : FrameworkElement
     {
         private readonly CaptureOverlayWindow _owner;
@@ -1161,16 +1308,17 @@ public partial class CaptureOverlayWindow : Window
             double scaleX = cRect.Width / Math.Max(1, _owner._selectionPhysical.Width);
             double scaleY = cRect.Height / Math.Max(1, _owner._selectionPhysical.Height);
 
-            // 1. Render inline annotations clipped cleanly inside the selection rectangle
+            bool hasRedactions = _owner._inlineAnnotations.Any(a => a is RedactionAnnotation);
+            BitmapSource? cropBase = hasRedactions ? _owner.GetSelectionCropBase() : null;
+
             dc.PushClip(new RectangleGeometry(cRect));
             dc.PushTransform(new TranslateTransform(cRect.X, cRect.Y));
             dc.PushTransform(new ScaleTransform(scaleX, scaleY));
-            AnnotationRenderer.RenderAll(dc, _owner._inlineAnnotations);
+            AnnotationRenderer.RenderAll(dc, _owner._inlineAnnotations, cropBase);
             dc.Pop();
             dc.Pop();
             dc.Pop();
 
-            // 2. Render 8 crisp resize handles on selection frame
             var handlePen = new MediaPen(new SolidColorBrush(MediaColor.FromRgb(0x2F, 0x4B, 0xE0)), 1.8);
             foreach (var (_, pt) in GetCanvasSelectionHandles(cRect))
             {

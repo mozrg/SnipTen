@@ -310,6 +310,57 @@
                             </StackPanel>
                         </ToggleButton>
 
+                        <!-- Text Tool -->
+                        <ToggleButton x:Name="BtnToolText"
+                                      Style="{StaticResource ToolToggleButtonStyle}"
+                                      ToolTip="{DynamicResource ToolText}"
+                                      Margin="2,0,0,0"
+                                      Click="BtnToolText_Click"
+                                      MouseRightButtonUp="BtnToolText_RightClick">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Grid>
+                                    <Path Data="{StaticResource IconText}"
+                                          Stroke="{DynamicResource TextPrimaryBrush}"
+                                          StrokeThickness="1.8"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          Width="16" Height="16" Stretch="Uniform"/>
+                                    <Ellipse x:Name="TextColorDot"
+                                             Width="7" Height="7"
+                                             Fill="#FFEF4444"
+                                             Stroke="{DynamicResource ToolbarBgBrush}"
+                                             StrokeThickness="1"
+                                             HorizontalAlignment="Right"
+                                             VerticalAlignment="Bottom"
+                                             Margin="0,0,-2,-2"/>
+                                </Grid>
+                                <Path Data="{StaticResource IconChevronDown}"
+                                      Stroke="{DynamicResource TextSecondaryBrush}"
+                                      StrokeThickness="1.4"
+                                      Width="8" Height="8" Stretch="Uniform"
+                                      Margin="5,1,0,0"/>
+                            </StackPanel>
+                        </ToggleButton>
+
+                        <!-- Blur / Pixelate Redaction Tool -->
+                        <ToggleButton x:Name="BtnToolBlur"
+                                      Style="{StaticResource ToolToggleButtonStyle}"
+                                      ToolTip="{DynamicResource ToolBlur}"
+                                      Margin="2,0,0,0"
+                                      Click="BtnToolBlur_Click"
+                                      MouseRightButtonUp="BtnToolBlur_RightClick">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="{StaticResource IconBlur}"
+                                      Fill="{DynamicResource TextPrimaryBrush}"
+                                      Width="16" Height="16" Stretch="Uniform"/>
+                                <Path Data="{StaticResource IconChevronDown}"
+                                      Stroke="{DynamicResource TextSecondaryBrush}"
+                                      StrokeThickness="1.4"
+                                      Width="8" Height="8" Stretch="Uniform"
+                                      Margin="5,1,0,0"/>
+                            </StackPanel>
+                        </ToggleButton>
+
                         <!-- Eraser -->
                         <ToggleButton x:Name="BtnToolEraser"
                                       Style="{StaticResource ToolToggleButtonStyle}"
@@ -709,6 +760,87 @@
                         </Border>
                     </Popup>
 
+                    <!-- POPUP: TEXT FLYOUT -->
+                    <Popup x:Name="PopupText"
+                           PlacementTarget="{Binding ElementName=BtnToolText}"
+                           Placement="Bottom"
+                           VerticalOffset="6"
+                           StaysOpen="False"
+                           AllowsTransparency="True"
+                           PopupAnimation="Fade"
+                           Closed="ToolPopup_Closed">
+                        <Border Background="{DynamicResource FlyoutBgBrush}"
+                                BorderBrush="{DynamicResource FlyoutBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="14"
+                                Width="256"
+                                TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
+                                TextElement.FontFamily="Segoe UI">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="20" ShadowDepth="6" Opacity="0.42" Color="#000000"/>
+                            </Border.Effect>
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource FlyoutTextTitle}" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8"/>
+                                <WrapPanel x:Name="TextSwatchesPanel" Margin="0,0,0,10"/>
+                                <Grid Margin="0,0,0,4">
+                                    <TextBlock Text="{DynamicResource FlyoutTextSize}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
+                                    <TextBlock x:Name="TextSizeValueText" HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
+                                </Grid>
+                                <Slider x:Name="SliderTextSize" Style="{StaticResource FluentSliderStyle}" Minimum="12" Maximum="72" Value="24" ValueChanged="SliderTextSize_ValueChanged"/>
+                                <Grid Margin="0,10,0,4">
+                                    <TextBlock Text="{DynamicResource FlyoutTextBold}" VerticalAlignment="Center" FontSize="12.5"/>
+                                    <CheckBox x:Name="ToggleTextBold" Style="{StaticResource FluentToggleSwitchStyle}" HorizontalAlignment="Right" Click="TextOptions_Click"/>
+                                </Grid>
+                                <Grid Margin="0,6,0,6">
+                                    <TextBlock Text="{DynamicResource FlyoutTextBg}" VerticalAlignment="Center" FontSize="12.5"/>
+                                    <CheckBox x:Name="ToggleTextBg" Style="{StaticResource FluentToggleSwitchStyle}" HorizontalAlignment="Right" Click="TextOptions_Click"/>
+                                </Grid>
+                                <TextBlock Text="{DynamicResource FlyoutTextHint}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11.5" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+
+                    <!-- POPUP: BLUR / PIXELATE FLYOUT -->
+                    <Popup x:Name="PopupBlur"
+                           PlacementTarget="{Binding ElementName=BtnToolBlur}"
+                           Placement="Bottom"
+                           VerticalOffset="6"
+                           StaysOpen="False"
+                           AllowsTransparency="True"
+                           PopupAnimation="Fade"
+                           Closed="ToolPopup_Closed">
+                        <Border Background="{DynamicResource FlyoutBgBrush}"
+                                BorderBrush="{DynamicResource FlyoutBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="14"
+                                Width="252"
+                                TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
+                                TextElement.FontFamily="Segoe UI">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="20" ShadowDepth="6" Opacity="0.42" Color="#000000"/>
+                            </Border.Effect>
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource FlyoutBlurTitle}" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,10"/>
+                                <UniformGrid Columns="2" Margin="0,0,0,12">
+                                    <ToggleButton x:Name="BtnRedactPixelate" Style="{StaticResource ToolToggleButtonStyle}" Margin="0,0,4,0" Click="RedactKind_Click" Tag="Pixelate">
+                                        <TextBlock Text="{DynamicResource FlyoutBlurPixelate}" FontSize="12.5"/>
+                                    </ToggleButton>
+                                    <ToggleButton x:Name="BtnRedactBlur" Style="{StaticResource ToolToggleButtonStyle}" Margin="4,0,0,0" Click="RedactKind_Click" Tag="Blur">
+                                        <TextBlock Text="{DynamicResource FlyoutBlurSmooth}" FontSize="12.5"/>
+                                    </ToggleButton>
+                                </UniformGrid>
+                                <Grid Margin="0,0,0,4">
+                                    <TextBlock Text="{DynamicResource FlyoutBlurStrength}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
+                                    <TextBlock x:Name="BlurStrengthValueText" HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
+                                </Grid>
+                                <Slider x:Name="SliderBlurStrength" Style="{StaticResource FluentSliderStyle}" Minimum="4" Maximum="30" Value="12" ValueChanged="SliderBlurStrength_ValueChanged"/>
+                                <TextBlock Text="{DynamicResource FlyoutBlurHint}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11.5" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+
                     <!-- POPUP: ERASER FLYOUT -->
                     <Popup x:Name="PopupEraser"
                            PlacementTarget="{Binding ElementName=BtnToolEraser}"
@@ -816,11 +948,32 @@
                                 <Border.Effect>
                                     <DropShadowEffect BlurRadius="22" ShadowDepth="4" Opacity="0.32" Color="#000000"/>
                                 </Border.Effect>
-                                <controls:AnnotationCanvas x:Name="EditorCanvas">
-                                    <controls:AnnotationCanvas.LayoutTransform>
-                                        <ScaleTransform x:Name="CanvasScaleTransform" ScaleX="1" ScaleY="1"/>
-                                    </controls:AnnotationCanvas.LayoutTransform>
-                                </controls:AnnotationCanvas>
+                                <Grid>
+                                    <controls:AnnotationCanvas x:Name="EditorCanvas">
+                                        <controls:AnnotationCanvas.LayoutTransform>
+                                            <ScaleTransform x:Name="CanvasScaleTransform" ScaleX="1" ScaleY="1"/>
+                                        </controls:AnnotationCanvas.LayoutTransform>
+                                    </controls:AnnotationCanvas>
+
+                                    <!-- Live Inline Text Input Overlay in Image Coordinate Space -->
+                                    <Canvas x:Name="InlineTextOverlayCanvas" Visibility="Collapsed">
+                                        <Canvas.LayoutTransform>
+                                            <ScaleTransform ScaleX="{Binding ScaleX, ElementName=CanvasScaleTransform}"
+                                                            ScaleY="{Binding ScaleY, ElementName=CanvasScaleTransform}"/>
+                                        </Canvas.LayoutTransform>
+                                        <TextBox x:Name="InlineTextBox"
+                                                 AcceptsReturn="True"
+                                                 MinWidth="80"
+                                                 Background="#66000000"
+                                                 BorderBrush="#FF60CDFF"
+                                                 BorderThickness="1.5"
+                                                 CaretBrush="#FFFFFFFF"
+                                                 Padding="6,3"
+                                                 FontFamily="Segoe UI"
+                                                 PreviewKeyDown="InlineTextBox_PreviewKeyDown"
+                                                 LostFocus="InlineTextBox_LostFocus"/>
+                                    </Canvas>
+                                </Grid>
                             </Border>
                         </Grid>
                     </ScrollViewer>
