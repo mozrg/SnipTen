@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version number (e.g. 1.0.0)'
+        description: 'Version number (e.g. 1.0.2)'
         required: true
-        default: '1.0.0'
+        default: '1.0.2'
 
 permissions:
   contents: write
@@ -40,6 +40,27 @@ jobs:
           echo "version=$v" >> $env:GITHUB_OUTPUT
           echo "tag=$tag" >> $env:GITHUB_OUTPUT
 
+      - name: Extract Release Notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $lines = Get-Content -Path "CHANGELOG.md" -Encoding UTF8
+          $capturing = $false
+          $out = New-Object System.Collections.Generic.List[string]
+          foreach ($line in $lines) {
+            if ($line -match '^##\s+(v[^\s]+)') {
+              if ($capturing) { break }
+              if ($Matches[1] -eq $tag) { $capturing = $true; continue }
+            } elseif ($capturing) {
+              $out.Add($line)
+            }
+          }
+          $notes = ($out -join "`n").Trim()
+          if ([string]::IsNullOrWhiteSpace($notes)) {
+            $notes = "Обновление SnipTen $tag."
+          }
+          Set-Content -Path "release_notes.md" -Value $notes -Encoding UTF8
+
       - name: Build SnipTen & SnipTenSetup
         shell: pwsh
         run: .\build-release.ps1 -Version "${{ steps.ver.outputs.version }}"
@@ -49,7 +70,38 @@ jobs:
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: SnipTen ${{ steps.ver.outputs.tag }}
-          generate_release_notes: true
+          body_path: release_notes.md
           files: |
             release/SnipTenSetup.exe
             release/SnipTen.exe
+
+      - name: Sync Past Releases Notes from CHANGELOG.md
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $lines = Get-Content -Path "CHANGELOG.md" -Encoding UTF8
+          $sections = @{}
+          $cur = $null
+          foreach ($line in $lines) {
+            if ($line -match '^##\s+(v[^\s]+)') {
+              $cur = $Matches[1]
+              $sections[$cur] = New-Object System.Collections.Generic.List[string]
+            } elseif ($null -ne $cur) {
+              $sections[$cur].Add($line)
+            }
+          }
+          foreach ($key in $sections.Keys) {
+            if ($key -eq "${{ steps.ver.outputs.tag }}") { continue }
+            $body = ($sections[$key] -join "`n").Trim()
+            if ([string]::IsNullOrWhiteSpace($body)) { continue }
+            $tmp = "notes_$key.md"
+            Set-Content -Path $tmp -Value $body -Encoding UTF8
+            gh release edit $key --repo "${{ github.repository }}" --notes-file $tmp 2>$null
+            if ($LASTEXITCODE -eq 0) {
+              Write-Host "Synced release notes for $key"
+            } else {
+              Write-Host "Skipped $key (release not found or unchanged)"
+            }
+          }
+          exit 0

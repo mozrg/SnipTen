@@ -33,12 +33,26 @@ internal sealed class PreConfigHotkey
         if (vk is >= 0x41 and <= 0x5A) return ((char)vk).ToString();
         if (vk is >= 0x30 and <= 0x39) return ((char)vk).ToString();
         if (vk is >= 0x70 and <= 0x87) return $"F{vk - 0x6F}";
+        if (vk is >= 0x60 and <= 0x69) return $"Num{vk - 0x60}";
         return vk switch
         {
-            0x2C => "PrtSc",
-            0x20 => "Space",
+            0x08 => "Backspace",
             0x09 => "Tab",
+            0x0D => "Enter",
+            0x13 => "Pause",
+            0x14 => "CapsLock",
+            0x1B => "Esc",
+            0x20 => "Space",
+            0x21 => "PgUp",
+            0x22 => "PgDn",
+            0x23 => "End",
+            0x24 => "Home",
+            0x2C => "PrtSc",
             0x2D => "Insert",
+            0x2E => "Delete",
+            0x5D => "Menu",
+            0x90 => "NumLock",
+            0x91 => "ScrollLock",
             _ => System.Windows.Input.KeyInterop.KeyFromVirtualKey(vk).ToString()
         };
     }

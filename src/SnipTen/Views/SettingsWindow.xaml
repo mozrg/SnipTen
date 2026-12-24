@@ -144,6 +144,10 @@
                                       VerticalAlignment="Center" SelectionChanged="SettingsControl_Changed">
                                 <ComboBoxItem Content="Русский" Tag="ru"/>
                                 <ComboBoxItem Content="English" Tag="en"/>
+                                <ComboBoxItem Content="Українська" Tag="uk"/>
+                                <ComboBoxItem Content="Deutsch" Tag="de"/>
+                                <ComboBoxItem Content="Español" Tag="es"/>
+                                <ComboBoxItem Content="Français" Tag="fr"/>
                             </ComboBox>
                         </Grid>
                     </Border>

@@ -50,25 +50,58 @@
                 </Button>
             </Grid>
 
-            <!-- Split Preview + Controls -->
+            <!-- Split GPU-Accelerated Live Preview + Controls -->
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="290"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Left Live Preview -->
+                <!-- Left Live Preview: 100% GPU-composed XAML Viewbox (ZERO RenderTargetBitmap allocations during slider drags!) -->
                 <Border Grid.Column="0"
                         Background="{DynamicResource CanvasBgBrush}"
                         BorderBrush="{DynamicResource DividerBrush}"
                         BorderThickness="0,1,1,0"
                         Padding="22">
                     <Grid>
-                        <Image x:Name="PreviewImage"
-                               Stretch="Uniform"
-                               RenderOptions.BitmapScalingMode="HighQuality"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"/>
+                        <Viewbox Stretch="Uniform"
+                                 StretchDirection="Both"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center">
+                            <Grid x:Name="PreviewStageRoot" ClipToBounds="True">
+                                <!-- Background Backdrop -->
+                                <Border x:Name="PreviewBackdrop"/>
+
+                                <!-- Centered Framed Image + Separate Hardware Shadow Silhouette -->
+                                <Grid x:Name="PreviewImageContainer"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center">
+                                    <!-- Shadow-only silhouette behind image so screenshot stays sharp & sliders stay 120 FPS -->
+                                    <Border x:Name="PreviewShadowBox"
+                                            Background="#FF181818"
+                                            CornerRadius="14"
+                                            IsHitTestVisible="False">
+                                        <Border.Effect>
+                                            <DropShadowEffect x:Name="PreviewDropShadow"
+                                                              Color="#000000"
+                                                              Direction="270"
+                                                              ShadowDepth="12"
+                                                              BlurRadius="28"
+                                                              Opacity="0.4"
+                                                              RenderingBias="Performance"/>
+                                        </Border.Effect>
+                                    </Border>
+
+                                    <!-- Clipped Rounded Screenshot via Rectangle + ImageBrush -->
+                                    <Rectangle x:Name="PreviewScreenshotRect"
+                                               RadiusX="14"
+                                               RadiusY="14"
+                                               Stroke="#28FFFFFF"
+                                               StrokeThickness="1"/>
+                                </Grid>
+                            </Grid>
+                        </Viewbox>
+
                         <Border Background="#CC181818"
                                 CornerRadius="6"
                                 Padding="9,4"

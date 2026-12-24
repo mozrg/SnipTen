@@ -1,5 +1,7 @@
+using System.Text;
 using System.Text.Json.Serialization;
 using System.Windows.Input;
+using SnipTen.Native;
 
 namespace SnipTen.Models;
 
@@ -46,6 +48,12 @@ public sealed class HotkeyBinding
         return string.Join(" + ", parts);
     }
 
+    public static bool IsModifierVirtualKey(uint vk) => vk is
+        NativeMethods.VK_CONTROL or NativeMethods.VK_LCONTROL or NativeMethods.VK_RCONTROL or
+        NativeMethods.VK_SHIFT or NativeMethods.VK_LSHIFT or NativeMethods.VK_RSHIFT or
+        NativeMethods.VK_MENU or NativeMethods.VK_LMENU or NativeMethods.VK_RMENU or
+        NativeMethods.VK_LWIN or NativeMethods.VK_RWIN;
+
     public static bool IsModifierKey(Key key) => key is
         Key.LeftCtrl or Key.RightCtrl or
         Key.LeftShift or Key.RightShift or
@@ -69,6 +77,18 @@ public sealed class HotkeyBinding
         };
     }
 
+    public static string FormatModifiersPreview(bool ctrl, bool alt, bool shift, bool win, string promptText)
+    {
+        var parts = new List<string>(5);
+        if (ctrl) parts.Add("Ctrl");
+        if (alt) parts.Add("Alt");
+        if (shift) parts.Add("Shift");
+        if (win) parts.Add("Win");
+        if (parts.Count == 0) return promptText;
+        parts.Add("...");
+        return string.Join(" + ", parts);
+    }
+
     public static string FormatVirtualKeyName(int vk)
     {
         if (vk is >= 0x41 and <= 0x5A) return ((char)vk).ToString();
@@ -76,25 +96,51 @@ public sealed class HotkeyBinding
         if (vk is >= 0x70 and <= 0x87) return $"F{vk - 0x6F}";
         if (vk is >= 0x60 and <= 0x69) return $"Num{vk - 0x60}";
 
-        return vk switch
+        string? known = vk switch
         {
-            0x2C => "PrtSc",
-            0x20 => "Space",
+            0x08 => "Backspace",
             0x09 => "Tab",
             0x0D => "Enter",
             0x13 => "Pause",
-            0x2D => "Insert",
-            0x2E => "Delete",
-            0x24 => "Home",
-            0x23 => "End",
+            0x14 => "CapsLock",
+            0x1B => "Esc",
+            0x20 => "Space",
             0x21 => "PgUp",
             0x22 => "PgDn",
+            0x23 => "End",
+            0x24 => "Home",
             0x25 => "Left",
             0x26 => "Up",
             0x27 => "Right",
             0x28 => "Down",
+            0x2C => "PrtSc",
+            0x2D => "Insert",
+            0x2E => "Delete",
+            0x5D => "Menu",
+            0x6A => "Num*",
+            0x6B => "Num+",
+            0x6D => "Num-",
+            0x6E => "Num.",
+            0x6F => "Num/",
+            0x90 => "NumLock",
+            0x91 => "ScrollLock",
+            0xA6 => "BrowserBack",
+            0xA7 => "BrowserFwd",
+            0xA8 => "BrowserRefresh",
+            0xAC => "BrowserHome",
+            0xAD => "VolMute",
+            0xAE => "VolDown",
+            0xAF => "VolUp",
+            0xB0 => "MediaNext",
+            0xB1 => "MediaPrev",
+            0xB2 => "MediaStop",
+            0xB3 => "MediaPlay",
+            0xB4 => "Mail",
+            0xB5 => "Media",
+            0xB6 => "App1",
+            0xB7 => "App2",
             0xBA => ";",
-            0xBB => "+",
+            0xBB => "=",
             0xBC => ",",
             0xBD => "-",
             0xBE => ".",
@@ -104,12 +150,26 @@ public sealed class HotkeyBinding
             0xDC => "\\",
             0xDD => "]",
             0xDE => "'",
-            0x6A => "Num*",
-            0x6B => "Num+",
-            0x6D => "Num-",
-            0x6E => "Num.",
-            0x6F => "Num/",
-            _ => KeyInterop.KeyFromVirtualKey(vk).ToString()
+            _ => null
         };
+
+        if (known != null) return known;
+
+        // Win32 scan-code fallback for any exotic international / hardware key
+        try
+        {
+            uint scan = NativeMethods.MapVirtualKey((uint)vk, 0);
+            if (scan != 0)
+            {
+                var sb = new StringBuilder(64);
+                int len = NativeMethods.GetKeyNameText((int)(scan << 16), sb, sb.Capacity);
+                if (len > 0)
+                    return sb.ToString();
+            }
+        }
+        catch { }
+
+        var wpfKey = KeyInterop.KeyFromVirtualKey(vk);
+        return wpfKey != Key.None ? wpfKey.ToString() : $"Key 0x{vk:X2}";
     }
 }

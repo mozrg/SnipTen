@@ -695,11 +695,11 @@ public partial class App : WpfApplication
             _localization,
             _theme,
             _updateService,
+            _keyboardHook,
             OnSettingsLiveChanged,
             ShowUpdateWindow,
             OnResetLayoutRequested,
-            OnResetAllSettingsRequested,
-            suppressed => _keyboardHook.IsSuppressed = suppressed);
+            OnResetAllSettingsRequested);
 
         if (_mainWindow?.IsVisible == true)
             _settingsWindow.Owner = _mainWindow;

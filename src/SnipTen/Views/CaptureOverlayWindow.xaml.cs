@@ -279,6 +279,8 @@ public partial class CaptureOverlayWindow : Window
         Focus();
         PositionFloatingToolbar();
         SetMode(_activeMode, triggerFullscreenImmediately: false, notifyChange: false);
+        if (_loupeEnabled)
+            UpdateLoupeAtCursor();
     }
 
     private void BuildQuickColorSwatches()
@@ -1573,8 +1575,8 @@ public partial class CaptureOverlayWindow : Window
 
     private void BtnToggleLoupe_Click(object sender, RoutedEventArgs e)
     {
+        // Toggles loupe for this capture session only — never silently overwrites Settings.ShowMagnifierLoupe!
         _loupeEnabled = BtnToggleLoupe.IsChecked == true;
-        _settings.ShowMagnifierLoupe = _loupeEnabled;
         if (!_loupeEnabled)
             LoupeCard.Visibility = Visibility.Collapsed;
         else

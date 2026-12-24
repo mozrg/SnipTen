@@ -4,10 +4,14 @@ using System.Text.Json;
 
 namespace SnipTen.Services;
 
-public sealed record TranslationLanguageOption(string Code, string NameRu, string NameEn)
+public sealed record TranslationLanguageOption(string Code, string NameRu, string NameEn, string NameNative)
 {
-    public string GetDisplayName(string uiLang) =>
-        uiLang.Equals("en", StringComparison.OrdinalIgnoreCase) ? NameEn : NameRu;
+    public string GetDisplayName(string uiLang) => uiLang.ToLowerInvariant() switch
+    {
+        "ru" => NameRu,
+        "en" => NameEn,
+        _ => $"{NameNative} ({Code.ToUpperInvariant()})"
+    };
 }
 
 public sealed record TranslationOutcome(
@@ -30,18 +34,18 @@ public static class TranslationService
 
     public static IReadOnlyList<TranslationLanguageOption> SupportedTargetLanguages { get; } =
     [
-        new("ru", "Русский", "Russian"),
-        new("en", "Английский", "English"),
-        new("uk", "Украинский", "Ukrainian"),
-        new("de", "Немецкий", "German"),
-        new("fr", "Французский", "French"),
-        new("es", "Испанский", "Spanish"),
-        new("it", "Итальянский", "Italian"),
-        new("pl", "Польский", "Polish"),
-        new("tr", "Турецкий", "Turkish"),
-        new("zh-CN", "Китайский", "Chinese"),
-        new("ja", "Японский", "Japanese"),
-        new("ko", "Корейский", "Korean")
+        new("ru", "Русский", "Russian", "Русский"),
+        new("en", "Английский", "English", "English"),
+        new("uk", "Украинский", "Ukrainian", "Українська"),
+        new("de", "Немецкий", "German", "Deutsch"),
+        new("fr", "Французский", "French", "Français"),
+        new("es", "Испанский", "Spanish", "Español"),
+        new("it", "Итальянский", "Italian", "Italiano"),
+        new("pl", "Польский", "Polish", "Polski"),
+        new("tr", "Турецкий", "Turkish", "Türkçe"),
+        new("zh-CN", "Китайский", "Chinese", "中文"),
+        new("ja", "Японский", "Japanese", "日本語"),
+        new("ko", "Корейский", "Korean", "한국어")
     ];
 
     public static string NormalizeLanguageCode(string? tag)
@@ -70,9 +74,11 @@ public static class TranslationService
             return savedTarget;
         }
 
-        if (source == "ru") return "en";
-        if (source == "en") return uiLanguage.Equals("en", StringComparison.OrdinalIgnoreCase) ? "es" : "ru";
-        return uiLanguage.Equals("en", StringComparison.OrdinalIgnoreCase) ? "en" : "ru";
+        string ui = NormalizeLanguageCode(uiLanguage);
+        if (source == ui) return ui == "en" ? "es" : "en";
+        if (SupportedTargetLanguages.Any(l => l.Code.Equals(ui, StringComparison.OrdinalIgnoreCase)))
+            return ui;
+        return source == "en" ? "ru" : "en";
     }
 
     public static string GetLanguageShortLabel(string code)

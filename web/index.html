@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SnipTen — Быстрые скриншоты, разметка, OCR и QR-сканер для Windows 10</title>
-  <meta name="description" content="Нативное приложение для скриншотов на Windows 10: быстрая разметка на экране, автоскрытие личных данных через OCR, красивый экспорт, линейка в пикселях, зум-лупа, чтение QR-кодов и перевод текста.">
+  <meta name="description" content="Нативное приложение для скриншотов на Windows 10: быстрая разметка на экране, автоскрытие личных данных через OCR, красивый экспорт, линейка в пикселях, зум-лупа, чтение QR-кодов, любые горячие клавиши и 6 языков.">
   <meta property="og:title" content="SnipTen — Скриншоты и редактор для Windows 10">
-  <meta property="og:description" content="Реальные возможности SnipTen: быстрая разметка, автоскрытие почты/телефонов/карт, красивый экспорт, линейка, QR-сканер и офлайн-OCR с переводом.">
+  <meta property="og:description" content="Реальные возможности SnipTen: быстрая разметка, автоскрытие почты/телефонов/карт, красивый экспорт, линейка, QR-сканер, офлайн-OCR с переводом и 6 языков.">
   <meta property="og:type" content="website">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -37,7 +37,23 @@
       </nav>
 
       <div class="header-actions">
-        <button id="langToggle" class="icon-pill" type="button" aria-label="Переключить язык">EN</button>
+        <div class="lang-picker" id="langPicker">
+          <button id="langToggle" class="icon-pill lang-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Выбрать язык">
+            <span id="langCurrentCode">RU</span>
+            <svg class="lang-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </button>
+          <ul id="langMenu" class="lang-menu" role="listbox" aria-label="Язык интерфейса" hidden>
+            <li><button type="button" role="option" data-lang="ru" aria-selected="true"><span class="lang-code">RU</span><span>Русский</span></button></li>
+            <li><button type="button" role="option" data-lang="en" aria-selected="false"><span class="lang-code">EN</span><span>English</span></button></li>
+            <li><button type="button" role="option" data-lang="uk" aria-selected="false"><span class="lang-code">UK</span><span>Українська</span></button></li>
+            <li><button type="button" role="option" data-lang="de" aria-selected="false"><span class="lang-code">DE</span><span>Deutsch</span></button></li>
+            <li><button type="button" role="option" data-lang="es" aria-selected="false"><span class="lang-code">ES</span><span>Español</span></button></li>
+            <li><button type="button" role="option" data-lang="fr" aria-selected="false"><span class="lang-code">FR</span><span>Français</span></button></li>
+          </ul>
+        </div>
+
         <button id="themeToggle" class="icon-pill" type="button" aria-label="Переключить тему">
           <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
@@ -58,7 +74,7 @@
         <div class="hero-copy">
           <div class="version-strip">
             <span class="version-dot" aria-hidden="true"></span>
-            <span id="heroReleaseLabel">Версия 1.0.1 для Windows 10 и 11 (x64)</span>
+            <span id="heroReleaseLabel">Версия 1.0.2 для Windows 10 и 11 (x64)</span>
           </div>
 
           <h1 data-i18n="heroTitle">Скриншоты на Windows 10 без лишнего груза</h1>
@@ -85,11 +101,11 @@
           </div>
 
           <p class="hero-meta">
-            <span data-i18n="heroMetaReq">Бесплатно, открытый код на GitHub, установка без прав администратора. Настройка прямо в установщике.</span>
+            <span data-i18n="heroMetaReq">Бесплатно, открытый код на GitHub, 6 языков интерфейса, установка без прав администратора.</span>
           </p>
         </div>
 
-        <!-- Real SnipTen v1.0.1 Screenshot Switcher (ZERO fake UI!) -->
+        <!-- Real SnipTen Screenshot Switcher -->
         <div class="hero-stage" aria-label="Реальные скриншоты SnipTen">
           <div class="stage-topbar">
             <div class="stage-mode-pill" role="tablist" aria-label="Экраны SnipTen">
@@ -133,18 +149,18 @@
           <span class="metric-desc" data-i18n="metricFormats">форматов экспорта: PNG, JPEG, PDF, ICO, TIFF, BMP, GIF</span>
         </div>
         <div class="metric-item">
-          <strong class="metric-val">12</strong>
-          <span class="metric-desc" data-i18n="metricTranslate">языков перевода распознанного текста в окне OCR</span>
+          <strong class="metric-val">6 / 12</strong>
+          <span class="metric-desc" data-i18n="metricLangs">языков интерфейса и 12 языков перевода в окне OCR</span>
         </div>
       </div>
     </section>
 
-    <!-- Real Application Showcase (Actual Screenshots of SnipTen v1.0.1) -->
+    <!-- Real Application Showcase -->
     <section id="showcase" class="section-block">
       <div class="container">
         <div class="section-head">
           <h2 data-i18n="showHeading">Как SnipTen выглядит и работает на самом деле</h2>
-          <p data-i18n="showSub">Все изображения ниже — настоящие снимки окон SnipTen v1.0.1 на Windows 10, без рисованных макетов и приукрашивания.</p>
+          <p data-i18n="showSub">Все изображения ниже — настоящие снимки окон SnipTen на Windows 10, без рисованных макетов и приукрашивания.</p>
         </div>
 
         <div class="showcase-list">
@@ -170,7 +186,7 @@
           <article class="showcase-row is-reversed">
             <div class="showcase-text">
               <h3 data-i18n="s2Title">Красивый экспорт для постов, GitHub и презентаций</h3>
-              <p data-i18n="s2Body">Кнопка оформления оборачивает готовый снимок в аккуратную рамку: выберите градиент или прозрачный фон, настройте отступы, скругление углов, мягкую тень и пропорции (Авто, 16:9, 4:3 или 1:1). Само содержимое скриншота не размывается и остаётся чётким.</p>
+              <p data-i18n="s2Body">Кнопка оформления оборачивает готовый снимок в аккуратную рамку: выберите градиент или прозрачный фон, настройте отступы, скругление углов, мягкую тень и пропорции (Авто, 16:9, 4:3 или 1:1) с мгновенным плавным предпросмотром без задержек. Само содержимое скриншота остаётся чётким.</p>
               <div class="hotkey-list">
                 <span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> <em data-i18n="hkBeautify">Открыть оформление</em></span>
               </div>
@@ -186,7 +202,7 @@
           <article class="showcase-row">
             <div class="showcase-text">
               <h3 data-i18n="s3Title">Линейка в пикселях, зум-лупа и быстрая разметка на экране</h3>
-              <p data-i18n="s3Body">Измеряйте расстояния в пикселях (ширина, высота, диагональ и привязка по Shift) прямо поверх экрана или внутри редактора. При выделении области рядом с курсором работает пиксельная лупа с приближением и отдалением на колёсико мыши и копированием HEX-цвета по клавише C. А режим быстрой разметки позволяет рисовать стрелки, текст и размытие сразу на экране до копирования.</p>
+              <p data-i18n="s3Body">Измеряйте расстояния в пикселях (ширина, высота, диагональ и привязка по Shift) прямо поверх экрана или внутри редактора. При выделении области рядом с курсором сразу появляется пиксельная лупа с приближением на колёсико мыши и копированием HEX-цвета по клавише C. Режим быстрой разметки позволяет рисовать стрелки, текст и размытие сразу на экране до копирования.</p>
               <div class="hotkey-list">
                 <span><kbd>R</kbd> <em data-i18n="hkRuler">Линейка в редакторе</em></span>
                 <span><kbd>C</kbd> <em data-i18n="hkHex">Копировать HEX или размер</em></span>
@@ -224,8 +240,8 @@
           <!-- Block 5: Custom Hotkeys & Pre-configured Installer -->
           <article class="showcase-row">
             <div class="showcase-text">
-              <h3 data-i18n="s5Title">Свои горячие клавиши и преднастройка в установщике</h3>
-              <p data-i18n="s5Body">Назначайте любые комбинации клавиш для снимка, повтора прошлой области, линейки и QR-сканера — без ограничений готовым списком. Установщик SnipTenSetup.exe с плавной прокруткой позволяет сразу выбрать тему, режим работы, горячие клавиши и мультиформатное сохранение ещё до первого запуска программы.</p>
+              <h3 data-i18n="s5Title">Любые горячие клавиши и преднастройка в установщике</h3>
+              <p data-i18n="s5Body">Низкоуровневый перехват позволяет назначить любую клавишу и любую комбинацию — включая PrintScreen, Win+*, Alt+*, Backspace, Delete, F1–F24 и медиа-клавиши. Установщик SnipTenSetup.exe начинается с выбора языка (6 языков) и позволяет сразу настроить тему, режим работы, клавиши и форматы сохранения ещё до первого запуска.</p>
               <div class="hotkey-list">
                 <span><kbd>PNG</kbd><kbd>JPEG</kbd><kbd>PDF</kbd><kbd>ICO</kbd><kbd>TIFF</kbd><kbd>BMP</kbd><kbd>GIF</kbd></span>
               </div>
@@ -243,12 +259,12 @@
       </div>
     </section>
 
-    <!-- Honest Comparison Table -->
+    <!-- Honest 4-Column Comparison Table (SnipTen vs Win 11 Snipping Tool vs Lightshot vs Win 10) -->
     <section id="compare" class="section-block section-tinted">
       <div class="container">
         <div class="section-head">
-          <h2 data-i18n="cmpHeading">Сравнение с Lightshot и стандартными Ножницами Windows 10</h2>
-          <p data-i18n="cmpSub">Функции, доступные «из коробки» без плагинов и регистрации.</p>
+          <h2 data-i18n="cmpHeading">Честное сравнение с Ножницами Windows 11, Lightshot и Windows 10</h2>
+          <p data-i18n="cmpSub">Без приукрашивания: указываем и сильные стороны SnipTen, и функции, в которых Ножницы Windows 11 выигрывают (например, запись видео).</p>
         </div>
 
         <div class="table-scroll">
@@ -257,68 +273,103 @@
               <tr>
                 <th data-i18n="cmpColFeature">Функция</th>
                 <th class="col-snipten">SnipTen</th>
+                <th data-i18n="cmpColWin11">Ножницы Win 11</th>
                 <th>Lightshot</th>
                 <th data-i18n="cmpColWin10">Ножницы Win 10</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td data-i18n="cmpRowMarkup">Быстрая разметка сразу на экране + полный редактор</td>
-                <td class="col-snipten"><span class="mark-yes" data-i18n="yes">Да</span></td>
-                <td><span class="mark-no" data-i18n="cmpLightshotOnlyInline">Только на экране</span></td>
-                <td><span class="mark-no" data-i18n="cmpWinOnlyEditor">Только редактор</span></td>
+                <td data-i18n="cmpRowWin10">Работает на Windows 10</td>
+                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpWin10Both">Да (Win 10 и 11)</span></td>
+                <td><span class="mark-no" data-i18n="cmpOnlyWin11">Нет (только Win 11)</span></td>
+                <td><span class="mark-yes" data-i18n="yes">Да</span></td>
+                <td><span class="mark-yes" data-i18n="yes">Да</span></td>
               </tr>
               <tr>
-                <td data-i18n="cmpRowPii">Размытие и автоскрытие почт, телефонов и карт (OCR)</td>
-                <td class="col-snipten"><span class="mark-yes" data-i18n="yes">Да</span></td>
+                <td data-i18n="cmpRowMarkup">Быстрая разметка на экране + полный редактор</td>
+                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpBothModes">Оба режима</span></td>
+                <td><span class="mark-partial" data-i18n="cmpWin11Markup">Редактор + базовая на экране</span></td>
+                <td><span class="mark-partial" data-i18n="cmpLightshotOnlyInline">Только на экране</span></td>
+                <td><span class="mark-partial" data-i18n="cmpWinOnlyEditor">Только редактор</span></td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRowVideo">Запись видео с экрана (MP4 / звук)</td>
+                <td class="col-snipten"><span class="mark-no" data-i18n="cmpNoPhotoOnly">Нет (только фото)</span></td>
+                <td><span class="mark-yes" data-i18n="cmpYesVideo">Да (видео + звук)</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
               </tr>
               <tr>
-                <td data-i18n="cmpRowBeautify">Красивый экспорт (фон, отступы, скругление, тень)</td>
-                <td class="col-snipten"><span class="mark-yes" data-i18n="yes">Да</span></td>
+                <td data-i18n="cmpRowOcr">Офлайн-OCR и встроенный переводчик</td>
+                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpOcrTranslate">OCR + перевод (12 яз.)</span></td>
+                <td><span class="mark-partial" data-i18n="cmpOnlyOcr">Только OCR</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
               </tr>
               <tr>
-                <td data-i18n="cmpRowOcr">Офлайн-OCR с улучшением тёмных тем + переводчик</td>
-                <td class="col-snipten"><span class="mark-yes" data-i18n="yes">Да</span></td>
+                <td data-i18n="cmpRowPii">Размытие и автоскрытие личных данных</td>
+                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpSniptenPii">Размытие + авто (почта, тел., карты)</span></td>
+                <td><span class="mark-partial" data-i18n="cmpWin11Pii">Авто (почта и тел., чёрный блок)</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
               </tr>
               <tr>
                 <td data-i18n="cmpRowQr">Чтение QR-кодов с экрана</td>
-                <td class="col-snipten"><span class="mark-yes" data-i18n="yes">Да</span></td>
+                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpSniptenQr">Да (ссылки, текст, Wi-Fi)</span></td>
+                <td><span class="mark-yes" data-i18n="yes">Да</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
               </tr>
               <tr>
-                <td data-i18n="cmpRowLoupeRuler">Лупа с зумом на колесо, HEX-пипетка и линейка в пикселях</td>
+                <td data-i18n="cmpRowBeautify">Красивый экспорт (градиент, отступы, тень)</td>
                 <td class="col-snipten"><span class="mark-yes" data-i18n="yes">Да</span></td>
+                <td><span class="mark-no" data-i18n="no">Нет</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
               </tr>
               <tr>
-                <td data-i18n="cmpRowHotkeys">Любые свои горячие клавиши и повтор прошлой области</td>
+                <td data-i18n="cmpRowLoupeRuler">Зум-лупа, HEX-пипетка и линейка в пикселях</td>
+                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpSniptenRuler">Лупа + HEX + замер в px</span></td>
+                <td><span class="mark-partial" data-i18n="cmpWin11Ruler">Пипетка + линейка для линий</span></td>
+                <td><span class="mark-no" data-i18n="no">Нет</span></td>
+                <td><span class="mark-partial" data-i18n="cmpWin10Ruler">Линейка для линий</span></td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRowPinSteps">Метки 1-2-3, закрепление поверх окон и Drag &amp; Drop</td>
                 <td class="col-snipten"><span class="mark-yes" data-i18n="yes">Да</span></td>
-                <td><span class="mark-no" data-i18n="cmpLimited">Ограниченно</span></td>
+                <td><span class="mark-no" data-i18n="no">Нет</span></td>
+                <td><span class="mark-no" data-i18n="no">Нет</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
               </tr>
               <tr>
-                <td data-i18n="cmpRowMultiFmt">Сохранение сразу в нескольких форматах (7 видов)</td>
-                <td class="col-snipten"><span class="mark-yes" data-i18n="yes">Да</span></td>
-                <td><span class="mark-no" data-i18n="noOnly3">Только 3 формата</span></td>
-                <td><span class="mark-no" data-i18n="noOnly3">Только 3 формата</span></td>
+                <td data-i18n="cmpRowHotkeys">Любые горячие клавиши и повтор прошлой области</td>
+                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpSniptenHotkeys">Любые клавиши + повтор</span></td>
+                <td><span class="mark-no" data-i18n="cmpWinFixedHotkeys">Фиксированные (Win+Shift+S)</span></td>
+                <td><span class="mark-partial" data-i18n="cmpLimited">Ограниченно</span></td>
+                <td><span class="mark-no" data-i18n="cmpWinFixedHotkeys">Фиксированные (Win+Shift+S)</span></td>
               </tr>
               <tr>
-                <td data-i18n="cmpRowDrag">Закрепление поверх окон и перетаскивание в Telegram / Discord</td>
-                <td class="col-snipten"><span class="mark-yes" data-i18n="yes">Да</span></td>
-                <td><span class="mark-no" data-i18n="no">Нет</span></td>
-                <td><span class="mark-no" data-i18n="no">Нет</span></td>
+                <td data-i18n="cmpRowMultiFmt">Форматы сохранения и мультиэкспорт</td>
+                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpSniptenFmt">7 форматов, несколько сразу</span></td>
+                <td><span class="mark-partial" data-i18n="cmpWinFmt">PNG, JPEG, GIF (по одному)</span></td>
+                <td><span class="mark-partial" data-i18n="cmpLightshotFmt">PNG, JPEG, BMP</span></td>
+                <td><span class="mark-partial" data-i18n="cmpWinFmt">PNG, JPEG, GIF (по одному)</span></td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRowRamOpen">Память в фоне и открытый код</td>
+                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpSniptenRam">~6 МБ • Открытый код</span></td>
+                <td><span class="mark-partial" data-i18n="cmpWin11Ram">~40–90 МБ • Закрытый</span></td>
+                <td><span class="mark-partial" data-i18n="cmpLightshotRam">~15–30 МБ • Закрытый</span></td>
+                <td><span class="mark-partial" data-i18n="cmpWin10Ram">По запросу • Закрытый</span></td>
               </tr>
             </tbody>
           </table>
         </div>
+
+        <p class="compare-note" data-i18n="cmpSummary">
+          Коротко: если нужна запись видео с экрана на Windows 11 — используйте встроенные Ножницы Windows 11. Если нужен быстрый инструмент для скриншотов на Windows 10 (или Windows 11) с разметкой как в Lightshot, размытием, красивым экспортом, своими клавишами и весом ~6 МБ в трее — для этого сделан SnipTen.
+        </p>
       </div>
     </section>
 
@@ -327,9 +378,9 @@
       <div class="container">
         <div class="download-layout">
           <div class="download-primary-box">
-            <div class="download-badge" id="dlReleaseVersion">SnipTen v1.0.1</div>
+            <div class="download-badge" id="dlReleaseVersion">SnipTen v1.0.2</div>
             <h2 data-i18n="dlHeading">Скачать SnipTen для Windows</h2>
-            <p data-i18n="dlSub">Установщик позволяет сразу задать тему, клавиши, режим работы и форматы сохранения ещё до первого запуска. Права администратора не требуются.</p>
+            <p data-i18n="dlSub">Установщик открывается с выбора языка (6 языков) и позволяет сразу задать тему, клавиши, режим работы и форматы сохранения ещё до первого запуска. Права администратора не требуются.</p>
 
             <div class="dl-buttons">
               <a id="dlInstallerBtn"
@@ -360,12 +411,12 @@
             <h3 data-i18n="stepsTitle">Установка и первый снимок</h3>
             <ol class="steps-list">
               <li>
-                <strong data-i18n="step1Title">Откройте SnipTenSetup.exe</strong>
-                <span data-i18n="step1Desc">Устанавливается в папку пользователя без запроса прав администратора.</span>
+                <strong data-i18n="step1Title">Откройте SnipTenSetup.exe и выберите язык</strong>
+                <span data-i18n="step1Desc">6 языков интерфейса сразу на первом шаге. Установка в папку пользователя без прав администратора.</span>
               </li>
               <li>
-                <strong data-i18n="step2Title">Настройте на шаге 2</strong>
-                <span data-i18n="step2Desc">Выберите режим после выделения, горячие клавиши, тему и форматы файлов.</span>
+                <strong data-i18n="step2Title">Настройте параметры перед запуском</strong>
+                <span data-i18n="step2Desc">Выберите режим после выделения, любые горячие клавиши, тему и форматы сохранения.</span>
               </li>
               <li>
                 <strong data-i18n="step3Title">Нажмите PrintScreen</strong>
@@ -373,7 +424,7 @@
               </li>
             </ol>
 
-            <a id="githubReleaseLink" class="release-link" href="https://github.com/mozrg/SnipTen/releases/latest" target="_blank" rel="noopener" data-i18n="allReleases">Все файлы и история версий на GitHub</a>
+            <a id="githubReleaseLink" class="release-link" href="https://github.com/mozrg/SnipTen/releases/latest" target="_blank" rel="noopener" data-i18n="allReleases">Все файлы и список изменений на GitHub</a>
           </aside>
         </div>
       </div>
@@ -401,7 +452,7 @@
       </div>
       <div class="footer-links">
         <a href="https://github.com/mozrg/SnipTen" target="_blank" rel="noopener" data-i18n="footRepo">Репозиторий GitHub</a>
-        <a href="https://github.com/mozrg/SnipTen/releases" target="_blank" rel="noopener" data-i18n="footReleases">Релизы</a>
+        <a href="https://github.com/mozrg/SnipTen/releases" target="_blank" rel="noopener" data-i18n="footReleases">Релизы и изменения</a>
         <a href="https://github.com/mozrg/SnipTen/issues" target="_blank" rel="noopener" data-i18n="footIssues">Сообщить об ошибке</a>
       </div>
     </div>

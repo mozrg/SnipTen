@@ -126,10 +126,10 @@ public static class BeautifyExportService
                 {
                     Color = Colors.Black,
                     Direction = 270,
-                    ShadowDepth = Math.Max(4, pad * 0.24),
-                    BlurRadius = Math.Max(14, pad * 0.72),
+                    ShadowDepth = Math.Clamp(pad * 0.22, 4, 24),
+                    BlurRadius = Math.Clamp(pad * 0.58, 12, 60),
                     Opacity = shadowOp * 0.65,
-                    RenderingBias = RenderingBias.Quality
+                    RenderingBias = RenderingBias.Performance
                 }
             };
             using (var sdc = shadowVisual.RenderOpen())

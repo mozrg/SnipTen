@@ -1,9 +1,9 @@
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Input;
 using System.Windows.Interop;
 
 namespace SnipTen.Installer;
@@ -23,9 +23,11 @@ public partial class MainWindow : Window
     private readonly SetupMode _mode;
     private readonly int? _oldPid;
     private readonly bool _silent;
+    private readonly InstallerHotkeyHook _hkHook;
     private string _targetDir;
     private string _saveFolder;
-    private int _installStep = 1; // 1 = Install options, 2 = Pre-configuration
+    private string _selectedLanguage = "ru";
+    private int _installStep = 0; // 0 = Language, 1 = Install options, 2 = Pre-configuration
     private bool _isCompleted;
     private bool _isBusy;
     private PreConfigHotkey _hkCapture = new() { Ctrl = true, Shift = true, VirtualKey = 0x53 };
@@ -38,6 +40,7 @@ public partial class MainWindow : Window
         _mode = mode;
         _oldPid = oldPid;
         _silent = silent;
+        _hkHook = new InstallerHotkeyHook(Dispatcher);
 
         _targetDir = !string.IsNullOrWhiteSpace(dirArg)
             ? dirArg
@@ -48,7 +51,13 @@ public partial class MainWindow : Window
 
         var existingCfg = InstallEngine.LoadExistingAppSettings();
         _saveFolder = existingCfg.AutoSaveFolder;
+        _selectedLanguage = File.Exists(InstallEngine.SettingsFilePath)
+            ? InstallerLocalization.Normalize(existingCfg.Language)
+            : InstallerLocalization.Normalize(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName);
+
         ApplyPreConfigToUi(existingCfg);
+        SelectLanguageCard(_selectedLanguage);
+        ApplyLanguageUi();
 
         SourceInitialized += (_, _) =>
         {
@@ -61,18 +70,104 @@ public partial class MainWindow : Window
             catch { }
         };
 
+        Closed += (_, _) => _hkHook.Dispose();
+        Deactivated += (_, _) => StopRecording();
+
         ConfigureForMode();
         Loaded += OnLoaded;
     }
 
+    private string T(string key) => InstallerLocalization.Get(_selectedLanguage, key);
+
+    private void SelectLanguageCard(string code)
+    {
+        foreach (var rb in LanguageCardsGrid.Children.OfType<System.Windows.Controls.RadioButton>())
+            rb.IsChecked = string.Equals(rb.Tag?.ToString(), code, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void ApplyLanguageUi()
+    {
+        SubtitleText.Text = _mode switch
+        {
+            SetupMode.Update => T("SubtitleUpdate"),
+            SetupMode.Uninstall => T("SubtitleUninstall"),
+            _ => T("Subtitle")
+        };
+
+        string title = _mode switch
+        {
+            SetupMode.Update => T("TitleUpdate"),
+            SetupMode.Uninstall => T("TitleUninstall"),
+            _ => T("TitleInstall")
+        };
+        Title = title;
+        TitleBarText.Text = title;
+
+        TabStepLang.Content = T("TabLang");
+        TabStepInstall.Content = T("TabInstall");
+        TabStepConfig.Content = T("TabConfig");
+
+        LblLangTitle.Text = T("LangTitle");
+        LblLangDesc.Text = T("LangDesc");
+        LblFolderTitle.Text = T("FolderTitle");
+        BtnBrowse.Content = T("Browse");
+        BtnFolderSave.Content = T("FolderBtn");
+        LblDesktop.Text = T("DesktopShortcut");
+        LblStartMenu.Text = T("StartMenuShortcut");
+        LblAutostart.Text = T("Autostart");
+        LblLaunch.Text = T("LaunchAfter");
+        LblStep1Hint.Text = T("Step1Hint");
+
+        LblSecUi.Text = T("SecUi");
+        LblTheme.Text = T("Theme");
+        ItemThemeSys.Content = T("ThemeSys");
+        ItemThemeDark.Content = T("ThemeDark");
+        ItemThemeLight.Content = T("ThemeLight");
+        LblMinTray.Text = T("MinTray");
+        LblRememberBounds.Text = T("RememberBounds");
+        LblSmoothAnim.Text = T("SmoothAnim");
+
+        LblSecCapture.Text = T("SecCapture");
+        LblPostCapture.Text = T("PostCapture");
+        ItemPostEditor.Content = T("PostEditor");
+        ItemPostQuick.Content = T("PostQuick");
+        ItemPostQuiet.Content = T("PostQuiet");
+        LblPrintScreen.Text = T("PrintScreen");
+        LblHkCapture.Text = T("HkCapture");
+        LblHkRepeat.Text = T("HkRepeat");
+        LblLoupe.Text = T("Loupe");
+        LblAutoRedact.Text = T("AutoRedact");
+
+        LblSecSave.Text = T("SecSave");
+        LblAutoCopy.Text = T("AutoCopy");
+        LblAutoSave.Text = T("AutoSave");
+        LblFormats.Text = T("Formats");
+        LblAutoUpdates.Text = T("AutoUpdates");
+
+        LblUninstallTitle.Text = T("UninstallTitle");
+        LblUninstallDesc.Text = T("UninstallDesc");
+        BtnCancel.Content = T("BtnCancel");
+
+        RefreshInstHotkeyButtons();
+        if (_mode == SetupMode.Install && !_isBusy && !_isCompleted)
+            UpdateFooterForStep();
+    }
+
+    private void LangCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.Tag is string code)
+        {
+            _selectedLanguage = InstallerLocalization.Normalize(code);
+            ApplyLanguageUi();
+        }
+    }
+
     private void ApplyPreConfigToUi(PreConfigSettings cfg)
     {
-        SelectComboByTag(ComboLang, cfg.Language);
         SelectComboByTag(ComboTheme, cfg.Theme.ToString());
         SelectComboByTag(ComboPostCapture, cfg.PostCaptureBehavior.ToString());
         _hkCapture = cfg.CustomCaptureHotkey;
         _hkRepeat = cfg.CustomRepeatHotkey;
-        RefreshInstHotkeyButtons();
 
         ChkMinimizeTray.IsChecked = cfg.MinimizeToTrayOnClose;
         ChkRememberBounds.IsChecked = cfg.RememberWindowBounds;
@@ -107,7 +202,7 @@ public partial class MainWindow : Window
         bool smoothAndAnim = ChkSmoothAndAnim.IsChecked == true;
         return new PreConfigSettings
         {
-            Language = GetSelectedComboTag(ComboLang, "ru"),
+            Language = _selectedLanguage,
             Theme = int.TryParse(GetSelectedComboTag(ComboTheme, "0"), out int th) ? th : 0,
             PostCaptureBehavior = int.TryParse(GetSelectedComboTag(ComboPostCapture, "0"), out int pc) ? pc : 0,
             CaptureOnPrintScreen = ChkPrintScreen.IsChecked == true,
@@ -151,66 +246,78 @@ public partial class MainWindow : Window
         switch (_mode)
         {
             case SetupMode.Uninstall:
-                Title = "Удаление SnipTen";
-                TitleBarText.Text = "Удаление SnipTen";
-                SubtitleText.Text = "Удаление установленной копии SnipTen";
                 StepTabsBar.Visibility = Visibility.Collapsed;
+                LanguageStepView.Visibility = Visibility.Collapsed;
                 InstallOptionsView.Visibility = Visibility.Collapsed;
                 PreConfigView.Visibility = Visibility.Collapsed;
                 UninstallConfirmView.Visibility = Visibility.Visible;
                 BtnSecondaryAction.Visibility = Visibility.Collapsed;
                 BtnPrimary.Style = (Style)FindResource("DangerBtn");
-                BtnPrimary.Content = "Удалить SnipTen";
+                BtnPrimary.Content = T("BtnUninstall");
                 Height = 340;
                 break;
 
             case SetupMode.Update:
-                Title = "Обновление SnipTen";
-                TitleBarText.Text = "Обновление SnipTen";
-                SubtitleText.Text = "Устанавливается новая версия...";
                 StepTabsBar.Visibility = Visibility.Collapsed;
+                LanguageStepView.Visibility = Visibility.Collapsed;
                 InstallOptionsView.Visibility = Visibility.Collapsed;
                 PreConfigView.Visibility = Visibility.Collapsed;
                 ProgressView.Visibility = Visibility.Visible;
                 BtnCancel.Visibility = Visibility.Collapsed;
                 BtnSecondaryAction.Visibility = Visibility.Collapsed;
                 BtnPrimary.IsEnabled = false;
-                BtnPrimary.Content = "Обновление...";
+                BtnPrimary.Content = T("TitleUpdate");
                 Height = 320;
                 break;
 
             default:
-                Title = "Установка SnipTen";
-                TitleBarText.Text = "Установка SnipTen";
-                SetInstallStep(1);
+                SetInstallStep(0);
                 break;
         }
     }
 
     private void SetInstallStep(int step)
     {
-        _installStep = step;
-        TabStepInstall.IsChecked = step == 1;
-        TabStepConfig.IsChecked = step == 2;
-        InstallOptionsView.Visibility = step == 1 ? Visibility.Visible : Visibility.Collapsed;
-        PreConfigView.Visibility = step == 2 ? Visibility.Visible : Visibility.Collapsed;
+        StopRecording();
+        _installStep = Math.Clamp(step, 0, 2);
+        TabStepLang.IsChecked = _installStep == 0;
+        TabStepInstall.IsChecked = _installStep == 1;
+        TabStepConfig.IsChecked = _installStep == 2;
 
-        if (step == 1)
+        LanguageStepView.Visibility = _installStep == 0 ? Visibility.Visible : Visibility.Collapsed;
+        InstallOptionsView.Visibility = _installStep == 1 ? Visibility.Visible : Visibility.Collapsed;
+        PreConfigView.Visibility = _installStep == 2 ? Visibility.Visible : Visibility.Collapsed;
+
+        UpdateFooterForStep();
+    }
+
+    private void UpdateFooterForStep()
+    {
+        if (_installStep == 0)
         {
-            BtnSecondaryAction.Content = "Установить сразу";
-            BtnPrimary.Content = "Далее: Настройка";
+            BtnSecondaryAction.Visibility = Visibility.Collapsed;
+            BtnPrimary.Content = T("BtnNext");
+        }
+        else if (_installStep == 1)
+        {
+            BtnSecondaryAction.Visibility = Visibility.Visible;
+            BtnSecondaryAction.Content = T("BtnQuickInstall");
+            BtnPrimary.Content = T("BtnNextConfig");
         }
         else
         {
-            BtnSecondaryAction.Content = "Назад";
-            BtnPrimary.Content = "Установить SnipTen";
+            BtnSecondaryAction.Visibility = Visibility.Visible;
+            BtnSecondaryAction.Content = T("BtnBack");
+            BtnPrimary.Content = T("BtnInstall");
         }
     }
 
     private void TabStep_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy || _isCompleted) return;
-        SetInstallStep(ReferenceEquals(sender, TabStepConfig) ? 2 : 1);
+        if (ReferenceEquals(sender, TabStepLang)) SetInstallStep(0);
+        else if (ReferenceEquals(sender, TabStepInstall)) SetInstallStep(1);
+        else SetInstallStep(2);
     }
 
     private void ChkAutoSave_Click(object sender, RoutedEventArgs e)
@@ -223,17 +330,14 @@ public partial class MainWindow : Window
         if (sender is ToggleButton clicked && clicked.IsChecked != true)
         {
             bool anyChecked = GetFormatChips().Any(c => c.IsChecked == true);
-            if (!anyChecked)
-                clicked.IsChecked = true;
+            if (!anyChecked) clicked.IsChecked = true;
         }
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (_mode == SetupMode.Update)
-        {
             await RunUpdateFlowAsync();
-        }
         else if (_mode == SetupMode.Uninstall && _silent)
         {
             await RunUninstallFlowAsync();
@@ -247,8 +351,7 @@ public partial class MainWindow : Window
         ProgressPercentText.Text = $"{percent}%";
         double maxW = Math.Max(40, ActualWidth - 92);
         ProgressBarFill.Width = maxW * (Math.Clamp(percent, 0, 100) / 100.0);
-        if (detail != null)
-            ProgressDetailText.Text = detail;
+        if (detail != null) ProgressDetailText.Text = detail;
     }
 
     private async void BtnSecondaryAction_Click(object sender, RoutedEventArgs e)
@@ -256,23 +359,15 @@ public partial class MainWindow : Window
         if (_isBusy || _isCompleted || _mode != SetupMode.Install) return;
 
         if (_installStep == 1)
-        {
             await RunInstallFlowAsync();
-        }
-        else
-        {
+        else if (_installStep == 2)
             SetInstallStep(1);
-        }
     }
 
     private async void BtnPrimary_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy) return;
-        if (_isCompleted)
-        {
-            Close();
-            return;
-        }
+        if (_isCompleted) { Close(); return; }
 
         if (_mode == SetupMode.Uninstall)
         {
@@ -280,9 +375,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_installStep == 1)
+        if (_installStep < 2)
         {
-            SetInstallStep(2);
+            SetInstallStep(_installStep + 1);
             return;
         }
 
@@ -291,11 +386,13 @@ public partial class MainWindow : Window
 
     private async Task RunInstallFlowAsync()
     {
+        StopRecording();
         _isBusy = true;
         BtnPrimary.IsEnabled = false;
         BtnSecondaryAction.Visibility = Visibility.Collapsed;
         BtnCancel.IsEnabled = false;
         StepTabsBar.Visibility = Visibility.Collapsed;
+        LanguageStepView.Visibility = Visibility.Collapsed;
         InstallOptionsView.Visibility = Visibility.Collapsed;
         PreConfigView.Visibility = Visibility.Collapsed;
         ProgressView.Visibility = Visibility.Visible;
@@ -315,24 +412,21 @@ public partial class MainWindow : Window
             var progress = new Progress<(int Percent, string Status)>(p => UpdateProgress(p.Percent, p.Status));
             await InstallEngine.InstallAsync(opts, progress);
 
-            UpdateProgress(100, "SnipTen успешно установлен и настроен!",
-                $"Папка: {opts.InstallDirectory}\nВыбранные параметры уже применены. Нажмите PrintScreen в любой момент, чтобы сделать снимок.");
+            UpdateProgress(100, T("DoneTitle"), string.Format(T("DoneDetail"), opts.InstallDirectory));
             _isCompleted = true;
             BtnCancel.Visibility = Visibility.Collapsed;
-            BtnPrimary.Content = "Готово";
+            BtnPrimary.Content = T("BtnDone");
             BtnPrimary.IsEnabled = true;
 
             if (opts.LaunchAfterInstall)
-            {
                 InstallEngine.LaunchApp(Path.Combine(opts.InstallDirectory, "SnipTen.exe"));
-            }
         }
         catch (Exception ex)
         {
-            UpdateProgress(0, "Ошибка установки", ex.Message);
+            UpdateProgress(0, "Error", ex.Message);
             BtnCancel.IsEnabled = true;
             BtnPrimary.IsEnabled = true;
-            BtnPrimary.Content = "Повторить";
+            BtnPrimary.Content = T("BtnRetry");
         }
         finally
         {
@@ -352,9 +446,9 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            UpdateProgress(0, "Не удалось завершить обновление", ex.Message);
+            UpdateProgress(0, "Update error", ex.Message);
             BtnPrimary.IsEnabled = true;
-            BtnPrimary.Content = "Закрыть";
+            BtnPrimary.Content = T("BtnClose");
             _isCompleted = true;
         }
         finally
@@ -380,16 +474,16 @@ public partial class MainWindow : Window
             var progress = new Progress<(int Percent, string Status)>(p => UpdateProgress(p.Percent, p.Status));
             await InstallEngine.UninstallAsync(dirToRemove, progress);
 
-            UpdateProgress(100, "SnipTen успешно удалён", "Ярлыки и записи реестра очищены.");
+            UpdateProgress(100, T("RemovedTitle"), T("RemovedDetail"));
             _isCompleted = true;
             BtnCancel.Visibility = Visibility.Collapsed;
             BtnPrimary.Style = (Style)FindResource("AccentBtn");
-            BtnPrimary.Content = "Закрыть";
+            BtnPrimary.Content = T("BtnClose");
             BtnPrimary.IsEnabled = true;
         }
         catch (Exception ex)
         {
-            UpdateProgress(0, "Ошибка удаления", ex.Message);
+            UpdateProgress(0, "Uninstall error", ex.Message);
             BtnCancel.IsEnabled = true;
             BtnPrimary.IsEnabled = true;
         }
@@ -403,7 +497,7 @@ public partial class MainWindow : Window
     {
         using var dlg = new System.Windows.Forms.FolderBrowserDialog
         {
-            Description = "Выберите папку для установки SnipTen",
+            Description = T("FolderTitle"),
             InitialDirectory = _targetDir,
             UseDescriptionForTitle = true
         };
@@ -418,7 +512,7 @@ public partial class MainWindow : Window
     {
         using var dlg = new System.Windows.Forms.FolderBrowserDialog
         {
-            Description = "Выберите папку для автосохранения снимков",
+            Description = T("AutoSave"),
             InitialDirectory = Directory.Exists(_saveFolder) ? _saveFolder : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
             UseDescriptionForTitle = true
         };
@@ -431,64 +525,57 @@ public partial class MainWindow : Window
 
     private void RefreshInstHotkeyButtons()
     {
-        BtnInstHkCapture.Content = _recordingHkTarget == "Capture" ? "Нажмите клавиши..." : _hkCapture.FormatDisplay();
+        string dis = T("HkDisabled");
+        string press = T("HkPress");
+        BtnInstHkCapture.Content = _recordingHkTarget == "Capture" ? press : (_hkCapture.VirtualKey > 0 ? _hkCapture.FormatDisplay() : dis);
         BtnInstHkCapture.Style = (Style)FindResource(_recordingHkTarget == "Capture" ? "AccentBtn" : "SecondaryBtn");
-        BtnInstHkRepeat.Content = _recordingHkTarget == "Repeat" ? "Нажмите клавиши..." : _hkRepeat.FormatDisplay();
+        BtnInstHkRepeat.Content = _recordingHkTarget == "Repeat" ? press : (_hkRepeat.VirtualKey > 0 ? _hkRepeat.FormatDisplay() : dis);
         BtnInstHkRepeat.Style = (Style)FindResource(_recordingHkTarget == "Repeat" ? "AccentBtn" : "SecondaryBtn");
+    }
+
+    private void StopRecording()
+    {
+        if (_recordingHkTarget == null) return;
+        _recordingHkTarget = null;
+        _hkHook.Stop();
+        RefreshInstHotkeyButtons();
     }
 
     private void BtnInstRecordHotkey_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement fe || fe.Tag is not string target) return;
-        _recordingHkTarget = _recordingHkTarget == target ? null : target;
+        if (_recordingHkTarget == target)
+        {
+            StopRecording();
+            return;
+        }
+
+        StopRecording();
+        _recordingHkTarget = target;
         RefreshInstHotkeyButtons();
-    }
 
-    private void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
-    {
-        if (_recordingHkTarget == null) return;
-        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
-
-        if (key == Key.Escape)
-        {
-            _recordingHkTarget = null;
-            RefreshInstHotkeyButtons();
-            e.Handled = true;
-            return;
-        }
-
-        if (key is Key.Back or Key.Delete && Keyboard.Modifiers == ModifierKeys.None)
-        {
-            var empty = new PreConfigHotkey();
-            if (_recordingHkTarget == "Capture") _hkCapture = empty;
-            else _hkRepeat = empty;
-            _recordingHkTarget = null;
-            RefreshInstHotkeyButtons();
-            e.Handled = true;
-            return;
-        }
-
-        bool isMod = key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin or Key.System or Key.None;
-        if (!isMod)
-        {
-            int vk = KeyInterop.VirtualKeyFromKey(key);
-            if (vk > 0)
+        _hkHook.Start(
+            onRecorded: hk =>
             {
-                var binding = new PreConfigHotkey
-                {
-                    VirtualKey = vk,
-                    Ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control),
-                    Shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift),
-                    Alt = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt),
-                    Win = Keyboard.Modifiers.HasFlag(ModifierKeys.Windows)
-                };
-                if (_recordingHkTarget == "Capture") _hkCapture = binding;
-                else _hkRepeat = binding;
+                if (target == "Capture") _hkCapture = hk;
+                else _hkRepeat = hk;
                 _recordingHkTarget = null;
                 RefreshInstHotkeyButtons();
-            }
-        }
-        e.Handled = true;
+            },
+            onCancelled: () =>
+            {
+                _recordingHkTarget = null;
+                RefreshInstHotkeyButtons();
+            });
+    }
+
+    private void BtnInstClearHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.Tag is not string target) return;
+        StopRecording();
+        if (target == "Capture") _hkCapture = new PreConfigHotkey();
+        else _hkRepeat = new PreConfigHotkey();
+        RefreshInstHotkeyButtons();
     }
 
     private void BtnClose_Click(object sender, RoutedEventArgs e)

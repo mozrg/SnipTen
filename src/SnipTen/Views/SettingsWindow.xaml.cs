@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using SnipTen.Models;
+using SnipTen.Native;
 using SnipTen.Services;
 using WpfButton = System.Windows.Controls.Button;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
@@ -14,11 +15,11 @@ public partial class SettingsWindow : Window
     private AppSettings _settings;
     private readonly LocalizationService _loc;
     private readonly UpdateService _updateService;
+    private readonly GlobalKeyboardHook _keyboardHook;
     private readonly Action _onSettingsChanged;
     private readonly Action<UpdateInfo> _onUpdateAvailable;
     private readonly Action _onResetLayout;
     private readonly Func<AppSettings> _onResetAllSettings;
-    private readonly Action<bool> _setHookSuppressed;
     private bool _isLoading;
     private string? _recordingTarget;
 
@@ -27,21 +28,21 @@ public partial class SettingsWindow : Window
         LocalizationService loc,
         ThemeService theme,
         UpdateService updateService,
+        GlobalKeyboardHook keyboardHook,
         Action onSettingsChanged,
         Action<UpdateInfo> onUpdateAvailable,
         Action onResetLayout,
-        Func<AppSettings> onResetAllSettings,
-        Action<bool> setHookSuppressed)
+        Func<AppSettings> onResetAllSettings)
     {
         InitializeComponent();
         _settings = settings;
         _loc = loc;
         _updateService = updateService;
+        _keyboardHook = keyboardHook;
         _onSettingsChanged = onSettingsChanged;
         _onUpdateAvailable = onUpdateAvailable;
         _onResetLayout = onResetLayout;
         _onResetAllSettings = onResetAllSettings;
-        _setHookSuppressed = setHookSuppressed;
 
         var logo = TrayIconService.GetCachedWpfAppIcon(64);
         Icon = logo;
@@ -49,6 +50,7 @@ public partial class SettingsWindow : Window
         VersionRun.Text = $" v{UpdateService.CurrentVersionString}";
 
         SourceInitialized += (_, _) => ThemeService.ApplyWindowDarkFrame(this, theme.IsDarkActive);
+        Deactivated += (_, _) => StopHotkeyRecording();
         Closed += (_, _) => StopHotkeyRecording();
         _loc.LanguageChanged += RefreshHotkeyButtons;
         LoadFromSettings();
@@ -116,6 +118,15 @@ public partial class SettingsWindow : Window
         btn.Style = (Style)FindResource(active ? "AccentButtonStyle" : "FluentButtonStyle");
     }
 
+    private WpfButton? GetButtonForTarget(string target) => target switch
+    {
+        "Capture" => BtnHkCapture,
+        "Repeat" => BtnHkRepeat,
+        "Ruler" => BtnHkRuler,
+        "Qr" => BtnHkQr,
+        _ => null
+    };
+
     private void BtnRecordHotkey_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not WpfButton btn || btn.Tag is not string target) return;
@@ -126,16 +137,38 @@ public partial class SettingsWindow : Window
             return;
         }
 
+        StopHotkeyRecording();
         _recordingTarget = target;
-        _setHookSuppressed(true);
         RefreshHotkeyButtons();
+
+        // Use WH_KEYBOARD_LL directly so ANY key & ANY modifier combo (including PrintScreen, Win+*, Alt+F4, Backspace, Delete, F1-F24, Media, OEM) records reliably!
+        _keyboardHook.BeginRecording(
+            onRecorded: captured =>
+            {
+                string t = target;
+                _recordingTarget = null;
+                AssignRecordedHotkey(t, captured);
+                RefreshHotkeyButtons();
+            },
+            onModifiersChanged: (ctrl, alt, shift, win) =>
+            {
+                if (_recordingTarget != target) return;
+                var activeBtn = GetButtonForTarget(target);
+                if (activeBtn != null)
+                    activeBtn.Content = HotkeyBinding.FormatModifiersPreview(ctrl, alt, shift, win, _loc["SettingsHotkeyPress"]);
+            },
+            onCancelled: () =>
+            {
+                _recordingTarget = null;
+                RefreshHotkeyButtons();
+            });
     }
 
     private void StopHotkeyRecording()
     {
         if (_recordingTarget == null) return;
         _recordingTarget = null;
-        _setHookSuppressed(false);
+        _keyboardHook.CancelRecording();
         RefreshHotkeyButtons();
     }
 
@@ -319,37 +352,6 @@ public partial class SettingsWindow : Window
     {
         if (_recordingTarget != null)
         {
-            Key actualKey = e.Key == Key.System ? e.SystemKey : e.Key;
-
-            if (actualKey == Key.Escape)
-            {
-                StopHotkeyRecording();
-                e.Handled = true;
-                return;
-            }
-
-            if (actualKey is Key.Back or Key.Delete && Keyboard.Modifiers == ModifierKeys.None)
-            {
-                string t = _recordingTarget;
-                StopHotkeyRecording();
-                AssignRecordedHotkey(t, new HotkeyBinding());
-                RefreshHotkeyButtons();
-                e.Handled = true;
-                return;
-            }
-
-            if (!HotkeyBinding.IsModifierKey(actualKey))
-            {
-                var binding = HotkeyBinding.FromKeyEvent(actualKey, Keyboard.Modifiers);
-                if (binding != null)
-                {
-                    string t = _recordingTarget;
-                    StopHotkeyRecording();
-                    AssignRecordedHotkey(t, binding);
-                    RefreshHotkeyButtons();
-                }
-            }
-
             e.Handled = true;
             return;
         }

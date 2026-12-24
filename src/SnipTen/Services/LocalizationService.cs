@@ -3,7 +3,7 @@ using WpfApplication = System.Windows.Application;
 
 namespace SnipTen.Services;
 
-public sealed class LocalizationService
+public sealed partial class LocalizationService
 {
     private ResourceDictionary? _activeDict;
 
@@ -23,14 +23,36 @@ public sealed class LocalizationService
 
     public void ApplyLanguage(string languageCode)
     {
-        string normalized = languageCode.Equals("en", StringComparison.OrdinalIgnoreCase) ? "en" : "ru";
+        string normalized = (languageCode ?? "ru").Trim().ToLowerInvariant() switch
+        {
+            "en" => "en",
+            "uk" => "uk",
+            "de" => "de",
+            "es" => "es",
+            "fr" => "fr",
+            _ => "ru"
+        };
         CurrentLanguage = normalized;
 
-        var source = normalized == "en" ? EnglishStrings : RussianStrings;
         var dict = new ResourceDictionary();
-        foreach (var kv in source)
-        {
+        // Seed with English base so no key can ever be missing, then overlay the chosen language
+        foreach (var kv in EnglishStrings)
             dict[kv.Key] = kv.Value;
+
+        Dictionary<string, string>? overlay = normalized switch
+        {
+            "ru" => RussianStrings,
+            "uk" => UkrainianStrings,
+            "de" => GermanStrings,
+            "es" => SpanishStrings,
+            "fr" => FrenchStrings,
+            _ => null
+        };
+
+        if (overlay != null)
+        {
+            foreach (var kv in overlay)
+                dict[kv.Key] = kv.Value;
         }
 
         var appResources = WpfApplication.Current?.Resources;
@@ -264,8 +286,8 @@ public sealed class LocalizationService
         ["SettingsResetAll"] = "Сбросить все настройки",
         ["SettingsResetAllConfirm"] = "Сбросить все настройки SnipTen к значениям по умолчанию?",
         ["SettingsResetDone"] = "Сброшено к значениям по умолчанию",
-        ["SettingsLoupe"] = "Показывать лупу и пипетку HEX при выделении",
-        ["SettingsLoupeDesc"] = "Увеличивает пиксели у курсора и позволяет скопировать HEX-цвет клавишей C",
+        ["SettingsLoupe"] = "Показывать лупу и пипетку HEX сразу при запуске снимка",
+        ["SettingsLoupeDesc"] = "Лупа открывается сразу у курсора; колёсико меняет масштаб, M скрывает её для текущего снимка",
         ["SettingsRepeatHotkey"] = "Повтор прошлой области",
         ["SettingsRepeatHotkeyDesc"] = "Мгновенно переснимает последнюю выделенную область экрана",
         ["OcrTitle"] = "Распознавание и перевод текста (OCR)",
@@ -576,8 +598,8 @@ public sealed class LocalizationService
         ["SettingsResetAll"] = "Reset all settings",
         ["SettingsResetAllConfirm"] = "Reset all SnipTen settings back to defaults?",
         ["SettingsResetDone"] = "Reset to defaults",
-        ["SettingsLoupe"] = "Show magnifier loupe & HEX picker",
-        ["SettingsLoupeDesc"] = "Zooms pixels under the cursor and lets you copy HEX with the C key",
+        ["SettingsLoupe"] = "Show magnifier loupe & HEX picker immediately on capture",
+        ["SettingsLoupeDesc"] = "Opens right at your cursor when capture starts; wheel zooms, M temporarily hides for the current snip",
         ["SettingsRepeatHotkey"] = "Repeat last region hotkey",
         ["SettingsRepeatHotkeyDesc"] = "Instantly recaptures the previous selected area",
         ["OcrTitle"] = "Text Recognition & Translation (OCR)",
