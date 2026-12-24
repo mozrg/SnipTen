@@ -14,7 +14,7 @@
     <FileVersion>1.0.0.0</FileVersion>
     <Product>SnipTen Installer</Product>
     <Company>SnipTen</Company>
-    <Description>Windows 11 Fluent Installer for SnipTen</Description>
+    <Description>Installer for SnipTen</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\SnipTen\Assets\app.ico</ApplicationIcon>
     <NoWarn>WFAC010</NoWarn>

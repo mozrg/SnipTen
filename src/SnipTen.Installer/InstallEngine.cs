@@ -2,9 +2,39 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Win32;
 
 namespace SnipTen.Installer;
+
+internal sealed class PreConfigSettings
+{
+    public string Language { get; set; } = "ru";
+    public int Theme { get; set; } = 0; // 0=System, 1=Dark, 2=Light
+    public int PostCaptureBehavior { get; set; } = 0; // 0=OpenEditor, 1=QuietToast, 2=QuickMarkup
+    public bool CaptureOnPrintScreen { get; set; } = true;
+    public int SecondaryHotkey { get; set; } = 1; // 1=CtrlShiftS
+    public int RepeatRegionHotkey { get; set; } = 1; // 1=CtrlShiftR
+    public bool ShowMagnifierLoupe { get; set; } = true;
+    public bool AutoCopyToClipboard { get; set; } = true;
+    public bool AutoSaveScreenshots { get; set; } = true;
+    public string AutoSaveFolder { get; set; } = GetDefaultScreenshotsFolder();
+    public List<int> EnabledSaveFormats { get; set; } = [0]; // 0=Png
+    public bool SmoothScrolling { get; set; } = true;
+    public bool EnableAnimations { get; set; } = true;
+    public bool RememberWindowBounds { get; set; } = true;
+    public bool MinimizeToTrayOnClose { get; set; } = true;
+    public bool AutoCheckUpdates { get; set; } = true;
+
+    public static string GetDefaultScreenshotsFolder()
+    {
+        var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        if (string.IsNullOrWhiteSpace(pictures))
+            pictures = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        return Path.Combine(pictures, "Screenshots");
+    }
+}
 
 internal sealed class InstallOptions
 {
@@ -13,6 +43,7 @@ internal sealed class InstallOptions
     public bool CreateStartMenuShortcut { get; set; } = true;
     public bool StartWithWindows { get; set; } = true;
     public bool LaunchAfterInstall { get; set; } = true;
+    public PreConfigSettings AppConfig { get; set; } = new();
 }
 
 internal static class InstallEngine
@@ -21,6 +52,11 @@ internal static class InstallEngine
     public const string PayloadResourceName = "SnipTen.Payload.gz";
     private const string UninstallRegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\SnipTen";
     private const string RunRegKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    public static string SettingsFilePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        AppName,
+        "settings.json");
 
     public static string InstallerVersion
     {
@@ -57,12 +93,129 @@ internal static class InstallEngine
         catch { return null; }
     }
 
+    public static PreConfigSettings LoadExistingAppSettings()
+    {
+        var cfg = new PreConfigSettings();
+        try
+        {
+            if (!File.Exists(SettingsFilePath)) return cfg;
+            var root = JsonNode.Parse(File.ReadAllText(SettingsFilePath))?.AsObject();
+            if (root == null) return cfg;
+
+            if (root["Language"]?.GetValue<string>() is string lang && !string.IsNullOrWhiteSpace(lang))
+                cfg.Language = lang;
+            if (root["Theme"] is JsonValue tv && tv.TryGetValue<int>(out int theme))
+                cfg.Theme = Math.Clamp(theme, 0, 2);
+            if (root["PostCaptureBehavior"] is JsonValue pv && pv.TryGetValue<int>(out int post))
+                cfg.PostCaptureBehavior = Math.Clamp(post, 0, 2);
+            if (root["CaptureOnPrintScreen"] is JsonValue ps && ps.TryGetValue<bool>(out bool printSc))
+                cfg.CaptureOnPrintScreen = printSc;
+            if (root["SecondaryHotkey"] is JsonValue sh && sh.TryGetValue<int>(out int secHk))
+                cfg.SecondaryHotkey = Math.Clamp(secHk, 0, 3);
+            if (root["RepeatRegionHotkey"] is JsonValue rh && rh.TryGetValue<int>(out int repHk))
+                cfg.RepeatRegionHotkey = Math.Clamp(repHk, 0, 3);
+            if (root["ShowMagnifierLoupe"] is JsonValue ml && ml.TryGetValue<bool>(out bool loupe))
+                cfg.ShowMagnifierLoupe = loupe;
+            if (root["AutoCopyToClipboard"] is JsonValue ac && ac.TryGetValue<bool>(out bool autoCopy))
+                cfg.AutoCopyToClipboard = autoCopy;
+            if (root["AutoSaveScreenshots"] is JsonValue asv && asv.TryGetValue<bool>(out bool autoSave))
+                cfg.AutoSaveScreenshots = autoSave;
+            if (root["AutoSaveFolder"]?.GetValue<string>() is string folder && !string.IsNullOrWhiteSpace(folder))
+                cfg.AutoSaveFolder = folder;
+            if (root["SmoothScrolling"] is JsonValue sm && sm.TryGetValue<bool>(out bool smooth))
+                cfg.SmoothScrolling = smooth;
+            if (root["EnableAnimations"] is JsonValue ea && ea.TryGetValue<bool>(out bool anim))
+                cfg.EnableAnimations = anim;
+            if (root["RememberWindowBounds"] is JsonValue rb && rb.TryGetValue<bool>(out bool rem))
+                cfg.RememberWindowBounds = rem;
+            if (root["MinimizeToTrayOnClose"] is JsonValue mt && mt.TryGetValue<bool>(out bool tray))
+                cfg.MinimizeToTrayOnClose = tray;
+            if (root["AutoCheckUpdates"] is JsonValue au && au.TryGetValue<bool>(out bool upd))
+                cfg.AutoCheckUpdates = upd;
+
+            if (root["EnabledSaveFormats"] is JsonArray arr && arr.Count > 0)
+            {
+                var parsed = new List<int>();
+                foreach (var item in arr)
+                {
+                    if (item is JsonValue iv && iv.TryGetValue<int>(out int fmt) && fmt is >= 0 and <= 6)
+                        parsed.Add(fmt);
+                }
+                if (parsed.Count > 0)
+                    cfg.EnabledSaveFormats = parsed.Distinct().ToList();
+            }
+        }
+        catch { }
+
+        return cfg;
+    }
+
+    public static void WriteInitialAppSettings(InstallOptions options)
+    {
+        try
+        {
+            string? dir = Path.GetDirectoryName(SettingsFilePath);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+
+            JsonObject root;
+            if (File.Exists(SettingsFilePath))
+            {
+                try
+                {
+                    root = JsonNode.Parse(File.ReadAllText(SettingsFilePath))?.AsObject() ?? new JsonObject();
+                }
+                catch
+                {
+                    root = new JsonObject();
+                }
+            }
+            else
+            {
+                root = new JsonObject();
+            }
+
+            var c = options.AppConfig;
+            var formats = c.EnabledSaveFormats.Count > 0 ? c.EnabledSaveFormats.Distinct().ToList() : [0];
+
+            root["Language"] = c.Language;
+            root["Theme"] = c.Theme;
+            root["PostCaptureBehavior"] = c.PostCaptureBehavior;
+            root["CaptureOnPrintScreen"] = c.CaptureOnPrintScreen;
+            root["SecondaryHotkey"] = c.SecondaryHotkey;
+            root["RepeatRegionHotkey"] = c.RepeatRegionHotkey;
+            root["ShowMagnifierLoupe"] = c.ShowMagnifierLoupe;
+            root["AutoCopyToClipboard"] = c.AutoCopyToClipboard;
+            root["AutoSaveScreenshots"] = c.AutoSaveScreenshots;
+            root["AutoSaveFolder"] = string.IsNullOrWhiteSpace(c.AutoSaveFolder)
+                ? PreConfigSettings.GetDefaultScreenshotsFolder()
+                : c.AutoSaveFolder.Trim();
+            root["DefaultSaveFormat"] = formats[0];
+
+            var fmtArr = new JsonArray();
+            foreach (int f in formats)
+                fmtArr.Add(f);
+            root["EnabledSaveFormats"] = fmtArr;
+
+            root["SmoothScrolling"] = c.SmoothScrolling;
+            root["EnableAnimations"] = c.EnableAnimations;
+            root["RememberWindowBounds"] = c.RememberWindowBounds;
+            root["MinimizeToTrayOnClose"] = c.MinimizeToTrayOnClose;
+            root["AutoCheckUpdates"] = c.AutoCheckUpdates;
+            root["StartWithWindows"] = options.StartWithWindows;
+
+            var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(SettingsFilePath, json);
+        }
+        catch { }
+    }
+
     public static async Task InstallAsync(InstallOptions options, IProgress<(int Percent, string Status)> progress)
     {
         progress.Report((10, "Остановка запущенного SnipTen..."));
         await StopRunningAppAsync(null);
 
-        progress.Report((30, "Подготовка папки установки..."));
+        progress.Report((28, "Подготовка папки установки..."));
         string dir = string.IsNullOrWhiteSpace(options.InstallDirectory)
             ? DefaultInstallDir
             : options.InstallDirectory.Trim();
@@ -71,7 +224,7 @@ internal static class InstallEngine
         string exePath = Path.Combine(dir, "SnipTen.exe");
         string uninstallerPath = Path.Combine(dir, "Uninstall.exe");
 
-        progress.Report((55, "Распаковка файлов SnipTen..."));
+        progress.Report((52, "Распаковка файлов SnipTen..."));
         await ExtractPayloadAsync(exePath);
 
         // Copy installer itself as Uninstall.exe
@@ -82,7 +235,10 @@ internal static class InstallEngine
             File.Copy(selfPath, uninstallerPath, overwrite: true);
         }
 
-        progress.Report((75, "Создание ярлыков..."));
+        progress.Report((70, "Сохранение начальных настроек SnipTen..."));
+        WriteInitialAppSettings(options);
+
+        progress.Report((82, "Создание ярлыков..."));
         if (options.CreateDesktopShortcut)
             CreateShortcut(DesktopShortcutPath, exePath, "SnipTen — Быстрые скриншоты и редактор");
         else if (File.Exists(DesktopShortcutPath))
@@ -91,7 +247,7 @@ internal static class InstallEngine
         if (options.CreateStartMenuShortcut)
             CreateShortcut(StartMenuShortcutPath, exePath, "SnipTen — Быстрые скриншоты и редактор");
 
-        progress.Report((90, "Регистрация в Windows..."));
+        progress.Report((92, "Регистрация в Windows..."));
         RegisterUninstallEntry(dir, exePath, uninstallerPath);
         SetAutostart(exePath, options.StartWithWindows);
 
@@ -110,7 +266,7 @@ internal static class InstallEngine
         progress.Report((55, "Обновление файлов SnipTen..."));
         await ExtractPayloadAsync(exePath);
 
-        // Update uninstaller & registry version if installed
+        // Update uninstaller & registry version if installed (never overwrite user settings.json during update)
         string? selfPath = Environment.ProcessPath;
         bool isInstalled = File.Exists(uninstallerPath) || !string.IsNullOrEmpty(GetExistingInstallDir());
         if (isInstalled && !string.IsNullOrEmpty(selfPath) &&

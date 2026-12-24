@@ -79,8 +79,10 @@ public sealed class AppSettings
     public string QuickMarkupColor { get; set; } = "#FFEF4444";
     public double QuickMarkupThickness { get; set; } = 5.0;
 
-    // OCR preferred language tag (empty = auto)
-    public string OcrLanguageTag { get; set; } = "";
+    // OCR & Translation preferences
+    public string OcrLanguageTag { get; set; } = "auto";
+    public bool OcrEnhanceContrast { get; set; } = true;
+    public string TranslateTargetLanguage { get; set; } = "";
 
     public List<SaveImageFormat> GetEffectiveSaveFormats()
     {

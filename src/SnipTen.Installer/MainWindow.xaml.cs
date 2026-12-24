@@ -1,6 +1,8 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 
 namespace SnipTen.Installer;
@@ -21,6 +23,8 @@ public partial class MainWindow : Window
     private readonly int? _oldPid;
     private readonly bool _silent;
     private string _targetDir;
+    private string _saveFolder;
+    private int _installStep = 1; // 1 = Install options, 2 = Pre-configuration
     private bool _isCompleted;
     private bool _isBusy;
 
@@ -38,6 +42,10 @@ public partial class MainWindow : Window
         TxtInstallDir.Text = _targetDir;
         VersionBadgeText.Text = $"v{InstallEngine.InstallerVersion}";
 
+        var existingCfg = InstallEngine.LoadExistingAppSettings();
+        _saveFolder = existingCfg.AutoSaveFolder;
+        ApplyPreConfigToUi(existingCfg);
+
         SourceInitialized += (_, _) =>
         {
             try
@@ -53,6 +61,84 @@ public partial class MainWindow : Window
         Loaded += OnLoaded;
     }
 
+    private void ApplyPreConfigToUi(PreConfigSettings cfg)
+    {
+        SelectComboByTag(ComboLang, cfg.Language);
+        SelectComboByTag(ComboTheme, cfg.Theme.ToString());
+        SelectComboByTag(ComboPostCapture, cfg.PostCaptureBehavior.ToString());
+        SelectComboByTag(ComboSecondaryHk, cfg.SecondaryHotkey.ToString());
+        SelectComboByTag(ComboRepeatHk, cfg.RepeatRegionHotkey.ToString());
+
+        ChkMinimizeTray.IsChecked = cfg.MinimizeToTrayOnClose;
+        ChkRememberBounds.IsChecked = cfg.RememberWindowBounds;
+        ChkSmoothAndAnim.IsChecked = cfg.SmoothScrolling && cfg.EnableAnimations;
+        ChkPrintScreen.IsChecked = cfg.CaptureOnPrintScreen;
+        ChkLoupe.IsChecked = cfg.ShowMagnifierLoupe;
+        ChkAutoCopy.IsChecked = cfg.AutoCopyToClipboard;
+        ChkAutoSave.IsChecked = cfg.AutoSaveScreenshots;
+        ChkAutoUpdates.IsChecked = cfg.AutoCheckUpdates;
+        TxtSaveFolder.Text = _saveFolder;
+        SaveFolderRow.Visibility = cfg.AutoSaveScreenshots ? Visibility.Visible : Visibility.Collapsed;
+
+        var selectedSet = cfg.EnabledSaveFormats.Count > 0 ? cfg.EnabledSaveFormats.ToHashSet() : [0];
+        foreach (var chip in GetFormatChips())
+        {
+            if (int.TryParse(chip.Tag?.ToString(), out int code))
+                chip.IsChecked = selectedSet.Contains(code);
+        }
+    }
+
+    private PreConfigSettings ReadPreConfigFromUi()
+    {
+        var formats = new List<int>();
+        foreach (var chip in GetFormatChips())
+        {
+            if (chip.IsChecked == true && int.TryParse(chip.Tag?.ToString(), out int code))
+                formats.Add(code);
+        }
+        if (formats.Count == 0) formats.Add(0);
+
+        bool smoothAndAnim = ChkSmoothAndAnim.IsChecked == true;
+        return new PreConfigSettings
+        {
+            Language = GetSelectedComboTag(ComboLang, "ru"),
+            Theme = int.TryParse(GetSelectedComboTag(ComboTheme, "0"), out int th) ? th : 0,
+            PostCaptureBehavior = int.TryParse(GetSelectedComboTag(ComboPostCapture, "0"), out int pc) ? pc : 0,
+            CaptureOnPrintScreen = ChkPrintScreen.IsChecked == true,
+            SecondaryHotkey = int.TryParse(GetSelectedComboTag(ComboSecondaryHk, "1"), out int sh) ? sh : 1,
+            RepeatRegionHotkey = int.TryParse(GetSelectedComboTag(ComboRepeatHk, "1"), out int rh) ? rh : 1,
+            ShowMagnifierLoupe = ChkLoupe.IsChecked == true,
+            AutoCopyToClipboard = ChkAutoCopy.IsChecked == true,
+            AutoSaveScreenshots = ChkAutoSave.IsChecked == true,
+            AutoSaveFolder = _saveFolder,
+            EnabledSaveFormats = formats,
+            SmoothScrolling = smoothAndAnim,
+            EnableAnimations = smoothAndAnim,
+            RememberWindowBounds = ChkRememberBounds.IsChecked == true,
+            MinimizeToTrayOnClose = ChkMinimizeTray.IsChecked == true,
+            AutoCheckUpdates = ChkAutoUpdates.IsChecked == true
+        };
+    }
+
+    private IEnumerable<ToggleButton> GetFormatChips() =>
+        FormatsPanel.Children.OfType<ToggleButton>();
+
+    private static void SelectComboByTag(System.Windows.Controls.ComboBox combo, string tag)
+    {
+        foreach (var item in combo.Items.OfType<ComboBoxItem>())
+        {
+            if (string.Equals(item.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedItem = item;
+                return;
+            }
+        }
+        if (combo.Items.Count > 0) combo.SelectedIndex = 0;
+    }
+
+    private static string GetSelectedComboTag(System.Windows.Controls.ComboBox combo, string fallback) =>
+        (combo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? fallback;
+
     private void ConfigureForMode()
     {
         switch (_mode)
@@ -61,8 +147,11 @@ public partial class MainWindow : Window
                 Title = "Удаление SnipTen";
                 TitleBarText.Text = "Удаление SnipTen";
                 SubtitleText.Text = "Удаление установленной копии SnipTen";
+                StepTabsBar.Visibility = Visibility.Collapsed;
                 InstallOptionsView.Visibility = Visibility.Collapsed;
+                PreConfigView.Visibility = Visibility.Collapsed;
                 UninstallConfirmView.Visibility = Visibility.Visible;
+                BtnSecondaryAction.Visibility = Visibility.Collapsed;
                 BtnPrimary.Style = (Style)FindResource("DangerBtn");
                 BtnPrimary.Content = "Удалить SnipTen";
                 Height = 340;
@@ -72,9 +161,12 @@ public partial class MainWindow : Window
                 Title = "Обновление SnipTen";
                 TitleBarText.Text = "Обновление SnipTen";
                 SubtitleText.Text = "Устанавливается новая версия...";
+                StepTabsBar.Visibility = Visibility.Collapsed;
                 InstallOptionsView.Visibility = Visibility.Collapsed;
+                PreConfigView.Visibility = Visibility.Collapsed;
                 ProgressView.Visibility = Visibility.Visible;
                 BtnCancel.Visibility = Visibility.Collapsed;
+                BtnSecondaryAction.Visibility = Visibility.Collapsed;
                 BtnPrimary.IsEnabled = false;
                 BtnPrimary.Content = "Обновление...";
                 Height = 320;
@@ -83,8 +175,49 @@ public partial class MainWindow : Window
             default:
                 Title = "Установка SnipTen";
                 TitleBarText.Text = "Установка SnipTen";
-                InstallOptionsView.Visibility = Visibility.Visible;
+                SetInstallStep(1);
                 break;
+        }
+    }
+
+    private void SetInstallStep(int step)
+    {
+        _installStep = step;
+        TabStepInstall.IsChecked = step == 1;
+        TabStepConfig.IsChecked = step == 2;
+        InstallOptionsView.Visibility = step == 1 ? Visibility.Visible : Visibility.Collapsed;
+        PreConfigView.Visibility = step == 2 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (step == 1)
+        {
+            BtnSecondaryAction.Content = "Установить сразу";
+            BtnPrimary.Content = "Далее: Настройка";
+        }
+        else
+        {
+            BtnSecondaryAction.Content = "Назад";
+            BtnPrimary.Content = "Установить SnipTen";
+        }
+    }
+
+    private void TabStep_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _isCompleted) return;
+        SetInstallStep(ReferenceEquals(sender, TabStepConfig) ? 2 : 1);
+    }
+
+    private void ChkAutoSave_Click(object sender, RoutedEventArgs e)
+    {
+        SaveFolderRow.Visibility = ChkAutoSave.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void FormatChip_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton clicked && clicked.IsChecked != true)
+        {
+            bool anyChecked = GetFormatChips().Any(c => c.IsChecked == true);
+            if (!anyChecked)
+                clicked.IsChecked = true;
         }
     }
 
@@ -111,6 +244,20 @@ public partial class MainWindow : Window
             ProgressDetailText.Text = detail;
     }
 
+    private async void BtnSecondaryAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _isCompleted || _mode != SetupMode.Install) return;
+
+        if (_installStep == 1)
+        {
+            await RunInstallFlowAsync();
+        }
+        else
+        {
+            SetInstallStep(1);
+        }
+    }
+
     private async void BtnPrimary_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy) return;
@@ -126,6 +273,12 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (_installStep == 1)
+        {
+            SetInstallStep(2);
+            return;
+        }
+
         await RunInstallFlowAsync();
     }
 
@@ -133,8 +286,11 @@ public partial class MainWindow : Window
     {
         _isBusy = true;
         BtnPrimary.IsEnabled = false;
+        BtnSecondaryAction.Visibility = Visibility.Collapsed;
         BtnCancel.IsEnabled = false;
+        StepTabsBar.Visibility = Visibility.Collapsed;
         InstallOptionsView.Visibility = Visibility.Collapsed;
+        PreConfigView.Visibility = Visibility.Collapsed;
         ProgressView.Visibility = Visibility.Visible;
 
         var opts = new InstallOptions
@@ -143,7 +299,8 @@ public partial class MainWindow : Window
             CreateDesktopShortcut = ChkDesktop.IsChecked == true,
             CreateStartMenuShortcut = ChkStartMenu.IsChecked == true,
             StartWithWindows = ChkAutostart.IsChecked == true,
-            LaunchAfterInstall = ChkLaunch.IsChecked == true
+            LaunchAfterInstall = ChkLaunch.IsChecked == true,
+            AppConfig = ReadPreConfigFromUi()
         };
 
         try
@@ -151,7 +308,8 @@ public partial class MainWindow : Window
             var progress = new Progress<(int Percent, string Status)>(p => UpdateProgress(p.Percent, p.Status));
             await InstallEngine.InstallAsync(opts, progress);
 
-            UpdateProgress(100, "SnipTen успешно установлен!", $"Папка: {opts.InstallDirectory}\nНажмите PrintScreen в любой момент, чтобы сделать снимок экрана.");
+            UpdateProgress(100, "SnipTen успешно установлен и настроен!",
+                $"Папка: {opts.InstallDirectory}\nВыбранные параметры уже применены. Нажмите PrintScreen в любой момент, чтобы сделать снимок.");
             _isCompleted = true;
             BtnCancel.Visibility = Visibility.Collapsed;
             BtnPrimary.Content = "Готово";
@@ -246,6 +404,21 @@ public partial class MainWindow : Window
         {
             _targetDir = dlg.SelectedPath;
             TxtInstallDir.Text = _targetDir;
+        }
+    }
+
+    private void BtnBrowseSaveFolder_Click(object sender, RoutedEventArgs e)
+    {
+        using var dlg = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = "Выберите папку для автосохранения снимков",
+            InitialDirectory = Directory.Exists(_saveFolder) ? _saveFolder : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+            UseDescriptionForTitle = true
+        };
+        if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
+        {
+            _saveFolder = dlg.SelectedPath;
+            TxtSaveFolder.Text = _saveFolder;
         }
     }
 

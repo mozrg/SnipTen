@@ -103,6 +103,7 @@ public partial class App : WpfApplication
         bool previewSettings = e.Args.Any(a => a.Equals("--preview-settings", StringComparison.OrdinalIgnoreCase));
         bool previewToast = e.Args.Any(a => a.Equals("--preview-toast", StringComparison.OrdinalIgnoreCase));
         bool previewTray = e.Args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase));
+        bool previewOcr = e.Args.Any(a => a.Equals("--preview-ocr", StringComparison.OrdinalIgnoreCase));
         string? imageFileArg = e.Args.FirstOrDefault(a =>
             !a.StartsWith("--", StringComparison.Ordinal) && File.Exists(a));
 
@@ -131,6 +132,16 @@ public partial class App : WpfApplication
                 () => { },
                 ExitApplication);
             menu.Show();
+        }
+        else if (previewOcr && !string.IsNullOrEmpty(imageFileArg))
+        {
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.UriSource = new Uri(imageFileArg, UriKind.Absolute);
+            bmp.EndInit();
+            bmp.Freeze();
+            OpenOcrWindow(bmp);
         }
         else if (!string.IsNullOrEmpty(imageFileArg))
         {
