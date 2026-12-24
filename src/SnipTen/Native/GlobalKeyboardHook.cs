@@ -15,9 +15,11 @@ public sealed class GlobalKeyboardHook : IDisposable
 
     public bool CaptureOnPrintScreen { get; set; } = true;
     public SecondaryHotkeyOption SecondaryHotkey { get; set; } = SecondaryHotkeyOption.CtrlShiftS;
+    public RepeatHotkeyOption RepeatHotkey { get; set; } = RepeatHotkeyOption.CtrlShiftR;
     public bool IsSuppressed { get; set; }
 
     public event Action? HotkeyTriggered;
+    public event Action? RepeatRegionTriggered;
 
     public GlobalKeyboardHook(Dispatcher dispatcher)
     {
@@ -42,26 +44,41 @@ public sealed class GlobalKeyboardHook : IDisposable
             if (msg == NativeMethods.WM_KEYDOWN || msg == NativeMethods.WM_SYSKEYDOWN)
             {
                 var hookStruct = Marshal.PtrToStructure<NativeMethods.KBDLLHOOKSTRUCT>(lParam);
-                bool triggered = false;
+                bool ctrl = NativeMethods.IsKeyDown(NativeMethods.VK_CONTROL);
+                bool shift = NativeMethods.IsKeyDown(NativeMethods.VK_SHIFT);
+                bool alt = NativeMethods.IsKeyDown(NativeMethods.VK_MENU);
+                bool win = NativeMethods.IsKeyDown(NativeMethods.VK_LWIN) || NativeMethods.IsKeyDown(NativeMethods.VK_RWIN);
 
-                if (CaptureOnPrintScreen && hookStruct.vkCode == NativeMethods.VK_SNAPSHOT)
+                if (!win)
                 {
-                    bool winDown = NativeMethods.IsKeyDown(NativeMethods.VK_LWIN) || NativeMethods.IsKeyDown(NativeMethods.VK_RWIN);
-                    if (!winDown)
+                    // Check Repeat Last Region hotkey first (so Shift+PrintScreen doesn't collide with PrintScreen)
+                    bool repeatTriggered = RepeatHotkey switch
                     {
-                        triggered = true;
+                        RepeatHotkeyOption.CtrlShiftR => hookStruct.vkCode == NativeMethods.VK_R && ctrl && shift && !alt,
+                        RepeatHotkeyOption.AltR => hookStruct.vkCode == NativeMethods.VK_R && !ctrl && !shift && alt,
+                        RepeatHotkeyOption.ShiftPrintScreen => hookStruct.vkCode == NativeMethods.VK_SNAPSHOT && shift && !ctrl && !alt,
+                        _ => false
+                    };
+
+                    if (repeatTriggered)
+                    {
+                        long now = Environment.TickCount64;
+                        if (now - _lastTriggerTick > 350)
+                        {
+                            _lastTriggerTick = now;
+                            _dispatcher.BeginInvoke(DispatcherPriority.Normal, () => RepeatRegionTriggered?.Invoke());
+                        }
+                        return (IntPtr)1;
                     }
-                }
-                else if (SecondaryHotkey != SecondaryHotkeyOption.None && hookStruct.vkCode == NativeMethods.VK_S)
-                {
-                    bool ctrl = NativeMethods.IsKeyDown(NativeMethods.VK_CONTROL);
-                    bool shift = NativeMethods.IsKeyDown(NativeMethods.VK_SHIFT);
-                    bool alt = NativeMethods.IsKeyDown(NativeMethods.VK_MENU);
-                    bool win = NativeMethods.IsKeyDown(NativeMethods.VK_LWIN) || NativeMethods.IsKeyDown(NativeMethods.VK_RWIN);
 
-                    if (!win)
+                    bool captureTriggered = false;
+                    if (CaptureOnPrintScreen && hookStruct.vkCode == NativeMethods.VK_SNAPSHOT)
                     {
-                        triggered = SecondaryHotkey switch
+                        captureTriggered = true;
+                    }
+                    else if (SecondaryHotkey != SecondaryHotkeyOption.None && hookStruct.vkCode == NativeMethods.VK_S)
+                    {
+                        captureTriggered = SecondaryHotkey switch
                         {
                             SecondaryHotkeyOption.CtrlShiftS => ctrl && shift && !alt,
                             SecondaryHotkeyOption.AltS => !ctrl && !shift && alt,
@@ -69,17 +86,17 @@ public sealed class GlobalKeyboardHook : IDisposable
                             _ => false
                         };
                     }
-                }
 
-                if (triggered)
-                {
-                    long now = Environment.TickCount64;
-                    if (now - _lastTriggerTick > 350)
+                    if (captureTriggered)
                     {
-                        _lastTriggerTick = now;
-                        _dispatcher.BeginInvoke(DispatcherPriority.Normal, () => HotkeyTriggered?.Invoke());
+                        long now = Environment.TickCount64;
+                        if (now - _lastTriggerTick > 350)
+                        {
+                            _lastTriggerTick = now;
+                            _dispatcher.BeginInvoke(DispatcherPriority.Normal, () => HotkeyTriggered?.Invoke());
+                        }
+                        return (IntPtr)1;
                     }
-                    return (IntPtr)1;
                 }
             }
         }

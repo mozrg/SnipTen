@@ -10,11 +10,13 @@ namespace SnipTen.Views;
 
 public partial class SettingsWindow : Window
 {
-    private readonly AppSettings _settings;
+    private AppSettings _settings;
     private readonly LocalizationService _loc;
     private readonly UpdateService _updateService;
     private readonly Action _onSettingsChanged;
     private readonly Action<UpdateInfo> _onUpdateAvailable;
+    private readonly Action _onResetLayout;
+    private readonly Func<AppSettings> _onResetAllSettings;
     private bool _isLoading;
 
     public SettingsWindow(
@@ -23,7 +25,9 @@ public partial class SettingsWindow : Window
         ThemeService theme,
         UpdateService updateService,
         Action onSettingsChanged,
-        Action<UpdateInfo> onUpdateAvailable)
+        Action<UpdateInfo> onUpdateAvailable,
+        Action onResetLayout,
+        Func<AppSettings> onResetAllSettings)
     {
         InitializeComponent();
         _settings = settings;
@@ -31,8 +35,10 @@ public partial class SettingsWindow : Window
         _updateService = updateService;
         _onSettingsChanged = onSettingsChanged;
         _onUpdateAvailable = onUpdateAvailable;
+        _onResetLayout = onResetLayout;
+        _onResetAllSettings = onResetAllSettings;
 
-        var logo = TrayIconService.CreateWpfAppIcon(64);
+        var logo = TrayIconService.GetCachedWpfAppIcon(64);
         Icon = logo;
         AboutLogoImage.Source = logo;
         VersionRun.Text = $" v{UpdateService.CurrentVersionString}";
@@ -50,11 +56,14 @@ public partial class SettingsWindow : Window
             SelectComboByTag(ComboTheme, _settings.Theme.ToString());
             ToggleSmoothScroll.IsChecked = _settings.SmoothScrolling;
             ToggleAnimations.IsChecked = _settings.EnableAnimations;
+            ToggleRememberBounds.IsChecked = _settings.RememberWindowBounds;
             ToggleAutostart.IsChecked = _settings.StartWithWindows;
             ToggleTrayClose.IsChecked = _settings.MinimizeToTrayOnClose;
 
             TogglePrintScreen.IsChecked = _settings.CaptureOnPrintScreen;
             SelectComboByTag(ComboSecondaryHotkey, _settings.SecondaryHotkey.ToString());
+            SelectComboByTag(ComboRepeatHotkey, _settings.RepeatRegionHotkey.ToString());
+            ToggleLoupe.IsChecked = _settings.ShowMagnifierLoupe;
             SelectComboByTag(ComboPostCapture, _settings.PostCaptureBehavior.ToString());
             SelectComboByTag(ComboToastDuration, _settings.ToastDurationSeconds.ToString());
             ToggleHideWindow.IsChecked = _settings.HideWindowDuringCapture;
@@ -111,12 +120,16 @@ public partial class SettingsWindow : Window
 
         _settings.SmoothScrolling = ToggleSmoothScroll.IsChecked == true;
         _settings.EnableAnimations = ToggleAnimations.IsChecked == true;
+        _settings.RememberWindowBounds = ToggleRememberBounds.IsChecked == true;
         _settings.StartWithWindows = ToggleAutostart.IsChecked == true;
         _settings.MinimizeToTrayOnClose = ToggleTrayClose.IsChecked == true;
 
         _settings.CaptureOnPrintScreen = TogglePrintScreen.IsChecked == true;
         if (Enum.TryParse<SecondaryHotkeyOption>(GetSelectedTag(ComboSecondaryHotkey), out var hotkey))
             _settings.SecondaryHotkey = hotkey;
+        if (Enum.TryParse<RepeatHotkeyOption>(GetSelectedTag(ComboRepeatHotkey), out var repeatHk))
+            _settings.RepeatRegionHotkey = repeatHk;
+        _settings.ShowMagnifierLoupe = ToggleLoupe.IsChecked == true;
         if (Enum.TryParse<PostCaptureBehavior>(GetSelectedTag(ComboPostCapture), out var postCap))
             _settings.PostCaptureBehavior = postCap;
         if (int.TryParse(GetSelectedTag(ComboToastDuration), out int toastSec))
@@ -151,7 +164,6 @@ public partial class SettingsWindow : Window
                 selected.Add(fmt);
         }
 
-        // Always keep at least one format selected
         if (selected.Count == 0 && sender is ToggleButton clicked)
         {
             clicked.IsChecked = true;
@@ -162,6 +174,28 @@ public partial class SettingsWindow : Window
         _settings.EnabledSaveFormats = selected;
         _settings.DefaultSaveFormat = selected[0];
         _onSettingsChanged();
+    }
+
+    private void BtnResetLayout_Click(object sender, RoutedEventArgs e)
+    {
+        _onResetLayout();
+        ResetFeedbackText.Text = $"✓ {_loc["SettingsResetDone"]}";
+    }
+
+    private void BtnResetAll_Click(object sender, RoutedEventArgs e)
+    {
+        var answer = System.Windows.MessageBox.Show(
+            this,
+            _loc["SettingsResetAllConfirm"],
+            _loc["AppTitle"],
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (answer != MessageBoxResult.Yes) return;
+
+        _settings = _onResetAllSettings();
+        LoadFromSettings();
+        ResetFeedbackText.Text = $"✓ {_loc["SettingsResetDone"]}";
     }
 
     private async void BtnCheckUpdates_Click(object sender, RoutedEventArgs e)

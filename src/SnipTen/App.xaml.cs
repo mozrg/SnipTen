@@ -27,10 +27,13 @@ public partial class App : WpfApplication
     private UpdateService _updateService = null!;
     private TrayIconService _trayIcon = null!;
     private GlobalKeyboardHook _keyboardHook = null!;
-    private MainWindow _mainWindow = null!;
+
+    // Lazy-initialized so launching --minimized keeps background RAM ultra-low!
+    private MainWindow? _mainWindow;
     private ToastNotificationWindow? _activeToast;
     private SettingsWindow? _settingsWindow;
     private UpdateWindow? _updateWindow;
+    private readonly List<PinnedImageWindow> _pinnedWindows = [];
 
     private bool _isCapturing;
     private bool _isExiting;
@@ -42,7 +45,6 @@ public partial class App : WpfApplication
 
         SetupExceptionLogging();
 
-        // Single-instance check
         _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
         if (!createdNew)
         {
@@ -70,20 +72,10 @@ public partial class App : WpfApplication
         _localization.ApplyLanguage(_settingsService.Current.Language);
         _theme.ApplyTheme(_settingsService.Current.Theme);
 
-        _mainWindow = new MainWindow(_settingsService, _localization, _theme);
-        _mainWindow.NewCaptureRequested += (mode, delay, instantFull) => _ = BeginCaptureAsync(mode, delay, instantFull);
-        _mainWindow.OpenSettingsRequested += ShowSettingsWindow;
-        _mainWindow.OpenScreenshotsFolderRequested += OpenScreenshotsFolder;
-        _mainWindow.Closed += (_, _) =>
-        {
-            if (!_isExiting && (_mainWindow.AllowTrueClose || !_settingsService.Current.MinimizeToTrayOnClose))
-                ExitApplication();
-        };
-        MainWindow = _mainWindow;
-
         _trayIcon = new TrayIconService(Dispatcher);
         _trayIcon.UpdateLocalization(_localization);
         _trayIcon.CaptureRequested += delay => _ = BeginCaptureAsync(_settingsService.Current.LastCaptureMode, delay, instantFullscreen: false);
+        _trayIcon.RepeatLastRegionRequested += () => _ = RepeatLastRegionAsync();
         _trayIcon.OpenMainWindowRequested += BringMainWindowToFront;
         _trayIcon.OpenScreenshotsFolderRequested += OpenScreenshotsFolder;
         _trayIcon.OpenSettingsRequested += ShowSettingsWindow;
@@ -94,13 +86,17 @@ public partial class App : WpfApplication
         _keyboardHook = new GlobalKeyboardHook(Dispatcher)
         {
             CaptureOnPrintScreen = _settingsService.Current.CaptureOnPrintScreen,
-            SecondaryHotkey = _settingsService.Current.SecondaryHotkey
+            SecondaryHotkey = _settingsService.Current.SecondaryHotkey,
+            RepeatHotkey = _settingsService.Current.RepeatRegionHotkey
         };
         _keyboardHook.HotkeyTriggered += () =>
         {
             _ = BeginCaptureAsync(_settingsService.Current.LastCaptureMode, delaySeconds: 0, instantFullscreen: false);
         };
+        _keyboardHook.RepeatRegionTriggered += () => _ = RepeatLastRegionAsync();
         _keyboardHook.Install();
+
+        Task.Run(DragOutService.CleanupOldDragFiles);
 
         bool startMinimized = e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
         bool startSnip = e.Args.Any(a => a.Equals("--snip", StringComparison.OrdinalIgnoreCase));
@@ -132,27 +128,54 @@ public partial class App : WpfApplication
                 () => { },
                 () => { },
                 () => { },
+                () => { },
                 ExitApplication);
             menu.Show();
         }
         else if (!string.IsNullOrEmpty(imageFileArg))
         {
-            _mainWindow.Show();
-            _mainWindow.LoadImageFromFile(imageFileArg);
+            var mw = GetOrCreateMainWindow();
+            mw.Show();
+            mw.LoadImageFromFile(imageFileArg);
         }
         else if (startSnip)
         {
             _ = BeginCaptureAsync(_settingsService.Current.LastCaptureMode, 0, instantFullscreen: false);
         }
-        else if (!startMinimized)
+        else if (startMinimized)
         {
-            _mainWindow.Show();
+            // Trim initial startup Working Set aggressively when starting silently in tray
+            MemoryOptimizer.TrimMemoryDelayed(1000, aggressive: true);
+        }
+        else
+        {
+            GetOrCreateMainWindow().Show();
         }
 
         if (_settingsService.Current.AutoCheckUpdates && !previewSettings && !previewToast && !previewTray)
         {
             _ = CheckUpdatesInBackgroundAsync();
         }
+    }
+
+    private MainWindow GetOrCreateMainWindow()
+    {
+        if (_mainWindow != null) return _mainWindow;
+
+        _mainWindow = new MainWindow(_settingsService, _localization, _theme);
+        _mainWindow.NewCaptureRequested += (mode, delay, instantFull) => _ = BeginCaptureAsync(mode, delay, instantFull);
+        _mainWindow.RepeatLastRegionRequested += () => _ = RepeatLastRegionAsync();
+        _mainWindow.PinFloatingImageRequested += PinFloatingImage;
+        _mainWindow.OcrImageRequested += OpenOcrWindow;
+        _mainWindow.OpenSettingsRequested += ShowSettingsWindow;
+        _mainWindow.OpenScreenshotsFolderRequested += OpenScreenshotsFolder;
+        _mainWindow.Closed += (_, _) =>
+        {
+            if (!_isExiting && (_mainWindow.AllowTrueClose || !_settingsService.Current.MinimizeToTrayOnClose))
+                ExitApplication();
+        };
+        MainWindow = _mainWindow;
+        return _mainWindow;
     }
 
     private void ApplyMotionSettings()
@@ -186,12 +209,77 @@ public partial class App : WpfApplication
                     }
                 }
             }
-            catch (ObjectDisposedException)
-            {
-                // Clean exit
-            }
+            catch (ObjectDisposedException) { }
             catch { }
         }, token);
+    }
+
+    private async Task RepeatLastRegionAsync()
+    {
+        var saved = _settingsService.Current.LastCaptureRegion;
+        if (saved == null || !saved.IsValid)
+        {
+            await BeginCaptureAsync(CaptureMode.Rectangle, delaySeconds: 0, instantFullscreen: false);
+            return;
+        }
+
+        if (_isCapturing || _isExiting) return;
+        _isCapturing = true;
+        _keyboardHook.IsSuppressed = true;
+
+        bool wasMainVisible = _mainWindow?.IsVisible == true;
+        WindowState prevState = _mainWindow?.WindowState ?? WindowState.Normal;
+
+        try
+        {
+            if (_activeToast != null)
+            {
+                try { _activeToast.Close(); } catch { }
+                _activeToast = null;
+            }
+
+            if (wasMainVisible && _settingsService.Current.HideWindowDuringCapture)
+                _mainWindow?.Hide();
+
+            await Task.Delay(130);
+
+            var snapshot = ScreenCaptureService.CaptureVirtualScreen();
+            int x = Math.Clamp(saved.X, 0, Math.Max(0, snapshot.VirtualWidth - 8));
+            int y = Math.Clamp(saved.Y, 0, Math.Max(0, snapshot.VirtualHeight - 8));
+            int w = Math.Clamp(saved.Width, 8, snapshot.VirtualWidth - x);
+            int h = Math.Clamp(saved.Height, 8, snapshot.VirtualHeight - y);
+
+            var cropped = ScreenCaptureService.CropBitmap(snapshot.FullScreenBitmap, new Int32Rect(x, y, w, h));
+
+            var result = new CaptureResult
+            {
+                Image = cropped,
+                Mode = CaptureMode.Rectangle,
+                Timestamp = DateTime.Now
+            };
+
+            if (_settingsService.Current.AutoCopyToClipboard)
+                result.CopiedToClipboard = ImageExportService.CopyToClipboard(cropped);
+
+            if (_settingsService.Current.AutoSaveScreenshots)
+                result.AutoSavedPath = ImageExportService.AutoSave(cropped, _settingsService.Current);
+
+            if (_settingsService.Current.PostCaptureBehavior == PostCaptureBehavior.OpenEditor)
+                OpenResultInEditor(result);
+            else
+                ShowToastNotification(result);
+        }
+        catch (Exception ex)
+        {
+            LogError("RepeatLastRegion failed", ex);
+            RestoreMainWindowIfNeeded(wasMainVisible, prevState);
+        }
+        finally
+        {
+            _keyboardHook.IsSuppressed = false;
+            _isCapturing = false;
+            MemoryOptimizer.TrimMemoryDelayed(500, aggressive: true);
+        }
     }
 
     private async Task BeginCaptureAsync(CaptureMode initialMode, int delaySeconds, bool instantFullscreen)
@@ -200,8 +288,8 @@ public partial class App : WpfApplication
         _isCapturing = true;
         _keyboardHook.IsSuppressed = true;
 
-        bool wasMainVisible = _mainWindow.IsVisible;
-        WindowState prevState = _mainWindow.WindowState;
+        bool wasMainVisible = _mainWindow?.IsVisible == true;
+        WindowState prevState = _mainWindow?.WindowState ?? WindowState.Normal;
 
         try
         {
@@ -213,7 +301,7 @@ public partial class App : WpfApplication
 
             if (wasMainVisible && _settingsService.Current.HideWindowDuringCapture)
             {
-                _mainWindow.Hide();
+                _mainWindow?.Hide();
             }
 
             if (delaySeconds > 0)
@@ -259,11 +347,11 @@ public partial class App : WpfApplication
                         _settingsService.Current.PostCaptureBehavior = _lastNonQuickBehavior;
                     }
                     _settingsService.Save();
-                    _mainWindow.RefreshAfterSettingsChange();
+                    _mainWindow?.RefreshAfterSettingsChange();
                 };
 
                 bool? ok = overlay.ShowDialog();
-                _settingsService.Save(); // Persist quick color / thickness changes too
+                _settingsService.Save();
 
                 if (ok == true && overlay.CapturedImage != null)
                 {
@@ -272,14 +360,34 @@ public partial class App : WpfApplication
                     usedMode = overlay.UsedCaptureMode;
                     outcome = overlay.Outcome;
                     _settingsService.Current.LastCaptureMode = usedMode;
+                    if (overlay.CapturedRegion != null && overlay.CapturedRegion.IsValid)
+                        _settingsService.Current.LastCaptureRegion = overlay.CapturedRegion;
                     _settingsService.Save();
-                    _mainWindow.RefreshAfterSettingsChange();
+                    _mainWindow?.RefreshAfterSettingsChange();
                 }
             }
 
             if (capturedBitmap == null || outcome == CaptureOverlayOutcome.Cancelled)
             {
                 RestoreMainWindowIfNeeded(wasMainVisible, prevState);
+                return;
+            }
+
+            if (outcome == CaptureOverlayOutcome.QuickPin)
+            {
+                if (_settingsService.Current.AutoCopyToClipboard)
+                    ImageExportService.CopyToClipboard(capturedBitmap);
+                if (_settingsService.Current.AutoSaveScreenshots)
+                    ImageExportService.AutoSave(capturedBitmap, _settingsService.Current);
+                PinFloatingImage(capturedBitmap);
+                return;
+            }
+
+            if (outcome == CaptureOverlayOutcome.QuickOcr)
+            {
+                if (_settingsService.Current.AutoCopyToClipboard)
+                    ImageExportService.CopyToClipboard(capturedBitmap);
+                OpenOcrWindow(capturedBitmap);
                 return;
             }
 
@@ -307,7 +415,6 @@ public partial class App : WpfApplication
                 return;
             }
 
-            // StandardCapture OR QuickOpenEditor
             BitmapSource clipboardSource = (outcome == CaptureOverlayOutcome.QuickOpenEditor && inlineAnnotations?.Count > 0)
                 ? ImageExportService.RenderComposite(capturedBitmap, inlineAnnotations)
                 : capturedBitmap;
@@ -321,14 +428,10 @@ public partial class App : WpfApplication
             };
 
             if (_settingsService.Current.AutoCopyToClipboard)
-            {
                 result.CopiedToClipboard = ImageExportService.CopyToClipboard(clipboardSource);
-            }
 
             if (_settingsService.Current.AutoSaveScreenshots)
-            {
                 result.AutoSavedPath = ImageExportService.AutoSave(clipboardSource, _settingsService.Current);
-            }
 
             if (outcome == CaptureOverlayOutcome.QuickOpenEditor ||
                 _settingsService.Current.PostCaptureBehavior == PostCaptureBehavior.OpenEditor)
@@ -349,7 +452,31 @@ public partial class App : WpfApplication
         {
             _keyboardHook.IsSuppressed = false;
             _isCapturing = false;
+            MemoryOptimizer.TrimMemoryDelayed(500, aggressive: true);
         }
+    }
+
+    private void PinFloatingImage(BitmapSource image)
+    {
+        if (_isExiting) return;
+        var pinWin = new PinnedImageWindow(
+            image,
+            img => OpenResultInEditor(new CaptureResult { Image = img }),
+            OpenOcrWindow);
+        _pinnedWindows.Add(pinWin);
+        pinWin.Closed += (_, _) => _pinnedWindows.Remove(pinWin);
+        pinWin.Show();
+        pinWin.Activate();
+    }
+
+    private void OpenOcrWindow(BitmapSource image)
+    {
+        if (_isExiting) return;
+        var ocrWin = new OcrResultWindow(image, _settingsService.Current, _localization, _theme, () => _settingsService.Save());
+        if (_mainWindow?.IsVisible == true)
+            ocrWin.Owner = _mainWindow;
+        ocrWin.Show();
+        ocrWin.Activate();
     }
 
     private void HandleQuickSaveAs(BitmapSource image)
@@ -426,7 +553,8 @@ public partial class App : WpfApplication
 
     private void OpenResultInEditor(CaptureResult result)
     {
-        _mainWindow.LoadCaptureResult(result);
+        var mw = GetOrCreateMainWindow();
+        mw.LoadCaptureResult(result);
         BringMainWindowToFront();
     }
 
@@ -438,7 +566,8 @@ public partial class App : WpfApplication
             result,
             _localization,
             _settingsService.Current.ToastDurationSeconds,
-            OpenResultInEditor);
+            OpenResultInEditor,
+            PinFloatingImage);
         _activeToast.Closed += (_, _) => _activeToast = null;
         _activeToast.Show();
     }
@@ -468,7 +597,7 @@ public partial class App : WpfApplication
         }
 
         _updateWindow = new UpdateWindow(_updateService, info, _localization, _theme, ExitApplication);
-        if (_mainWindow.IsVisible)
+        if (_mainWindow?.IsVisible == true)
             _updateWindow.Owner = _mainWindow;
         _updateWindow.Closed += (_, _) => _updateWindow = null;
         _updateWindow.Show();
@@ -477,7 +606,7 @@ public partial class App : WpfApplication
 
     private void RestoreMainWindowIfNeeded(bool wasVisible, WindowState prevState)
     {
-        if (!wasVisible || _isExiting) return;
+        if (!wasVisible || _isExiting || _mainWindow == null) return;
         _mainWindow.Show();
         _mainWindow.WindowState = prevState == WindowState.Minimized ? WindowState.Normal : prevState;
         _mainWindow.Activate();
@@ -486,13 +615,14 @@ public partial class App : WpfApplication
     private void BringMainWindowToFront()
     {
         if (_isExiting) return;
-        if (!_mainWindow.IsVisible)
-            _mainWindow.Show();
-        if (_mainWindow.WindowState == WindowState.Minimized)
-            _mainWindow.WindowState = WindowState.Normal;
-        _mainWindow.Activate();
-        _mainWindow.Topmost = !_mainWindow.Topmost;
-        _mainWindow.Topmost = !_mainWindow.Topmost;
+        var mw = GetOrCreateMainWindow();
+        if (!mw.IsVisible)
+            mw.Show();
+        if (mw.WindowState == WindowState.Minimized)
+            mw.WindowState = WindowState.Normal;
+        mw.Activate();
+        mw.Topmost = !mw.Topmost;
+        mw.Topmost = !mw.Topmost;
     }
 
     private void ShowSettingsWindow()
@@ -510,14 +640,44 @@ public partial class App : WpfApplication
             _theme,
             _updateService,
             OnSettingsLiveChanged,
-            ShowUpdateWindow);
+            ShowUpdateWindow,
+            OnResetLayoutRequested,
+            OnResetAllSettingsRequested);
 
-        if (_mainWindow.IsVisible)
+        if (_mainWindow?.IsVisible == true)
             _settingsWindow.Owner = _mainWindow;
 
-        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Closed += (_, _) =>
+        {
+            _settingsWindow = null;
+            if (_mainWindow == null || !_mainWindow.IsVisible)
+                MemoryOptimizer.TrimMemoryDelayed(400, aggressive: true);
+        };
         _settingsWindow.Show();
         _settingsWindow.Activate();
+    }
+
+    private void OnResetLayoutRequested()
+    {
+        if (_mainWindow != null)
+        {
+            _mainWindow.ResetLayoutAndZoom();
+        }
+        else
+        {
+            _settingsService.Current.ResetWindowBoundsToDefault();
+            _settingsService.Save();
+        }
+    }
+
+    private AppSettings OnResetAllSettingsRequested()
+    {
+        var fresh = new AppSettings();
+        _settingsService.Save(fresh);
+        OnSettingsLiveChanged();
+        _mainWindow?.ReloadAllFromSettings();
+        _mainWindow?.ResetLayoutAndZoom();
+        return _settingsService.Current;
     }
 
     private void OnSettingsLiveChanged()
@@ -531,7 +691,8 @@ public partial class App : WpfApplication
         _theme.ApplyTheme(s.Theme);
         _keyboardHook.CaptureOnPrintScreen = s.CaptureOnPrintScreen;
         _keyboardHook.SecondaryHotkey = s.SecondaryHotkey;
-        _mainWindow.RefreshAfterSettingsChange();
+        _keyboardHook.RepeatHotkey = s.RepeatRegionHotkey;
+        _mainWindow?.RefreshAfterSettingsChange();
     }
 
     private void OpenScreenshotsFolder()
@@ -558,6 +719,12 @@ public partial class App : WpfApplication
         try { _activeToast?.Close(); } catch { }
         try { _settingsWindow?.Close(); } catch { }
         try { _updateWindow?.Close(); } catch { }
+
+        foreach (var pin in _pinnedWindows.ToList())
+        {
+            try { pin.Close(); } catch { }
+        }
+        _pinnedWindows.Clear();
 
         if (_mainWindow != null)
         {

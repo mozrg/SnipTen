@@ -23,10 +23,14 @@ public sealed class TrayIconService : IDisposable
     private bool _disposed;
 
     public event Action<int>? CaptureRequested;
+    public event Action? RepeatLastRegionRequested;
     public event Action? OpenMainWindowRequested;
     public event Action? OpenScreenshotsFolderRequested;
     public event Action? OpenSettingsRequested;
     public event Action? ExitRequested;
+
+    private static ImageSource? _cachedIcon32;
+    private static ImageSource? _cachedIcon64;
 
     public TrayIconService(Dispatcher dispatcher)
     {
@@ -74,6 +78,7 @@ public sealed class TrayIconService : IDisposable
 
         _activeMenu = new TrayMenuWindow(
             delay => CaptureRequested?.Invoke(delay),
+            () => RepeatLastRegionRequested?.Invoke(),
             () => OpenMainWindowRequested?.Invoke(),
             () => OpenScreenshotsFolderRequested?.Invoke(),
             () => OpenSettingsRequested?.Invoke(),
@@ -87,6 +92,13 @@ public sealed class TrayIconService : IDisposable
     {
         if (_disposed) return;
         _notifyIcon.Text = $"{loc["AppTitle"]} (PrintScreen)";
+    }
+
+    public static ImageSource GetCachedWpfAppIcon(int size = 64)
+    {
+        if (size <= 32)
+            return _cachedIcon32 ??= CreateWpfAppIcon(32);
+        return _cachedIcon64 ??= CreateWpfAppIcon(64);
     }
 
     public static ImageSource CreateWpfAppIcon(int size = 64)

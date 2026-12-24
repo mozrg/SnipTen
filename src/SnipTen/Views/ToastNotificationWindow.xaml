@@ -8,7 +8,7 @@
         ShowInTaskbar="False"
         ShowActivated="False"
         Topmost="True"
-        Width="384"
+        Width="396"
         SizeToContent="Height"
         FontFamily="Segoe UI"
         FontSize="13"
@@ -24,6 +24,8 @@
             CornerRadius="10"
             Padding="14"
             Cursor="Hand"
+            MouseLeftButtonDown="CardRoot_MouseLeftButtonDown"
+            MouseMove="CardRoot_MouseMove"
             MouseLeftButtonUp="CardRoot_MouseLeftButtonUp"
             RenderTransformOrigin="0.5,0.5">
         <Border.RenderTransform>
@@ -39,7 +41,7 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Top Row: SnipTen Badge + Live Countdown Timer + Close -->
+            <!-- Top Row: SnipTen Badge + Pin + Live Countdown Timer + Close -->
             <Grid Grid.Row="0" Margin="0,0,0,10">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Image x:Name="AppIconImage" Width="17" Height="17" Margin="0,0,8,0"/>
@@ -49,14 +51,26 @@
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <!-- Live Countdown Timer Badge (no progress bar, real ticking timer) -->
+                    <!-- Pin Screenshot Floating -->
+                    <Button Style="{StaticResource ToolIconButtonStyle}"
+                            Width="26" Height="26" MinWidth="26" Padding="0"
+                            Margin="0,0,4,0"
+                            ToolTip="{DynamicResource OverlayPinFloat}"
+                            Click="BtnPin_Click">
+                        <Path Data="{StaticResource IconPin}"
+                              Stroke="{DynamicResource TextSecondaryBrush}"
+                              StrokeThickness="1.5"
+                              Width="12" Height="12" Stretch="Uniform"/>
+                    </Button>
+
+                    <!-- Live Countdown Timer Badge -->
                     <Border x:Name="TimerBadge"
                             Background="{DynamicResource ControlFillBrush}"
                             BorderBrush="{DynamicResource BorderSubtleBrush}"
                             BorderThickness="1"
                             CornerRadius="6"
                             Padding="7,2"
-                            Margin="0,0,6,0"
+                            Margin="0,0,5,0"
                             VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="{StaticResource IconTimer}"
@@ -86,20 +100,23 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Content Row: Thumbnail + Texts -->
+            <!-- Content Row: Draggable Thumbnail + Texts -->
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="96"/>
+                    <ColumnDefinition Width="98"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <Border Grid.Column="0"
-                        Width="92" Height="64"
+                <Border x:Name="ThumbnailBorder"
+                        Grid.Column="0"
+                        Width="94" Height="68"
                         CornerRadius="6"
                         Background="{DynamicResource CanvasBgBrush}"
-                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderBrush="{DynamicResource BorderStrongBrush}"
                         BorderThickness="1"
-                        ClipToBounds="True">
+                        ClipToBounds="True"
+                        Cursor="Hand"
+                        ToolTip="{DynamicResource ToastDragHint}">
                     <Image x:Name="ThumbnailImage"
                            Stretch="Uniform"
                            RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -115,7 +132,7 @@
                                Foreground="{DynamicResource TextSecondaryBrush}"
                                FontSize="12"
                                TextWrapping="Wrap"
-                               Margin="0,4,0,0"/>
+                               Margin="0,3,0,0"/>
                     <TextBlock x:Name="ToastMetaText"
                                Foreground="{DynamicResource AccentBrush}"
                                FontSize="11"

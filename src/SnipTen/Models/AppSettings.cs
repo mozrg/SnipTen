@@ -2,6 +2,15 @@
 
 namespace SnipTen.Models;
 
+public sealed class SavedRegion
+{
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public bool IsValid => Width >= 8 && Height >= 8;
+}
+
 public sealed class AppSettings
 {
     public string Language { get; set; } = "ru";
@@ -11,6 +20,8 @@ public sealed class AppSettings
 
     public bool CaptureOnPrintScreen { get; set; } = true;
     public SecondaryHotkeyOption SecondaryHotkey { get; set; } = SecondaryHotkeyOption.CtrlShiftS;
+    public RepeatHotkeyOption RepeatRegionHotkey { get; set; } = RepeatHotkeyOption.CtrlShiftR;
+    public bool ShowMagnifierLoupe { get; set; } = true;
 
     public PostCaptureBehavior PostCaptureBehavior { get; set; } = PostCaptureBehavior.OpenEditor;
     public int ToastDurationSeconds { get; set; } = 5;
@@ -27,6 +38,17 @@ public sealed class AppSettings
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool HideWindowDuringCapture { get; set; } = true;
     public bool StartWithWindows { get; set; } = false;
+
+    // Window bounds & layout persistence
+    public bool RememberWindowBounds { get; set; } = true;
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+    public double EditorWidth { get; set; } = 1080;
+    public double EditorHeight { get; set; } = 720;
+    public bool EditorMaximized { get; set; } = false;
+
+    // Last captured physical region for Repeat Last Region hotkey
+    public SavedRegion? LastCaptureRegion { get; set; }
 
     // Remembered drawing & editor preferences
     public EditorTool LastEditorTool { get; set; } = EditorTool.Pen;
@@ -49,19 +71,31 @@ public sealed class AppSettings
     public RedactionKind LastRedactionKind { get; set; } = RedactionKind.Pixelate;
     public int RedactionStrength { get; set; } = 12;
 
+    // Step marker preferences
+    public string StepMarkerColor { get; set; } = "#FFEF4444";
+    public double StepMarkerRadius { get; set; } = 16.0;
+
     // Quick Markup preferences
     public string QuickMarkupColor { get; set; } = "#FFEF4444";
     public double QuickMarkupThickness { get; set; } = 5.0;
 
-    // Remembered editor window geometry
-    public double EditorWidth { get; set; } = 1080;
-    public double EditorHeight { get; set; } = 720;
+    // OCR preferred language tag (empty = auto)
+    public string OcrLanguageTag { get; set; } = "";
 
     public List<SaveImageFormat> GetEffectiveSaveFormats()
     {
         if (EnabledSaveFormats == null || EnabledSaveFormats.Count == 0)
             return [DefaultSaveFormat];
         return EnabledSaveFormats.Distinct().ToList();
+    }
+
+    public void ResetWindowBoundsToDefault()
+    {
+        WindowLeft = null;
+        WindowTop = null;
+        EditorWidth = 1080;
+        EditorHeight = 720;
+        EditorMaximized = false;
     }
 
     public static string GetDefaultScreenshotsFolder()
@@ -78,6 +112,16 @@ public sealed class AppSettings
     {
         var copy = (AppSettings)MemberwiseClone();
         copy.EnabledSaveFormats = [.. GetEffectiveSaveFormats()];
+        if (LastCaptureRegion != null)
+        {
+            copy.LastCaptureRegion = new SavedRegion
+            {
+                X = LastCaptureRegion.X,
+                Y = LastCaptureRegion.Y,
+                Width = LastCaptureRegion.Width,
+                Height = LastCaptureRegion.Height
+            };
+        }
         return copy;
     }
 }

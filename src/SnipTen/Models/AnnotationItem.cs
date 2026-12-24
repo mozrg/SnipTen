@@ -320,6 +320,43 @@ public sealed class RedactionAnnotation : AnnotationItem
     }
 }
 
+public sealed class StepMarkerAnnotation : AnnotationItem
+{
+    public WpfPoint Center { get; set; }
+    public int Number { get; set; } = 1;
+    public MediaColor Color { get; set; } = MediaColor.FromRgb(0xEF, 0x44, 0x44);
+    public double Radius { get; set; } = 16.0;
+
+    public override AnnotationItem Clone()
+    {
+        return new StepMarkerAnnotation
+        {
+            Id = Id,
+            Center = Center,
+            Number = Number,
+            Color = Color,
+            Radius = Radius
+        };
+    }
+
+    public override void Translate(double dx, double dy)
+    {
+        Center = new WpfPoint(Center.X + dx, Center.Y + dy);
+    }
+
+    public override WpfRect GetBounds()
+    {
+        double pad = Radius + 3;
+        return new WpfRect(Center.X - pad, Center.Y - pad, pad * 2, pad * 2);
+    }
+
+    public override bool HitTest(WpfPoint point, double tolerance)
+    {
+        double r = Radius + tolerance;
+        return StrokeAnnotation.DistanceSquared(point, Center) <= r * r;
+    }
+}
+
 public sealed class EditorSnapshot
 {
     public required BitmapSource BaseImage { get; init; }

@@ -1,41 +1,52 @@
 ﻿using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using SnipTen.Controls;
 using SnipTen.Models;
 using SnipTen.Services;
+using WpfMouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
+using WpfMouseEventArgs = System.Windows.Input.MouseEventArgs;
+using WpfPoint = System.Windows.Point;
 
 namespace SnipTen.Views;
 
 public partial class ToastNotificationWindow : Window
 {
-    private readonly CaptureResult _result;
+    private CaptureResult? _result;
     private readonly LocalizationService _loc;
     private readonly Action<CaptureResult> _onOpenEditor;
+    private readonly Action<BitmapSource>? _onPinImage;
     private readonly DispatcherTimer _countdownTimer;
     private int _remainingSeconds;
     private bool _closing;
+    private bool _mouseDownOnCard;
+    private bool _dragTriggered;
+    private WpfPoint _dragStartPt;
 
     public ToastNotificationWindow(
         CaptureResult result,
         LocalizationService loc,
         int durationSeconds,
-        Action<CaptureResult> onOpenEditor)
+        Action<CaptureResult> onOpenEditor,
+        Action<BitmapSource>? onPinImage = null)
     {
         InitializeComponent();
         _result = result;
         _loc = loc;
         _onOpenEditor = onOpenEditor;
+        _onPinImage = onPinImage;
         _remainingSeconds = Math.Clamp(durationSeconds, 2, 30);
 
-        AppIconImage.Source = TrayIconService.CreateWpfAppIcon(32);
-        ThumbnailImage.Source = result.Image;
+        AppIconImage.Source = TrayIconService.GetCachedWpfAppIcon(32);
+        ThumbnailImage.Source = CreateCompactThumbnail(result.Image);
         ToastTitleText.Text = string.IsNullOrEmpty(result.AutoSavedPath)
             ? loc["ToastTitle"]
             : loc["ToastTitleSaved"];
         ToastSubtitleText.Text = loc["ToastSubtitle"];
-        ToastMetaText.Text = $"{result.Image.PixelWidth} × {result.Image.PixelHeight} {loc["StatusPixels"]}";
+        ToastMetaText.Text = $"{result.Image.PixelWidth} × {result.Image.PixelHeight} {loc["StatusPixels"]} • {loc["ToastDragHint"]}";
         UpdateTimerText();
 
         _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -43,7 +54,16 @@ public partial class ToastNotificationWindow : Window
 
         Opacity = 0;
         Loaded += OnLoaded;
-        Closed += (_, _) => _countdownTimer.Stop();
+        Closed += OnClosed;
+    }
+
+    private static BitmapSource CreateCompactThumbnail(BitmapSource source)
+    {
+        int maxDim = Math.Max(source.PixelWidth, source.PixelHeight);
+        if (maxDim <= 220) return source;
+        double scale = 220.0 / maxDim;
+        var scaled = new TransformedBitmap(source, new ScaleTransform(scale, scale));
+        return ScreenCaptureService.NormalizeTo96DpiBgra32(scaled);
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -56,7 +76,7 @@ public partial class ToastNotificationWindow : Window
         {
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-            SlideTransform.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty,
+            SlideTransform.BeginAnimation(TranslateTransform.XProperty,
                 new DoubleAnimation(36, 0, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease });
         }
         else
@@ -66,6 +86,14 @@ public partial class ToastNotificationWindow : Window
         }
 
         _countdownTimer.Start();
+    }
+
+    private void OnClosed(object? sender, EventArgs e)
+    {
+        _countdownTimer.Stop();
+        ThumbnailImage.Source = null;
+        _result = null;
+        MemoryOptimizer.TrimMemoryDelayed(350, aggressive: true);
     }
 
     private void CountdownTimer_Tick(object? sender, EventArgs e)
@@ -87,14 +115,15 @@ public partial class ToastNotificationWindow : Window
         TimerText.Text = $"{_remainingSeconds} {_loc["CountdownSec"]}";
     }
 
-    private void Window_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    private void Window_MouseEnter(object sender, WpfMouseEventArgs e)
     {
         _countdownTimer.Stop();
         TimerBadge.Opacity = 0.65;
     }
 
-    private void Window_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    private void Window_MouseLeave(object sender, WpfMouseEventArgs e)
     {
+        _mouseDownOnCard = false;
         if (!_closing)
         {
             TimerBadge.Opacity = 1.0;
@@ -102,11 +131,48 @@ public partial class ToastNotificationWindow : Window
         }
     }
 
-    private void CardRoot_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    private void CardRoot_MouseLeftButtonDown(object sender, WpfMouseButtonEventArgs e)
     {
+        _mouseDownOnCard = true;
+        _dragTriggered = false;
+        _dragStartPt = e.GetPosition(this);
+    }
+
+    private void CardRoot_MouseMove(object sender, WpfMouseEventArgs e)
+    {
+        if (!_mouseDownOnCard || e.LeftButton != MouseButtonState.Pressed || _result == null) return;
+        var pos = e.GetPosition(this);
+        if (Math.Abs(pos.X - _dragStartPt.X) > 7 || Math.Abs(pos.Y - _dragStartPt.Y) > 7)
+        {
+            _mouseDownOnCard = false;
+            _dragTriggered = true;
+            _countdownTimer.Stop();
+            DragOutService.StartImageDrag(CardRoot, _result.Image, _result.AutoSavedPath);
+            if (!_closing)
+                _countdownTimer.Start();
+        }
+    }
+
+    private void CardRoot_MouseLeftButtonUp(object sender, WpfMouseButtonEventArgs e)
+    {
+        bool wasClick = _mouseDownOnCard && !_dragTriggered;
+        _mouseDownOnCard = false;
+        if (!wasClick || _result == null) return;
+
+        var res = _result;
         _countdownTimer.Stop();
         Close();
-        _onOpenEditor(_result);
+        _onOpenEditor(res);
+    }
+
+    private void BtnPin_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (_result == null || _onPinImage == null) return;
+        var img = _result.Image;
+        _countdownTimer.Stop();
+        Close();
+        _onPinImage(img);
     }
 
     private void BtnDismiss_Click(object sender, RoutedEventArgs e)

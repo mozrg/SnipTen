@@ -79,10 +79,15 @@ public partial class MainWindow : Window
     private WpfPoint _pendingTextPos;
     private TextAnnotation? _editingTextAnnotation;
     private bool _committingInlineText;
+    private WpfPoint _dragOutStartPt;
+    private bool _dragOutArmed;
 
     public bool AllowTrueClose { get; set; }
 
     public event Action<CaptureMode, int, bool>? NewCaptureRequested;
+    public event Action? RepeatLastRegionRequested;
+    public event Action<BitmapSource>? PinFloatingImageRequested;
+    public event Action<BitmapSource>? OcrImageRequested;
     public event Action? OpenSettingsRequested;
     public event Action? OpenScreenshotsFolderRequested;
 
@@ -93,7 +98,7 @@ public partial class MainWindow : Window
         _loc = loc;
         _theme = theme;
 
-        var appIcon = TrayIconService.CreateWpfAppIcon(64);
+        var appIcon = TrayIconService.GetCachedWpfAppIcon(64);
         Icon = appIcon;
         TitleIconImage.Source = appIcon;
         EmptyHeroIcon.Source = appIcon;
@@ -113,11 +118,88 @@ public partial class MainWindow : Window
         EditorCanvas.CropModeChanged += OnCropModeChanged;
         EditorCanvas.ImageDimensionsChanged += UpdateDimensionsStatus;
         EditorCanvas.TextPlacementRequested += OnTextPlacementRequested;
+        EditorCanvas.StepCounterChanged += UpdateStepCounterText;
 
         BuildColorSwatches();
         ApplySettingsToToolbars();
         UpdateCaptureModeDisplay();
         UpdateDelayDisplay();
+        RestoreWindowLocationIfRemembered();
+    }
+
+    private void RestoreWindowLocationIfRemembered()
+    {
+        var s = _settingsService.Current;
+        if (!s.RememberWindowBounds) return;
+        if (s.WindowLeft.HasValue && s.WindowTop.HasValue)
+        {
+            double l = s.WindowLeft.Value;
+            double t = s.WindowTop.Value;
+            double vLeft = SystemParameters.VirtualScreenLeft;
+            double vTop = SystemParameters.VirtualScreenTop;
+            double vRight = vLeft + SystemParameters.VirtualScreenWidth;
+            double vBottom = vTop + SystemParameters.VirtualScreenHeight;
+            if (l >= vLeft - 100 && l < vRight - 120 && t >= vTop - 40 && t < vBottom - 80)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = l;
+                Top = t;
+            }
+        }
+    }
+
+    private void SaveCurrentWindowBounds()
+    {
+        var s = _settingsService.Current;
+        if (!s.RememberWindowBounds) return;
+
+        if (WindowState == WindowState.Normal)
+        {
+            s.WindowLeft = Left;
+            s.WindowTop = Top;
+            if (_hasExpandedForEditor)
+            {
+                s.EditorWidth = ActualWidth;
+                s.EditorHeight = ActualHeight;
+            }
+            s.EditorMaximized = false;
+        }
+        else if (WindowState == WindowState.Maximized && _hasExpandedForEditor)
+        {
+            s.EditorMaximized = true;
+        }
+        _settingsService.Save();
+    }
+
+    public void ResetLayoutAndZoom()
+    {
+        _settingsService.Current.ResetWindowBoundsToDefault();
+        _settingsService.Save();
+
+        WindowState = WindowState.Normal;
+        var work = SystemParameters.WorkArea;
+        if (EditorCanvas.HasImage)
+        {
+            Width = Math.Min(1080, work.Width - 60);
+            Height = Math.Min(720, work.Height - 60);
+            Left = work.Left + (work.Width - Width) * 0.5;
+            Top = work.Top + (work.Height - Height) * 0.5;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, FitImageToViewport);
+        }
+        else
+        {
+            Width = 680;
+            Height = 380;
+            Left = work.Left + (work.Width - Width) * 0.5;
+            Top = work.Top + (work.Height - Height) * 0.5;
+        }
+        UpdateResponsiveToolbarLayout();
+    }
+
+    public void ReloadAllFromSettings()
+    {
+        ApplySettingsToToolbars();
+        RefreshAfterSettingsChange();
     }
 
     public void LoadCaptureResult(CaptureResult result)
@@ -193,22 +275,46 @@ public partial class MainWindow : Window
         EditorWorkspacePanel.Visibility = Visibility.Visible;
         EditorToolsHost.Visibility = Visibility.Visible;
         StatusBar.Visibility = Visibility.Visible;
+        BtnOcr.Visibility = Visibility.Visible;
+        BtnPinFloat.Visibility = Visibility.Visible;
+        BtnDragOut.Visibility = Visibility.Visible;
         BtnCopy.Visibility = Visibility.Visible;
         BtnSave.Visibility = Visibility.Visible;
         BtnQuickSettings.Visibility = Visibility.Collapsed;
         MenuSaveAsItem.IsEnabled = true;
+        MenuPinFloatItem.IsEnabled = true;
         MenuClearCanvasItem.IsEnabled = true;
 
-        if (!_hasExpandedForEditor && WindowState == WindowState.Normal)
+        if (!_hasExpandedForEditor)
         {
             _hasExpandedForEditor = true;
+            var s = _settingsService.Current;
             var work = SystemParameters.WorkArea;
-            double targetW = Math.Min(_settingsService.Current.EditorWidth, work.Width - 60);
-            double targetH = Math.Min(_settingsService.Current.EditorHeight, work.Height - 60);
+            double targetW = s.RememberWindowBounds ? Math.Min(s.EditorWidth, work.Width - 40) : Math.Min(1080, work.Width - 60);
+            double targetH = s.RememberWindowBounds ? Math.Min(s.EditorHeight, work.Height - 40) : Math.Min(720, work.Height - 60);
+
             Width = Math.Max(780, targetW);
             Height = Math.Max(520, targetH);
-            Left = work.Left + (work.Width - Width) * 0.5;
-            Top = work.Top + (work.Height - Height) * 0.5;
+
+            if (s.RememberWindowBounds && s.WindowLeft.HasValue && s.WindowTop.HasValue)
+            {
+                double vLeft = SystemParameters.VirtualScreenLeft;
+                double vTop = SystemParameters.VirtualScreenTop;
+                double vRight = vLeft + SystemParameters.VirtualScreenWidth;
+                double vBottom = vTop + SystemParameters.VirtualScreenHeight;
+                Left = Math.Clamp(s.WindowLeft.Value, vLeft, Math.Max(vLeft, vRight - Width));
+                Top = Math.Clamp(s.WindowTop.Value, vTop, Math.Max(vTop, vBottom - Height));
+            }
+            else
+            {
+                Left = work.Left + (work.Width - Width) * 0.5;
+                Top = work.Top + (work.Height - Height) * 0.5;
+            }
+
+            if (s.RememberWindowBounds && s.EditorMaximized)
+            {
+                WindowState = WindowState.Maximized;
+            }
         }
 
         UpdateResponsiveToolbarLayout();
@@ -222,10 +328,14 @@ public partial class MainWindow : Window
         EditorWorkspacePanel.Visibility = Visibility.Collapsed;
         EditorToolsHost.Visibility = Visibility.Collapsed;
         StatusBar.Visibility = Visibility.Collapsed;
+        BtnOcr.Visibility = Visibility.Collapsed;
+        BtnPinFloat.Visibility = Visibility.Collapsed;
+        BtnDragOut.Visibility = Visibility.Collapsed;
         BtnCopy.Visibility = Visibility.Collapsed;
         BtnSave.Visibility = Visibility.Collapsed;
         BtnQuickSettings.Visibility = Visibility.Visible;
         MenuSaveAsItem.IsEnabled = false;
+        MenuPinFloatItem.IsEnabled = false;
         MenuClearCanvasItem.IsEnabled = false;
         CropActionBar.Visibility = Visibility.Collapsed;
 
@@ -237,6 +347,7 @@ public partial class MainWindow : Window
         }
 
         UpdateResponsiveToolbarLayout();
+        MemoryOptimizer.TrimMemoryDelayed(300, aggressive: true);
     }
 
     private void UpdateResponsiveToolbarLayout()
@@ -257,11 +368,11 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (w < 920)
+        if (w < 1040)
         {
             // Wrap editor tools onto a dedicated centered second row so nothing EVER clips
-            ActiveModeLabel.Visibility = w < 610 ? Visibility.Collapsed : Visibility.Visible;
-            ActiveDelayLabel.Visibility = w < 610 ? Visibility.Collapsed : Visibility.Visible;
+            ActiveModeLabel.Visibility = w < 660 ? Visibility.Collapsed : Visibility.Visible;
+            ActiveDelayLabel.Visibility = w < 660 ? Visibility.Collapsed : Visibility.Visible;
             Grid.SetRow(EditorToolsHost, 1);
             Grid.SetColumn(EditorToolsHost, 0);
             Grid.SetColumnSpan(EditorToolsHost, 3);
@@ -271,7 +382,7 @@ public partial class MainWindow : Window
             EditorToolsHost.BorderThickness = new Thickness(0, 1, 0, 0);
             EditorToolsHost.Padding = new Thickness(0, 6, 0, 0);
         }
-        else if (w < 1140)
+        else if (w < 1260)
         {
             // Compact single-row mode: collapse Mode & Delay text labels to sleek icon+chevron buttons
             ActiveModeLabel.Visibility = Visibility.Collapsed;
@@ -313,6 +424,7 @@ public partial class MainWindow : Window
         var shapeStroke = ParseColor(s.ShapeStrokeColor, MediaColor.FromRgb(0xEF, 0x44, 0x44));
         var shapeFill = ParseColor(s.ShapeFillColor, Colors.Transparent);
         var textColor = ParseColor(s.TextColor, MediaColor.FromRgb(0xEF, 0x44, 0x44));
+        var stepColor = ParseColor(s.StepMarkerColor, MediaColor.FromRgb(0xEF, 0x44, 0x44));
 
         EditorCanvas.PenColor = penColor;
         EditorCanvas.PenThickness = Math.Clamp(s.PenThickness, 1, 28);
@@ -331,6 +443,9 @@ public partial class MainWindow : Window
         EditorCanvas.ActiveRedactionKind = s.LastRedactionKind;
         EditorCanvas.RedactionStrength = Math.Clamp(s.RedactionStrength, 4, 30);
 
+        EditorCanvas.StepMarkerColor = stepColor;
+        EditorCanvas.StepMarkerRadius = Math.Clamp(s.StepMarkerRadius, 11, 28);
+
         SliderPenSize.Value = EditorCanvas.PenThickness;
         SliderHighlighterSize.Value = EditorCanvas.HighlighterThickness;
         SliderShapeSize.Value = EditorCanvas.ShapeThickness;
@@ -338,10 +453,12 @@ public partial class MainWindow : Window
         ToggleTextBold.IsChecked = EditorCanvas.TextBold;
         ToggleTextBg.IsChecked = EditorCanvas.TextBackgroundPill;
         SliderBlurStrength.Value = EditorCanvas.RedactionStrength;
+        SliderStepSize.Value = EditorCanvas.StepMarkerRadius;
 
         UpdateToolColorPreviews();
         UpdateShapeKindUI();
         UpdateRedactionKindUI();
+        UpdateStepCounterText(EditorCanvas.NextStepNumber);
     }
 
     private void BuildColorSwatches()
@@ -393,6 +510,16 @@ public partial class MainWindow : Window
             _settingsService.Save();
             UpdateToolColorPreviews();
             HighlightSelectedSwatch(TextSwatchesPanel, hex);
+        });
+
+        PopulateSwatchPanel(StepSwatchesPanel, PenPaletteHex, hex =>
+        {
+            var c = ParseColor(hex, Colors.Red);
+            EditorCanvas.StepMarkerColor = c;
+            _settingsService.Current.StepMarkerColor = hex;
+            _settingsService.Save();
+            UpdateToolColorPreviews();
+            HighlightSelectedSwatch(StepSwatchesPanel, hex);
         });
     }
 
@@ -511,12 +638,20 @@ public partial class MainWindow : Window
         TextColorDot.Fill = new SolidColorBrush(EditorCanvas.TextColor);
         TextSizeValueText.Text = $"{(int)Math.Round(EditorCanvas.TextFontSize)} px";
         BlurStrengthValueText.Text = $"{EditorCanvas.RedactionStrength}";
+        StepColorDot.Fill = new SolidColorBrush(EditorCanvas.StepMarkerColor);
+        StepSizeValueText.Text = $"{(int)Math.Round(EditorCanvas.StepMarkerRadius * 2)} px";
 
         HighlightSelectedSwatch(PenSwatchesPanel, _settingsService.Current.PenColor);
         HighlightSelectedSwatch(HighlighterSwatchesPanel, _settingsService.Current.HighlighterColor);
         HighlightSelectedSwatch(ShapeStrokeSwatchesPanel, _settingsService.Current.ShapeStrokeColor);
         HighlightSelectedSwatch(ShapeFillSwatchesPanel, _settingsService.Current.ShapeFillColor);
         HighlightSelectedSwatch(TextSwatchesPanel, _settingsService.Current.TextColor);
+        HighlightSelectedSwatch(StepSwatchesPanel, _settingsService.Current.StepMarkerColor);
+    }
+
+    private void UpdateStepCounterText(int nextNum)
+    {
+        StepNextNumberText.Text = $"#{nextNum}";
     }
 
     private void UpdateRedactionKindUI()
@@ -570,6 +705,7 @@ public partial class MainWindow : Window
         BtnToolShapes.IsChecked = tool == EditorTool.Shape;
         BtnToolText.IsChecked = tool == EditorTool.Text;
         BtnToolBlur.IsChecked = tool == EditorTool.Redact;
+        BtnToolStepMarker.IsChecked = tool == EditorTool.StepMarker;
         BtnToolEraser.IsChecked = tool == EditorTool.Eraser;
         BtnToolCrop.IsChecked = tool == EditorTool.Crop;
 
@@ -582,6 +718,7 @@ public partial class MainWindow : Window
                 EditorTool.Shape => PopupShapes,
                 EditorTool.Text => PopupText,
                 EditorTool.Redact => PopupBlur,
+                EditorTool.StepMarker => PopupStepMarker,
                 EditorTool.Eraser => PopupEraser,
                 _ => null
             };
@@ -1023,7 +1160,63 @@ public partial class MainWindow : Window
     private void BtnToolText_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Text, false); PopupText.IsOpen = true; }
     private void BtnToolBlur_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Redact, true);
     private void BtnToolBlur_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Redact, false); PopupBlur.IsOpen = true; }
+    private void BtnToolStepMarker_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.StepMarker, true);
+    private void BtnToolStepMarker_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.StepMarker, false); PopupStepMarker.IsOpen = true; }
     private void BtnToolEraser_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Eraser, true);
+
+    private void SliderStepSize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsLoaded) return;
+        EditorCanvas.StepMarkerRadius = e.NewValue;
+        _settingsService.Current.StepMarkerRadius = e.NewValue;
+        _settingsService.Save();
+        UpdateToolColorPreviews();
+    }
+
+    private void BtnResetStepCounter_Click(object sender, RoutedEventArgs e)
+    {
+        EditorCanvas.ResetStepCounter();
+        PopupStepMarker.IsOpen = false;
+    }
+
+    private void BtnOcr_Click(object sender, RoutedEventArgs e)
+    {
+        CommitInlineTextEdit();
+        var img = EditorCanvas.RenderFinalImage();
+        if (img != null) OcrImageRequested?.Invoke(img);
+    }
+
+    private void BtnPinFloat_Click(object sender, RoutedEventArgs e)
+    {
+        CommitInlineTextEdit();
+        var img = EditorCanvas.RenderFinalImage();
+        if (img != null) PinFloatingImageRequested?.Invoke(img);
+    }
+
+    private void BtnDragOut_MouseDown(object sender, WpfMouseButtonEventArgs e)
+    {
+        _dragOutStartPt = e.GetPosition(this);
+        _dragOutArmed = true;
+    }
+
+    private void BtnDragOut_MouseMove(object sender, WpfMouseEventArgs e)
+    {
+        if (!_dragOutArmed || e.LeftButton != MouseButtonState.Pressed || !EditorCanvas.HasImage) return;
+        var pos = e.GetPosition(this);
+        if (Math.Abs(pos.X - _dragOutStartPt.X) > 6 || Math.Abs(pos.Y - _dragOutStartPt.Y) > 6)
+        {
+            _dragOutArmed = false;
+            CommitInlineTextEdit();
+            var img = EditorCanvas.RenderFinalImage();
+            if (img != null)
+            {
+                string? reusePath = !EditorCanvas.HasAnnotations ? _lastSavedFilePath : null;
+                DragOutService.StartImageDrag(BtnDragOut, img, reusePath);
+            }
+        }
+    }
+
+    private void MenuRepeatLast_Click(object sender, RoutedEventArgs e) => RepeatLastRegionRequested?.Invoke();
     private void BtnToolEraser_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Eraser, false); PopupEraser.IsOpen = true; }
 
     private void SliderTextSize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -1279,6 +1472,14 @@ public partial class MainWindow : Window
                     SaveCurrentImageAs();
                     e.Handled = true;
                     return;
+                case Key.P when EditorCanvas.HasImage:
+                    BtnPinFloat_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
+                case Key.T when shift && EditorCanvas.HasImage:
+                    BtnOcr_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
                 case Key.Z when !shift && EditorCanvas.CanUndo:
                     EditorCanvas.Undo();
                     e.Handled = true;
@@ -1343,6 +1544,7 @@ public partial class MainWindow : Window
                 case Key.S: SelectTool(EditorTool.Shape, false); e.Handled = true; return;
                 case Key.T: SelectTool(EditorTool.Text, false); e.Handled = true; return;
                 case Key.B: SelectTool(EditorTool.Redact, false); e.Handled = true; return;
+                case Key.N: SelectTool(EditorTool.StepMarker, false); e.Handled = true; return;
                 case Key.E: SelectTool(EditorTool.Eraser, false); e.Handled = true; return;
                 case Key.C: BtnToolCrop_Click(this, new RoutedEventArgs()); e.Handled = true; return;
             }
@@ -1391,17 +1593,13 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (_hasExpandedForEditor && WindowState == WindowState.Normal)
-        {
-            _settingsService.Current.EditorWidth = ActualWidth;
-            _settingsService.Current.EditorHeight = ActualHeight;
-            _settingsService.Save();
-        }
+        SaveCurrentWindowBounds();
 
         if (!AllowTrueClose && _settingsService.Current.MinimizeToTrayOnClose)
         {
             e.Cancel = true;
             Hide();
+            MemoryOptimizer.TrimMemoryDelayed(400, aggressive: true);
         }
     }
 }

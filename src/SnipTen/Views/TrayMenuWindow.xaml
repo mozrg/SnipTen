@@ -115,6 +115,16 @@
                 </Grid>
             </Button>
 
+            <!-- Repeat Last Region -->
+            <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnRepeatLast_Click">
+                <Grid>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path Data="{StaticResource IconRepeat}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                        <TextBlock Text="{DynamicResource TrayRepeatLast}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Grid>
+            </Button>
+
             <!-- Delay 3s -->
             <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnDelay3_Click">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">

@@ -25,7 +25,7 @@ public partial class UpdateWindow : Window
         _loc = loc;
         _exitApp = exitApp;
 
-        var icon = TrayIconService.CreateWpfAppIcon(64);
+        var icon = TrayIconService.GetCachedWpfAppIcon(64);
         Icon = icon;
         AppIconImage.Source = icon;
         HeroIconImage.Source = icon;

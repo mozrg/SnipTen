@@ -60,6 +60,31 @@ public sealed class AnnotationCanvas : FrameworkElement
     public RedactionKind ActiveRedactionKind { get; set; } = RedactionKind.Pixelate;
     public int RedactionStrength { get; set; } = 12;
 
+    public MediaColor StepMarkerColor { get; set; } = MediaColor.FromRgb(0xEF, 0x44, 0x44);
+    public double StepMarkerRadius { get; set; } = 16.0;
+    private int _stepCounterOverride;
+
+    public int NextStepNumber
+    {
+        get
+        {
+            if (_stepCounterOverride > 0) return _stepCounterOverride;
+            int max = 0;
+            foreach (var item in _annotations)
+            {
+                if (item is StepMarkerAnnotation sm && sm.Number > max)
+                    max = sm.Number;
+            }
+            return max + 1;
+        }
+    }
+
+    public void ResetStepCounter()
+    {
+        _stepCounterOverride = 1;
+        StepCounterChanged?.Invoke(NextStepNumber);
+    }
+
     // Interaction state
     private StrokeAnnotation? _activeStroke;
     private ShapeAnnotation? _activeShape;
@@ -101,7 +126,7 @@ public sealed class AnnotationCanvas : FrameworkElement
             }
 
             _activeTool = value;
-            if (value is not (EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Text))
+            if (value is not (EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Text or EditorTool.StepMarker))
             {
                 _selectedItem = null;
             }
@@ -130,6 +155,7 @@ public sealed class AnnotationCanvas : FrameworkElement
     public event Action<bool>? CropModeChanged;
     public event Action? ImageDimensionsChanged;
     public event Action<WpfPoint, TextAnnotation?>? TextPlacementRequested;
+    public event Action<int>? StepCounterChanged;
 
     public AnnotationCanvas()
     {
@@ -151,6 +177,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         _undoStack.Clear();
         _redoStack.Clear();
         _selectedItem = null;
+        _stepCounterOverride = 0;
         _activeStroke = null;
         _activeShape = null;
         _activeRedaction = null;
@@ -163,6 +190,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         InvalidateVisual();
         ImageDimensionsChanged?.Invoke();
         HistoryChanged?.Invoke();
+        StepCounterChanged?.Invoke(NextStepNumber);
     }
 
     public void ClearDocument()
@@ -383,6 +411,14 @@ public sealed class AnnotationCanvas : FrameworkElement
         if (_baseImage == null) return;
         _undoStack.Push(preCaptured ?? CaptureSnapshot());
         _redoStack.Clear();
+
+        // Cap undo history to keep memory footprint lean
+        if (_undoStack.Count > 25)
+        {
+            var recent = _undoStack.Take(25).Reverse().ToList();
+            _undoStack.Clear();
+            foreach (var snap in recent) _undoStack.Push(snap);
+        }
     }
 
     private void RestoreSnapshot(EditorSnapshot snapshot)
@@ -392,10 +428,12 @@ public sealed class AnnotationCanvas : FrameworkElement
         _annotations.Clear();
         _annotations.AddRange(snapshot.Annotations.Select(a => a.Clone()));
         _selectedItem = null;
+        _stepCounterOverride = 0;
         Width = _baseImage.PixelWidth;
         Height = _baseImage.PixelHeight;
         InvalidateMeasure();
         InvalidateVisual();
+        StepCounterChanged?.Invoke(NextStepNumber);
     }
 
     private void UpdateDefaultCursor()
@@ -407,6 +445,7 @@ public sealed class AnnotationCanvas : FrameworkElement
             EditorTool.Shape => WpfCursors.Cross,
             EditorTool.Redact => WpfCursors.Cross,
             EditorTool.Text => WpfCursors.IBeam,
+            EditorTool.StepMarker => WpfCursors.Hand,
             EditorTool.Eraser => WpfCursors.None,
             EditorTool.Crop => WpfCursors.Cross,
             _ => WpfCursors.Arrow
@@ -547,6 +586,37 @@ public sealed class AnnotationCanvas : FrameworkElement
                 break;
             }
 
+            case EditorTool.StepMarker:
+            {
+                var hitStep = FindTopmostSelectableAt(pt) as StepMarkerAnnotation;
+                if (hitStep != null)
+                {
+                    _selectedItem = hitStep;
+                    BeginSelectedItemDrag(hitStep, HandleKind.Body, pt);
+                    InvalidateVisual();
+                }
+                else
+                {
+                    PushUndoSnapshot();
+                    int num = NextStepNumber;
+                    _stepCounterOverride = 0;
+                    var marker = new StepMarkerAnnotation
+                    {
+                        Center = pt,
+                        Number = num,
+                        Color = StepMarkerColor,
+                        Radius = StepMarkerRadius
+                    };
+                    _annotations.Add(marker);
+                    _selectedItem = marker;
+                    InvalidateVisual();
+                    HistoryChanged?.Invoke();
+                    StepCounterChanged?.Invoke(NextStepNumber);
+                    DocumentModified?.Invoke();
+                }
+                break;
+            }
+
             case EditorTool.Eraser:
             {
                 _selectedItem = null;
@@ -583,6 +653,10 @@ public sealed class AnnotationCanvas : FrameworkElement
             case TextAnnotation t:
                 _dragOrigStart = t.Position;
                 _dragOrigEnd = t.Position;
+                break;
+            case StepMarkerAnnotation sm:
+                _dragOrigStart = sm.Center;
+                _dragOrigEnd = sm.Center;
                 break;
         }
 
@@ -752,6 +826,7 @@ public sealed class AnnotationCanvas : FrameworkElement
                 ShapeAnnotation s => s.Start != _dragOrigStart || s.End != _dragOrigEnd,
                 RedactionAnnotation r => r.Start != _dragOrigStart || r.End != _dragOrigEnd,
                 TextAnnotation t => t.Position != _dragOrigStart,
+                StepMarkerAnnotation sm => sm.Center != _dragOrigStart,
                 _ => false
             };
 
@@ -818,7 +893,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         for (int i = _annotations.Count - 1; i >= 0; i--)
         {
             var item = _annotations[i];
-            if (item is ShapeAnnotation or RedactionAnnotation or TextAnnotation && item.HitTest(pt, tol))
+            if (item is ShapeAnnotation or RedactionAnnotation or TextAnnotation or StepMarkerAnnotation && item.HitTest(pt, tol))
                 return item;
         }
         return null;
@@ -830,9 +905,10 @@ public sealed class AnnotationCanvas : FrameworkElement
         double rSq = r * r;
 
         if (item is TextAnnotation text)
-        {
             return text.HitTest(pt, r * 0.5) ? HandleKind.Body : HandleKind.None;
-        }
+
+        if (item is StepMarkerAnnotation sm)
+            return sm.HitTest(pt, r * 0.4) ? HandleKind.Body : HandleKind.None;
 
         if (item is ShapeAnnotation shape && shape.Kind is ShapeKind.Line or ShapeKind.Arrow)
         {
@@ -871,6 +947,12 @@ public sealed class AnnotationCanvas : FrameworkElement
         if (item is TextAnnotation text)
         {
             text.Position = new WpfPoint(_dragOrigStart.X + dx, _dragOrigStart.Y + dy);
+            return;
+        }
+
+        if (item is StepMarkerAnnotation sm)
+        {
+            sm.Center = new WpfPoint(_dragOrigStart.X + dx, _dragOrigStart.Y + dy);
             return;
         }
 
@@ -1098,6 +1180,12 @@ public sealed class AnnotationCanvas : FrameworkElement
         {
             var b = text.GetBounds();
             dc.DrawRectangle(null, dashPen, b);
+            return;
+        }
+
+        if (item is StepMarkerAnnotation sm)
+        {
+            dc.DrawEllipse(null, dashPen, sm.Center, sm.Radius + 4 * inv, sm.Radius + 4 * inv);
             return;
         }
 

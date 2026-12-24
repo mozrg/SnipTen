@@ -1,4 +1,5 @@
-﻿using System.Windows;
+﻿using System.Globalization;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using SnipTen.Models;
@@ -46,7 +47,54 @@ public static class AnnotationRenderer
             case TextAnnotation text:
                 RenderText(dc, text);
                 break;
+            case StepMarkerAnnotation marker:
+                RenderStepMarker(dc, marker);
+                break;
         }
+    }
+
+    private static void RenderStepMarker(DrawingContext dc, StepMarkerAnnotation marker)
+    {
+        double r = Math.Clamp(marker.Radius, 10, 40);
+
+        // Subtle drop shadow
+        var shadowBrush = new SolidColorBrush(MediaColor.FromArgb(0x66, 0x00, 0x00, 0x00));
+        shadowBrush.Freeze();
+        dc.DrawEllipse(shadowBrush, null, new WpfPoint(marker.Center.X + 1.5, marker.Center.Y + 2.0), r + 1.0, r + 1.0);
+
+        // Filled badge with crisp white outer ring
+        var fillBrush = new SolidColorBrush(marker.Color);
+        fillBrush.Freeze();
+        var ringPen = new MediaPen(System.Windows.Media.Brushes.White, Math.Max(2.0, r * 0.13));
+        ringPen.Freeze();
+        dc.DrawEllipse(fillBrush, ringPen, marker.Center, r, r);
+
+        // Auto-contrast centered bold number
+        double lum = (0.299 * marker.Color.R + 0.587 * marker.Color.G + 0.114 * marker.Color.B) / 255.0;
+        var textBrush = lum > 0.68 ? System.Windows.Media.Brushes.Black : System.Windows.Media.Brushes.White;
+
+        string label = marker.Number.ToString(CultureInfo.InvariantCulture);
+        double fontSize = label.Length >= 2 ? r * 0.95 : r * 1.18;
+
+        var typeface = new Typeface(
+            new System.Windows.Media.FontFamily("Segoe UI"),
+            FontStyles.Normal,
+            FontWeights.Bold,
+            FontStretches.Normal);
+
+        var ft = new FormattedText(
+            label,
+            CultureInfo.InvariantCulture,
+            System.Windows.FlowDirection.LeftToRight,
+            typeface,
+            fontSize,
+            textBrush,
+            1.0);
+
+        var textPos = new WpfPoint(
+            marker.Center.X - ft.Width * 0.5,
+            marker.Center.Y - ft.Height * 0.5 - 0.5);
+        dc.DrawText(ft, textPos);
     }
 
     private static void RenderText(DrawingContext dc, TextAnnotation text)

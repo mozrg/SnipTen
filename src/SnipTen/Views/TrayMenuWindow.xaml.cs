@@ -12,6 +12,7 @@ namespace SnipTen.Views;
 public partial class TrayMenuWindow : Window
 {
     private readonly Action<int> _onCapture;
+    private readonly Action _onRepeatLast;
     private readonly Action _onOpenApp;
     private readonly Action _onOpenFolder;
     private readonly Action _onOpenSettings;
@@ -20,6 +21,7 @@ public partial class TrayMenuWindow : Window
 
     public TrayMenuWindow(
         Action<int> onCapture,
+        Action onRepeatLast,
         Action onOpenApp,
         Action onOpenFolder,
         Action onOpenSettings,
@@ -27,12 +29,13 @@ public partial class TrayMenuWindow : Window
     {
         InitializeComponent();
         _onCapture = onCapture;
+        _onRepeatLast = onRepeatLast;
         _onOpenApp = onOpenApp;
         _onOpenFolder = onOpenFolder;
         _onOpenSettings = onOpenSettings;
         _onExit = onExit;
 
-        LogoImage.Source = TrayIconService.CreateWpfAppIcon(32);
+        LogoImage.Source = TrayIconService.GetCachedWpfAppIcon(32);
         VersionText.Text = $"v{UpdateService.CurrentVersionString}";
 
         Loaded += OnLoaded;
@@ -105,6 +108,7 @@ public partial class TrayMenuWindow : Window
     }
 
     private void BtnNewSnip_Click(object sender, RoutedEventArgs e) => CloseAndRun(() => _onCapture(0));
+    private void BtnRepeatLast_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onRepeatLast);
     private void BtnDelay3_Click(object sender, RoutedEventArgs e) => CloseAndRun(() => _onCapture(3));
     private void BtnDelay5_Click(object sender, RoutedEventArgs e) => CloseAndRun(() => _onCapture(5));
     private void BtnOpenApp_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onOpenApp);

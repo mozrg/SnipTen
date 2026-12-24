@@ -17,7 +17,8 @@ public enum EditorTool
     Eraser = 4,
     Crop = 5,
     Text = 6,
-    Redact = 7
+    Redact = 7,
+    StepMarker = 8
 }
 
 public enum ShapeKind
@@ -66,4 +67,12 @@ public enum SecondaryHotkeyOption
     CtrlShiftS = 1,
     AltS = 2,
     CtrlAltS = 3
+}
+
+public enum RepeatHotkeyOption
+{
+    None = 0,
+    CtrlShiftR = 1,
+    AltR = 2,
+    ShiftPrintScreen = 3
 }

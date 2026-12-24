@@ -200,6 +200,22 @@
                         </Grid>
                     </Border>
 
+                    <!-- Remember Window Bounds -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{DynamicResource SettingsRememberBounds}" Style="{StaticResource RowTitleStyle}"/>
+                                <TextBlock Text="{DynamicResource SettingsRememberBoundsDesc}" Style="{StaticResource RowDescStyle}"/>
+                            </StackPanel>
+                            <CheckBox x:Name="ToggleRememberBounds" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                      VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                        </Grid>
+                    </Border>
+
                     <!-- Start with Windows -->
                     <Border Style="{StaticResource SettingsCardStyle}">
                         <Grid>
@@ -269,6 +285,43 @@
                                 <ComboBoxItem Content="Alt + S" Tag="AltS"/>
                                 <ComboBoxItem Content="Ctrl + Alt + S" Tag="CtrlAltS"/>
                             </ComboBox>
+                        </Grid>
+                    </Border>
+
+                    <!-- Repeat Last Region Hotkey -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="170"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{DynamicResource SettingsRepeatHotkey}" Style="{StaticResource RowTitleStyle}"/>
+                                <TextBlock Text="{DynamicResource SettingsRepeatHotkeyDesc}" Style="{StaticResource RowDescStyle}"/>
+                            </StackPanel>
+                            <ComboBox x:Name="ComboRepeatHotkey" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}"
+                                      VerticalAlignment="Center" SelectionChanged="SettingsControl_Changed">
+                                <ComboBoxItem Content="{DynamicResource HotkeyNone}" Tag="None"/>
+                                <ComboBoxItem Content="Ctrl + Shift + R" Tag="CtrlShiftR"/>
+                                <ComboBoxItem Content="Alt + R" Tag="AltR"/>
+                                <ComboBoxItem Content="Shift + PrtSc" Tag="ShiftPrintScreen"/>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+
+                    <!-- Magnifier Loupe & HEX Picker -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{DynamicResource SettingsLoupe}" Style="{StaticResource RowTitleStyle}"/>
+                                <TextBlock Text="{DynamicResource SettingsLoupeDesc}" Style="{StaticResource RowDescStyle}"/>
+                            </StackPanel>
+                            <CheckBox x:Name="ToggleLoupe" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                      VerticalAlignment="Center" Click="SettingsControl_Changed"/>
                         </Grid>
                     </Border>
 
@@ -472,6 +525,26 @@
                                     VerticalAlignment="Center"
                                     Click="BtnCheckUpdates_Click"/>
                         </Grid>
+                    </Border>
+
+                    <!-- Reset Layout & Defaults Card -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <Grid>
+                                <TextBlock Text="{DynamicResource SettingsResetSection}" Style="{StaticResource RowTitleStyle}"/>
+                                <TextBlock x:Name="ResetFeedbackText" HorizontalAlignment="Right" Foreground="{DynamicResource SuccessBrush}" FontSize="12"/>
+                            </Grid>
+                            <WrapPanel Margin="0,10,0,0">
+                                <Button Style="{StaticResource FluentButtonStyle}"
+                                        Content="{DynamicResource SettingsResetLayout}"
+                                        Margin="0,0,8,4"
+                                        Click="BtnResetLayout_Click"/>
+                                <Button Style="{StaticResource FluentButtonStyle}"
+                                        Content="{DynamicResource SettingsResetAll}"
+                                        Margin="0,0,0,4"
+                                        Click="BtnResetAll_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
                     </Border>
 
                 </StackPanel>
