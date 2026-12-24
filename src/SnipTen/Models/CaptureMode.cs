@@ -1,0 +1,57 @@
+﻿namespace SnipTen.Models;
+
+public enum CaptureMode
+{
+    Rectangle = 0,
+    Window = 1,
+    Fullscreen = 2,
+    Freeform = 3
+}
+
+public enum EditorTool
+{
+    Select = 0,
+    Pen = 1,
+    Highlighter = 2,
+    Shape = 3,
+    Eraser = 4,
+    Crop = 5
+}
+
+public enum ShapeKind
+{
+    Rectangle = 0,
+    RoundedRectangle = 1,
+    Ellipse = 2,
+    Line = 3,
+    Arrow = 4
+}
+
+public enum AppThemePreference
+{
+    System = 0,
+    Dark = 1,
+    Light = 2
+}
+
+public enum PostCaptureBehavior
+{
+    OpenEditor = 0,
+    QuietToast = 1,
+    QuickMarkup = 2
+}
+
+public enum SaveImageFormat
+{
+    Png = 0,
+    Jpeg = 1,
+    Bmp = 2
+}
+
+public enum SecondaryHotkeyOption
+{
+    None = 0,
+    CtrlShiftS = 1,
+    AltS = 2,
+    CtrlAltS = 3
+}

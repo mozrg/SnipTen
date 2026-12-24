@@ -1,0 +1,9 @@
+bin/
+obj/
+publish/
+publish-standalone/
+release/
+artifacts/
+src/SnipTen.Installer/Payload/
+.vs/
+*.user

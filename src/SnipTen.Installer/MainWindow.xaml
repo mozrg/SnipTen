@@ -1,0 +1,182 @@
+<Window x:Class="SnipTen.Installer.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Установка SnipTen"
+        Width="540"
+        Height="470"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI"
+        FontSize="13"
+        Foreground="#FFF5F5F5"
+        Background="#FF202020">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="38" CornerRadius="0" GlassFrameThickness="1" ResizeBorderThickness="4"/>
+    </WindowChrome.WindowChrome>
+
+    <Border BorderBrush="#FF434343" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="38"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Custom Win11 Title Bar -->
+            <Grid Grid.Row="0" Background="#FF202020">
+                <TextBlock x:Name="TitleBarText"
+                           Text="Установка SnipTen"
+                           Foreground="#FFB8B8B8"
+                           FontSize="12.5"
+                           VerticalAlignment="Center"
+                           Margin="16,0,0,0"/>
+
+                <Button x:Name="BtnCloseCaption"
+                        Width="46" Height="36"
+                        HorizontalAlignment="Right"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Foreground="#FFF5F5F5"
+                        WindowChrome.IsHitTestVisibleInChrome="True"
+                        Click="BtnClose_Click">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}">
+                                <Path Data="M6,6 L18,18 M18,6 L6,18" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.3" Width="11" Height="11" Stretch="Uniform"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#FFC42B1C"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+            </Grid>
+
+            <!-- MAIN CONTENT AREA -->
+            <Grid Grid.Row="1" Margin="26,10,26,16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Brand Header with Exact SnipTen SVG Vector Mark -->
+                <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,20">
+                    <Viewbox Width="52" Height="52" Margin="0,0,16,0">
+                        <Canvas Width="200" Height="200">
+                            <Rectangle Width="200" Height="200" RadiusX="44" RadiusY="44" Fill="#FF2F4BE0"/>
+                            <Path Data="M52,96 V66 Q52,52 66,52 H96 M148,104 V134 Q148,148 134,148 H104"
+                                  Stroke="#FFFFFFFF" StrokeThickness="16" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                            <Path Data="M68,132 L132,68"
+                                  Stroke="#FFFFC83D" StrokeThickness="16" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        </Canvas>
+                    </Viewbox>
+
+                    <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock FontSize="24" FontWeight="Bold">
+                                <Run Text="Snip" Foreground="#FFF5F5F5"/><Run Text="Ten" Foreground="#FF60CDFF"/>
+                            </TextBlock>
+                            <Border Background="#FF2E2E2E" BorderBrush="#FF424242" BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="10,2,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="VersionBadgeText" Text="v1.0.0" Foreground="#FFB8B8B8" FontSize="11.5" FontWeight="SemiBold"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock x:Name="SubtitleText"
+                                   Text="Быстрые скриншоты и встроенный редактор"
+                                   Foreground="#FFB0B0B0"
+                                   FontSize="12.5"
+                                   Margin="0,2,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- VIEW 1: INSTALL OPTIONS -->
+                <StackPanel x:Name="InstallOptionsView" Grid.Row="1">
+                    <!-- Folder card -->
+                    <Border Background="#FF2B2B2B" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="8" Padding="14,11" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Папка установки" Foreground="#FFF5F5F5" FontWeight="Medium" FontSize="13"/>
+                            <Grid Grid.Row="1" Margin="0,7,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Background="#FF232323" BorderBrush="#FF424242" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,0,8,0">
+                                    <TextBlock x:Name="TxtInstallDir" Foreground="#FFC8C8C8" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                </Border>
+                                <Button Grid.Column="1" Style="{StaticResource SecondaryBtn}" Content="Обзор..." Padding="12,6" Click="BtnBrowse_Click"/>
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <!-- Options card -->
+                    <Border Background="#FF2B2B2B" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                        <StackPanel>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="Создать ярлык на Рабочем столе" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="ChkDesktop" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <Border Height="1" Background="#16FFFFFF" Margin="0,5"/>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="Создать ярлык в меню «Пуск»" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="ChkStartMenu" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <Border Height="1" Background="#16FFFFFF" Margin="0,5"/>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="Запускать вместе с Windows (в системном трее)" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="ChkAutostart" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <Border Height="1" Background="#16FFFFFF" Margin="0,5"/>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="Запустить SnipTen после установки" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="ChkLaunch" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- VIEW 2: UNINSTALL CONFIRMATION -->
+                <Border x:Name="UninstallConfirmView" Grid.Row="1" Visibility="Collapsed"
+                        Background="#FF2B2B2B" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="8" Padding="18" VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Text="Удалить SnipTen с этого компьютера?" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <TextBlock Text="Программа, ярлыки и запись автозапуска будут удалены. Ваши сохранённые скриншоты в папке «Изображения» останутся нетронутыми."
+                                   Foreground="#FFB8B8B8" FontSize="13" TextWrapping="Wrap" LineHeight="20"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- VIEW 3: PROGRESS / DONE -->
+                <Border x:Name="ProgressView" Grid.Row="1" Visibility="Collapsed"
+                        Background="#FF2B2B2B" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="8" Padding="18" VerticalAlignment="Center">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <TextBlock x:Name="ProgressStatusText" Text="Подготовка..." FontSize="13.5" FontWeight="Medium"/>
+                            <TextBlock x:Name="ProgressPercentText" Text="0%" HorizontalAlignment="Right" Foreground="#FF60CDFF" FontWeight="SemiBold"/>
+                        </Grid>
+                        <Border Height="7" CornerRadius="3.5" Background="#FF1C1C1C" ClipToBounds="True">
+                            <Border x:Name="ProgressBarFill" HorizontalAlignment="Left" Width="0" CornerRadius="3.5" Background="#FF60CDFF"/>
+                        </Border>
+                        <TextBlock x:Name="ProgressDetailText"
+                                   Foreground="#FFA8A8A8"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   Margin="0,10,0,0"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- FOOTER -->
+            <Border Grid.Row="2" Background="#FF262626" BorderBrush="#1AFFFFFF" BorderThickness="0,1,0,0" Padding="24,13">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="BtnCancel" Style="{StaticResource SecondaryBtn}" Content="Отмена" MinWidth="92" Margin="0,0,8,0" Click="BtnClose_Click"/>
+                    <Button x:Name="BtnPrimary" Style="{StaticResource AccentBtn}" Content="Установить SnipTen" MinWidth="168" Click="BtnPrimary_Click"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

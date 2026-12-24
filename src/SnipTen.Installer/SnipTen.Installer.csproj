@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>SnipTenSetup</AssemblyName>
+    <RootNamespace>SnipTen.Installer</RootNamespace>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>SnipTen Installer</Product>
+    <Company>SnipTen</Company>
+    <Description>Windows 11 Fluent Installer for SnipTen</Description>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\SnipTen\Assets\app.ico</ApplicationIcon>
+    <NoWarn>WFAC010</NoWarn>
+    <SatelliteResourceLanguages>en;ru</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Payload\SnipTen.exe.gz" LogicalName="SnipTen.Payload.gz" Condition="Exists('Payload\SnipTen.exe.gz')" />
+  </ItemGroup>
+
+</Project>

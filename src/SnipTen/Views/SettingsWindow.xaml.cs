@@ -1,0 +1,187 @@
+﻿using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using SnipTen.Models;
+using SnipTen.Services;
+using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
+
+namespace SnipTen.Views;
+
+public partial class SettingsWindow : Window
+{
+    private readonly AppSettings _settings;
+    private readonly LocalizationService _loc;
+    private readonly UpdateService _updateService;
+    private readonly Action _onSettingsChanged;
+    private readonly Action<UpdateInfo> _onUpdateAvailable;
+    private bool _isLoading;
+
+    public SettingsWindow(
+        AppSettings settings,
+        LocalizationService loc,
+        ThemeService theme,
+        UpdateService updateService,
+        Action onSettingsChanged,
+        Action<UpdateInfo> onUpdateAvailable)
+    {
+        InitializeComponent();
+        _settings = settings;
+        _loc = loc;
+        _updateService = updateService;
+        _onSettingsChanged = onSettingsChanged;
+        _onUpdateAvailable = onUpdateAvailable;
+
+        var logo = TrayIconService.CreateWpfAppIcon(64);
+        Icon = logo;
+        AboutLogoImage.Source = logo;
+        VersionRun.Text = $" v{UpdateService.CurrentVersionString}";
+
+        SourceInitialized += (_, _) => ThemeService.ApplyWindowDarkFrame(this, theme.IsDarkActive);
+        LoadFromSettings();
+    }
+
+    private void LoadFromSettings()
+    {
+        _isLoading = true;
+        try
+        {
+            SelectComboByTag(ComboLanguage, _settings.Language);
+            SelectComboByTag(ComboTheme, _settings.Theme.ToString());
+            ToggleSmoothScroll.IsChecked = _settings.SmoothScrolling;
+            ToggleAnimations.IsChecked = _settings.EnableAnimations;
+            ToggleAutostart.IsChecked = _settings.StartWithWindows;
+            ToggleTrayClose.IsChecked = _settings.MinimizeToTrayOnClose;
+
+            TogglePrintScreen.IsChecked = _settings.CaptureOnPrintScreen;
+            SelectComboByTag(ComboSecondaryHotkey, _settings.SecondaryHotkey.ToString());
+            SelectComboByTag(ComboPostCapture, _settings.PostCaptureBehavior.ToString());
+            SelectComboByTag(ComboToastDuration, _settings.ToastDurationSeconds.ToString());
+            ToggleHideWindow.IsChecked = _settings.HideWindowDuringCapture;
+
+            ToggleAutoCopy.IsChecked = _settings.AutoCopyToClipboard;
+            ToggleAutoCopyEdits.IsChecked = _settings.AutoCopyAfterEdits;
+            ToggleAutoSave.IsChecked = _settings.AutoSaveScreenshots;
+            TxtSaveFolder.Text = _settings.AutoSaveFolder;
+            SelectComboByTag(ComboFormat, _settings.DefaultSaveFormat.ToString());
+
+            ToggleAutoCheckUpdates.IsChecked = _settings.AutoCheckUpdates;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private static void SelectComboByTag(System.Windows.Controls.ComboBox combo, string tag)
+    {
+        foreach (ComboBoxItem item in combo.Items)
+        {
+            if (string.Equals(item.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedItem = item;
+                return;
+            }
+        }
+        if (combo.Items.Count > 0)
+            combo.SelectedIndex = 0;
+    }
+
+    private static string GetSelectedTag(System.Windows.Controls.ComboBox combo)
+    {
+        return (combo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? string.Empty;
+    }
+
+    private void SettingsControl_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoading) return;
+
+        var lang = GetSelectedTag(ComboLanguage);
+        if (!string.IsNullOrEmpty(lang)) _settings.Language = lang;
+
+        if (Enum.TryParse<AppThemePreference>(GetSelectedTag(ComboTheme), out var themePref))
+            _settings.Theme = themePref;
+
+        _settings.SmoothScrolling = ToggleSmoothScroll.IsChecked == true;
+        _settings.EnableAnimations = ToggleAnimations.IsChecked == true;
+        _settings.StartWithWindows = ToggleAutostart.IsChecked == true;
+        _settings.MinimizeToTrayOnClose = ToggleTrayClose.IsChecked == true;
+
+        _settings.CaptureOnPrintScreen = TogglePrintScreen.IsChecked == true;
+        if (Enum.TryParse<SecondaryHotkeyOption>(GetSelectedTag(ComboSecondaryHotkey), out var hotkey))
+            _settings.SecondaryHotkey = hotkey;
+        if (Enum.TryParse<PostCaptureBehavior>(GetSelectedTag(ComboPostCapture), out var postCap))
+            _settings.PostCaptureBehavior = postCap;
+        if (int.TryParse(GetSelectedTag(ComboToastDuration), out int toastSec))
+            _settings.ToastDurationSeconds = toastSec;
+        _settings.HideWindowDuringCapture = ToggleHideWindow.IsChecked == true;
+
+        _settings.AutoCopyToClipboard = ToggleAutoCopy.IsChecked == true;
+        _settings.AutoCopyAfterEdits = ToggleAutoCopyEdits.IsChecked == true;
+        _settings.AutoSaveScreenshots = ToggleAutoSave.IsChecked == true;
+
+        if (Enum.TryParse<SaveImageFormat>(GetSelectedTag(ComboFormat), out var fmt))
+            _settings.DefaultSaveFormat = fmt;
+
+        _settings.AutoCheckUpdates = ToggleAutoCheckUpdates.IsChecked == true;
+
+        _onSettingsChanged();
+    }
+
+    private async void BtnCheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        BtnCheckUpdates.IsEnabled = false;
+        UpdateStatusText.Text = _loc["UpdateChecking"];
+        try
+        {
+            var result = await _updateService.CheckForUpdatesAsync();
+            switch (result.Status)
+            {
+                case UpdateCheckStatus.UpdateAvailable when result.Update != null:
+                    UpdateStatusText.Text = $"{_loc["UpdateAvailableShort"]}: v{result.Update.Version}";
+                    _onUpdateAvailable(result.Update);
+                    break;
+                case UpdateCheckStatus.UpToDate:
+                    UpdateStatusText.Text = _loc["UpdateUpToDate"];
+                    break;
+                case UpdateCheckStatus.NoReleases:
+                    UpdateStatusText.Text = _loc["UpdateNoReleases"];
+                    break;
+                default:
+                    UpdateStatusText.Text = $"{_loc["UpdateCheckError"]} ({result.ErrorMessage})";
+                    break;
+            }
+        }
+        finally
+        {
+            BtnCheckUpdates.IsEnabled = true;
+        }
+    }
+
+    private void BtnBrowseFolder_Click(object sender, RoutedEventArgs e)
+    {
+        using var dlg = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = _loc["DialogFolderTitle"],
+            InitialDirectory = _settings.AutoSaveFolder,
+            UseDescriptionForTitle = true
+        };
+
+        if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
+        {
+            _settings.AutoSaveFolder = dlg.SelectedPath;
+            TxtSaveFolder.Text = dlg.SelectedPath;
+            _onSettingsChanged();
+        }
+    }
+
+    private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void Window_PreviewKeyDown(object sender, WpfKeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            Close();
+            e.Handled = true;
+        }
+    }
+}

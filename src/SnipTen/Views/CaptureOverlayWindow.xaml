@@ -1,0 +1,407 @@
+﻿<Window x:Class="SnipTen.Views.CaptureOverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        AllowsTransparency="False"
+        ShowInTaskbar="False"
+        Topmost="True"
+        Background="#FF000000"
+        Cursor="Cross"
+        FontFamily="Segoe UI"
+        FontSize="13"
+        Foreground="#FFF5F5F5"
+        ToolTipService.InitialShowDelay="60"
+        ToolTipService.BetweenShowDelay="30"
+        ToolTipService.ShowDuration="8000"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Window.Resources>
+        <Style x:Key="QuickToolToggleStyle" TargetType="ToggleButton">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#FFF5F5F5"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="60"/>
+            <Setter Property="ToolTipService.BetweenShowDelay" Value="30"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#28FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#FF2F4BE0"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="QuickActionButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#FFF5F5F5"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="60"/>
+            <Setter Property="ToolTipService.BetweenShowDelay" Value="30"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#28FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.35"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="QuickAccentActionButtonStyle" TargetType="Button" BasedOn="{StaticResource QuickActionButtonStyle}">
+            <Setter Property="Background" Value="#FF60CDFF"/>
+            <Setter Property="Foreground" Value="#FF000000"/>
+            <Setter Property="Width" Value="Auto"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#FF7AD5FF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="RootGrid"
+          MouseLeftButtonDown="RootGrid_MouseLeftButtonDown"
+          MouseMove="RootGrid_MouseMove"
+          MouseLeftButtonUp="RootGrid_MouseLeftButtonUp"
+          MouseRightButtonDown="RootGrid_MouseRightButtonDown">
+
+        <!-- Frozen full-virtual-screen screenshot -->
+        <Image x:Name="FrozenScreenImage"
+               Stretch="Fill"
+               SnapsToDevicePixels="True"
+               RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+
+        <!-- Dimmed overlay with transparent cutout for selected region / window / freeform -->
+        <Path x:Name="DimMaskPath"
+              Fill="#78000000"
+              IsHitTestVisible="False"/>
+
+        <!-- Inline vector annotations + resize handles drawn directly over selection -->
+        <Grid x:Name="InlineVisualHost" IsHitTestVisible="False"/>
+
+        <!-- Selection visuals layer -->
+        <Canvas x:Name="SelectionCanvas" IsHitTestVisible="False">
+            <Border x:Name="SelectionBorder"
+                    Visibility="Collapsed"
+                    BorderBrush="#FFFFFFFF"
+                    BorderThickness="1.5"
+                    Background="Transparent">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="6" ShadowDepth="0" Opacity="0.7" Color="#000000"/>
+                </Border.Effect>
+            </Border>
+
+            <Path x:Name="FreeformPath"
+                  Visibility="Collapsed"
+                  Stroke="#FF60CDFF"
+                  StrokeThickness="2"
+                  StrokeStartLineCap="Round"
+                  StrokeEndLineCap="Round"
+                  StrokeLineJoin="Round"
+                  Fill="#1860CDFF"/>
+
+            <Border x:Name="DimensionBadge"
+                    Visibility="Collapsed"
+                    Background="#E81E1E1E"
+                    BorderBrush="#55FFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="9,4">
+                <TextBlock x:Name="DimensionText"
+                           Foreground="#FFFFFFFF"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           FontFamily="Segoe UI"/>
+            </Border>
+        </Canvas>
+
+        <!-- Floating Toolbars Layer (Top Mode Pill + Lightshot-style Quick Markup Bars) -->
+        <Canvas x:Name="ToolbarCanvas">
+
+            <!-- TOP-CENTER FLOATING CAPTURE MODE PILL (Fixed natural width via HorizontalAlignment="Center") -->
+            <StackPanel x:Name="ToolbarHost"
+                        Orientation="Vertical"
+                        Cursor="Arrow"
+                        MouseLeftButtonDown="ToolbarHost_BlockMouse"
+                        MouseMove="ToolbarHost_BlockMouse"
+                        MouseLeftButtonUp="ToolbarHost_BlockMouse">
+
+                <Border x:Name="TopPillBorder"
+                        HorizontalAlignment="Center"
+                        Background="#EC242424"
+                        BorderBrush="#38FFFFFF"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="6,5">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.55" Color="#000000"/>
+                    </Border.Effect>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- Rectangle Mode -->
+                        <ToggleButton x:Name="BtnModeRect"
+                                      Style="{StaticResource OverlayPillToggleStyle}"
+                                      ToolTip="{DynamicResource ModeRectangle}"
+                                      ToolTipService.InitialShowDelay="60"
+                                      ToolTipService.BetweenShowDelay="30"
+                                      Click="BtnModeRect_Click">
+                            <Path Data="{StaticResource IconRectSnip}"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                  StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Width="18" Height="18" Stretch="Uniform"/>
+                        </ToggleButton>
+
+                        <!-- Window Mode -->
+                        <ToggleButton x:Name="BtnModeWindow"
+                                      Style="{StaticResource OverlayPillToggleStyle}"
+                                      ToolTip="{DynamicResource ModeWindow}"
+                                      ToolTipService.InitialShowDelay="60"
+                                      ToolTipService.BetweenShowDelay="30"
+                                      Margin="2,0,0,0"
+                                      Click="BtnModeWindow_Click">
+                            <Path Data="{StaticResource IconWindowSnip}"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                  StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Width="18" Height="18" Stretch="Uniform"/>
+                        </ToggleButton>
+
+                        <!-- Fullscreen Mode -->
+                        <ToggleButton x:Name="BtnModeFullscreen"
+                                      Style="{StaticResource OverlayPillToggleStyle}"
+                                      ToolTip="{DynamicResource ModeFullscreen}"
+                                      ToolTipService.InitialShowDelay="60"
+                                      ToolTipService.BetweenShowDelay="30"
+                                      Margin="2,0,0,0"
+                                      Click="BtnModeFullscreen_Click">
+                            <Path Data="{StaticResource IconFullscreenSnip}"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                  StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Width="18" Height="18" Stretch="Uniform"/>
+                        </ToggleButton>
+
+                        <!-- Freeform Mode -->
+                        <ToggleButton x:Name="BtnModeFreeform"
+                                      Style="{StaticResource OverlayPillToggleStyle}"
+                                      ToolTip="{DynamicResource ModeFreeform}"
+                                      ToolTipService.InitialShowDelay="60"
+                                      ToolTipService.BetweenShowDelay="30"
+                                      Margin="2,0,0,0"
+                                      Click="BtnModeFreeform_Click">
+                            <Path Data="{StaticResource IconFreeformSnip}"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                  StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Width="18" Height="18" Stretch="Uniform"/>
+                        </ToggleButton>
+
+                        <Border Width="1" Height="22" Background="#30FFFFFF" Margin="7,0"/>
+
+                        <!-- Inline Quick Markup Toggle (Lightshot-style editing right on screen) -->
+                        <ToggleButton x:Name="BtnToggleQuickMarkup"
+                                      Style="{StaticResource OverlayPillToggleStyle}"
+                                      ToolTip="{DynamicResource OverlayQuickMarkupToggle}"
+                                      ToolTipService.InitialShowDelay="60"
+                                      ToolTipService.BetweenShowDelay="30"
+                                      Click="BtnToggleQuickMarkup_Click">
+                            <Path Data="{StaticResource IconPen}"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                  StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Width="17" Height="17" Stretch="Uniform"/>
+                        </ToggleButton>
+
+                        <Border Width="1" Height="22" Background="#30FFFFFF" Margin="7,0"/>
+
+                        <!-- Close Overlay -->
+                        <Button x:Name="BtnCloseOverlay"
+                                Style="{StaticResource OverlayCloseButtonStyle}"
+                                ToolTip="{DynamicResource OverlayClose}"
+                                ToolTipService.InitialShowDelay="60"
+                                ToolTipService.BetweenShowDelay="30"
+                                Click="BtnCloseOverlay_Click">
+                            <Path Data="{StaticResource IconClose}"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.6" StrokeStartLineCap="Round"
+                                  Width="13" Height="13" Stretch="Uniform"/>
+                        </Button>
+                    </StackPanel>
+                </Border>
+
+                <!-- Subtle Mode Hint Pill (never stretches TopPillBorder!) -->
+                <Border x:Name="HintPill"
+                        HorizontalAlignment="Center"
+                        Background="#CC1F1F1F"
+                        BorderBrush="#24FFFFFF"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="10,4"
+                        Margin="0,8,0,0"
+                        IsHitTestVisible="False">
+                    <TextBlock x:Name="HintText"
+                               Foreground="#E6FFFFFF"
+                               FontSize="12"/>
+                </Border>
+            </StackPanel>
+
+            <!-- LIGHTSHOT-STYLE VERTICAL DRAWING BAR (docked to right edge of selection) -->
+            <Border x:Name="QuickDrawBar"
+                    Visibility="Collapsed"
+                    Background="#F0242424"
+                    BorderBrush="#42FFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="9"
+                    Padding="4"
+                    Cursor="Arrow"
+                    MouseLeftButtonDown="ToolbarHost_BlockMouse"
+                    MouseMove="ToolbarHost_BlockMouse"
+                    MouseLeftButtonUp="ToolbarHost_BlockMouse">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.55" Color="#000000"/>
+                </Border.Effect>
+                <StackPanel Orientation="Vertical">
+                    <ToggleButton x:Name="QBtnPen" Style="{StaticResource QuickToolToggleStyle}" ToolTip="{DynamicResource ToolPen}" Click="QToolPen_Click">
+                        <Path Data="{StaticResource IconPen}" Stroke="#FFFFFFFF" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform"/>
+                    </ToggleButton>
+                    <ToggleButton x:Name="QBtnLine" Style="{StaticResource QuickToolToggleStyle}" ToolTip="{DynamicResource ShapeLine}" Margin="0,2,0,0" Click="QToolLine_Click">
+                        <Path Data="{StaticResource IconShapeLine}" Stroke="#FFFFFFFF" StrokeThickness="1.7" StrokeStartLineCap="Round" Width="16" Height="16" Stretch="Uniform"/>
+                    </ToggleButton>
+                    <ToggleButton x:Name="QBtnArrow" Style="{StaticResource QuickToolToggleStyle}" ToolTip="{DynamicResource ShapeArrow}" Margin="0,2,0,0" Click="QToolArrow_Click">
+                        <Path Data="{StaticResource IconShapeArrow}" Stroke="#FFFFFFFF" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeLineJoin="Round" Width="16" Height="16" Stretch="Uniform"/>
+                    </ToggleButton>
+                    <ToggleButton x:Name="QBtnRect" Style="{StaticResource QuickToolToggleStyle}" ToolTip="{DynamicResource ShapeRect}" Margin="0,2,0,0" Click="QToolRect_Click">
+                        <Path Data="{StaticResource IconShapeRect}" Stroke="#FFFFFFFF" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform"/>
+                    </ToggleButton>
+                    <ToggleButton x:Name="QBtnEllipse" Style="{StaticResource QuickToolToggleStyle}" ToolTip="{DynamicResource ShapeEllipse}" Margin="0,2,0,0" Click="QToolEllipse_Click">
+                        <Path Data="{StaticResource IconShapeEllipse}" Stroke="#FFFFFFFF" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform"/>
+                    </ToggleButton>
+                    <ToggleButton x:Name="QBtnHighlighter" Style="{StaticResource QuickToolToggleStyle}" ToolTip="{DynamicResource ToolHighlighter}" Margin="0,2,0,0" Click="QToolHighlighter_Click">
+                        <Path Data="{StaticResource IconHighlighter}" Stroke="#FFFFFFFF" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform"/>
+                    </ToggleButton>
+
+                    <Border Height="1" Background="#30FFFFFF" Margin="4,5"/>
+
+                    <!-- Color & Thickness Picker Button -->
+                    <Button x:Name="QBtnColor" Style="{StaticResource QuickActionButtonStyle}" ToolTip="{DynamicResource OverlayColorTooltip}" Click="QBtnColor_Click">
+                        <Border Width="18" Height="18" CornerRadius="9" BorderBrush="#FFFFFFFF" BorderThickness="1.6" x:Name="QColorSwatch" Background="#FFEF4444"/>
+                    </Button>
+
+                    <!-- Undo -->
+                    <Button x:Name="QBtnUndo" Style="{StaticResource QuickActionButtonStyle}" ToolTip="{DynamicResource ToolUndo}" IsEnabled="False" Margin="0,2,0,0" Click="QBtnUndo_Click">
+                        <Path Data="{StaticResource IconUndo}" Stroke="#FFFFFFFF" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="15" Height="15" Stretch="Uniform"/>
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <!-- COMPACT COLOR & THICKNESS POPOVER FOR INLINE MARKUP -->
+            <Border x:Name="QuickColorPanel"
+                    Visibility="Collapsed"
+                    Background="#F5262626"
+                    BorderBrush="#48FFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="9"
+                    Padding="10"
+                    Width="176"
+                    Cursor="Arrow"
+                    MouseLeftButtonDown="ToolbarHost_BlockMouse"
+                    MouseMove="ToolbarHost_BlockMouse"
+                    MouseLeftButtonUp="ToolbarHost_BlockMouse">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.55" Color="#000000"/>
+                </Border.Effect>
+                <StackPanel>
+                    <WrapPanel x:Name="QColorSwatchesPanel" Margin="0,0,0,8"/>
+                    <Border Height="1" Background="#28FFFFFF" Margin="0,0,0,8"/>
+                    <UniformGrid Columns="3">
+                        <ToggleButton x:Name="QSizeS" Style="{StaticResource QuickToolToggleStyle}" Width="44" Height="28" Click="QSize_Click" Tag="3">
+                            <Ellipse Width="6" Height="6" Fill="#FFFFFFFF"/>
+                        </ToggleButton>
+                        <ToggleButton x:Name="QSizeM" Style="{StaticResource QuickToolToggleStyle}" Width="44" Height="28" IsChecked="True" Click="QSize_Click" Tag="5">
+                            <Ellipse Width="10" Height="10" Fill="#FFFFFFFF"/>
+                        </ToggleButton>
+                        <ToggleButton x:Name="QSizeL" Style="{StaticResource QuickToolToggleStyle}" Width="44" Height="28" Click="QSize_Click" Tag="9">
+                            <Ellipse Width="14" Height="14" Fill="#FFFFFFFF"/>
+                        </ToggleButton>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- LIGHTSHOT-STYLE HORIZONTAL ACTION BAR (docked to bottom-right of selection) -->
+            <Border x:Name="QuickActionBar"
+                    Visibility="Collapsed"
+                    Background="#F0242424"
+                    BorderBrush="#42FFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="9"
+                    Padding="5,4"
+                    Cursor="Arrow"
+                    MouseLeftButtonDown="ToolbarHost_BlockMouse"
+                    MouseMove="ToolbarHost_BlockMouse"
+                    MouseLeftButtonUp="ToolbarHost_BlockMouse">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.55" Color="#000000"/>
+                </Border.Effect>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Copy (Primary Accent CTA) -->
+                    <Button x:Name="QBtnCopy" Style="{StaticResource QuickAccentActionButtonStyle}" ToolTip="{DynamicResource ToolCopy}" Click="QBtnCopy_Click">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Data="{StaticResource IconCopy}" Stroke="#FF000000" StrokeThickness="1.7" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0"/>
+                            <TextBlock Text="Копировать" x:Name="QCopyLabel" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Save As -->
+                    <Button x:Name="QBtnSave" Style="{StaticResource QuickActionButtonStyle}" ToolTip="{DynamicResource ToolSave}" Margin="4,0,0,0" Click="QBtnSave_Click">
+                        <Path Data="{StaticResource IconSave}" Stroke="#FFFFFFFF" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform"/>
+                    </Button>
+
+                    <!-- Open in Full Editor -->
+                    <Button x:Name="QBtnOpenEditor" Style="{StaticResource QuickActionButtonStyle}" ToolTip="{DynamicResource OverlayOpenEditor}" Margin="2,0,0,0" Click="QBtnOpenEditor_Click">
+                        <Path Data="{StaticResource IconCrop}" Stroke="#FF60CDFF" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform"/>
+                    </Button>
+
+                    <Border Width="1" Height="20" Background="#30FFFFFF" Margin="5,0"/>
+
+                    <!-- Cancel -->
+                    <Button x:Name="QBtnCancel" Style="{StaticResource QuickActionButtonStyle}" ToolTip="{DynamicResource OverlayClose}" Click="BtnCloseOverlay_Click">
+                        <Path Data="{StaticResource IconClose}" Stroke="#FFFF6B6B" StrokeThickness="1.7" StrokeStartLineCap="Round" Width="12" Height="12" Stretch="Uniform"/>
+                    </Button>
+                </StackPanel>
+            </Border>
+        </Canvas>
+    </Grid>
+</Window>

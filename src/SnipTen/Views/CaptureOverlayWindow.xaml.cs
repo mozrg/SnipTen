@@ -1,0 +1,1181 @@
+﻿using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using SnipTen.Models;
+using SnipTen.Native;
+using SnipTen.Services;
+using CaptureMode = SnipTen.Models.CaptureMode;
+using MediaColor = System.Windows.Media.Color;
+using MediaColorConverter = System.Windows.Media.ColorConverter;
+using MediaPen = System.Windows.Media.Pen;
+using WpfBrushes = System.Windows.Media.Brushes;
+using WpfButton = System.Windows.Controls.Button;
+using WpfCursors = System.Windows.Input.Cursors;
+using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
+using WpfMouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
+using WpfMouseEventArgs = System.Windows.Input.MouseEventArgs;
+using WpfPoint = System.Windows.Point;
+using WpfRect = System.Windows.Rect;
+
+namespace SnipTen.Views;
+
+internal enum CaptureOverlayOutcome
+{
+    Cancelled,
+    StandardCapture,
+    QuickCopy,
+    QuickSaveAs,
+    QuickOpenEditor
+}
+
+public partial class CaptureOverlayWindow : Window
+{
+    private enum QuickDrawTool
+    {
+        AdjustFrame,
+        Pen,
+        Line,
+        Arrow,
+        Rectangle,
+        Ellipse,
+        Highlighter
+    }
+
+    private enum SelectionHandle
+    {
+        None,
+        Body,
+        TopLeft,
+        Top,
+        TopRight,
+        Right,
+        BottomRight,
+        Bottom,
+        BottomLeft,
+        Left
+    }
+
+    private static readonly string[] QuickPaletteHex =
+    [
+        "#FFEF4444", "#FFF97316", "#FFFACC15", "#FF22C55E", "#FF06B6D4",
+        "#FF3B82F6", "#FFA855F7", "#FFEC4899", "#FFFFFFFF", "#FF111111"
+    ];
+
+    private readonly VirtualScreenSnapshot _snapshot;
+    private readonly LocalizationService _loc;
+    private readonly InlineMarkupCanvas _inlineCanvas;
+
+    private CaptureMode _activeMode;
+    private bool _quickMarkupEnabled;
+    private bool _isDraggingSelection;
+    private WpfPoint _dragStartPhysical;
+    private WpfPoint _dragCurrentPhysical;
+    private readonly List<WpfPoint> _freeformPhysicalPoints = [];
+    private WindowCandidate? _hoveredWindow;
+
+    // Inline Quick Markup state (Lightshot-style editing right on screen)
+    private bool _isMarkupStage;
+    private Int32Rect _selectionPhysical; // Relative to full virtual screen (0..VirtualWidth, 0..VirtualHeight)
+    private QuickDrawTool _quickTool = QuickDrawTool.AdjustFrame;
+    private MediaColor _quickColor = MediaColor.FromRgb(0xEF, 0x44, 0x44);
+    private double _quickThickness = 5.0;
+    private readonly List<AnnotationItem> _inlineAnnotations = [];
+    private StrokeAnnotation? _activeInlineStroke;
+    private ShapeAnnotation? _activeInlineShape;
+    private SelectionHandle _resizeHandle = SelectionHandle.None;
+    private WpfPoint _resizeStartPhysical;
+    private Int32Rect _resizeOrigSelection;
+
+    public BitmapSource? CapturedImage { get; private set; }
+    public List<AnnotationItem> InlineAnnotations => _inlineAnnotations.Select(a => a.Clone()).ToList();
+    public CaptureMode UsedCaptureMode => _activeMode;
+    public bool QuickMarkupUsed => _quickMarkupEnabled;
+    internal CaptureOverlayOutcome Outcome { get; private set; } = CaptureOverlayOutcome.Cancelled;
+
+    internal CaptureOverlayWindow(
+        VirtualScreenSnapshot snapshot,
+        CaptureMode initialMode,
+        bool quickMarkupEnabled,
+        LocalizationService loc)
+    {
+        InitializeComponent();
+        _snapshot = snapshot;
+        _loc = loc;
+        _activeMode = initialMode;
+        _quickMarkupEnabled = quickMarkupEnabled;
+
+        _inlineCanvas = new InlineMarkupCanvas(this);
+        InlineVisualHost.Children.Add(_inlineCanvas);
+
+        FrozenScreenImage.Source = snapshot.FullScreenBitmap;
+        BtnToggleQuickMarkup.IsChecked = _quickMarkupEnabled;
+        QCopyLabel.Text = loc.CurrentLanguage == "en" ? "Copy" : "Копировать";
+
+        BuildQuickColorSwatches();
+
+        SourceInitialized += OnSourceInitialized;
+        Loaded += OnLoaded;
+        SizeChanged += (_, _) =>
+        {
+            PositionFloatingToolbar();
+            RefreshVisuals();
+            if (_isMarkupStage) PositionQuickMarkupBars();
+        };
+    }
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        NativeMethods.SetWindowPos(
+            hwnd,
+            NativeMethods.HWND_TOPMOST,
+            _snapshot.VirtualLeft,
+            _snapshot.VirtualTop,
+            _snapshot.VirtualWidth,
+            _snapshot.VirtualHeight,
+            NativeMethods.SWP_SHOWWINDOW);
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        Activate();
+        Focus();
+        SetMode(_activeMode, triggerFullscreenImmediately: false);
+        PositionFloatingToolbar();
+        RefreshVisuals();
+    }
+
+    private void BuildQuickColorSwatches()
+    {
+        QColorSwatchesPanel.Children.Clear();
+        foreach (var hex in QuickPaletteHex)
+        {
+            var c = (MediaColor)MediaColorConverter.ConvertFromString(hex);
+            var btn = new WpfButton
+            {
+                Width = 26,
+                Height = 26,
+                Margin = new Thickness(2.5),
+                Cursor = WpfCursors.Hand,
+                Background = WpfBrushes.Transparent,
+                BorderThickness = new Thickness(0),
+                FocusVisualStyle = null
+            };
+            var dot = new Ellipse
+            {
+                Width = 20,
+                Height = 20,
+                Fill = new SolidColorBrush(c),
+                Stroke = new SolidColorBrush(MediaColor.FromArgb(0x88, 0xFF, 0xFF, 0xFF)),
+                StrokeThickness = 1.2
+            };
+            btn.Content = dot;
+            var tpl = new ControlTemplate(typeof(WpfButton));
+            var pres = new FrameworkElementFactory(typeof(ContentPresenter));
+            pres.SetValue(HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
+            pres.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+            tpl.VisualTree = pres;
+            btn.Template = tpl;
+
+            MediaColor captured = c;
+            btn.Click += (_, _) =>
+            {
+                _quickColor = captured;
+                QColorSwatch.Background = new SolidColorBrush(captured);
+                QuickColorPanel.Visibility = Visibility.Collapsed;
+            };
+            QColorSwatchesPanel.Children.Add(btn);
+        }
+    }
+
+    private void PositionFloatingToolbar()
+    {
+        if (ActualWidth <= 0 || ActualHeight <= 0) return;
+
+        ToolbarHost.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        double hostWidth = ToolbarHost.DesiredSize.Width;
+
+        var mon = _snapshot.ActiveMonitorBounds;
+        var monTopLeft = PhysicalToCanvas(mon.Left, mon.Top);
+        var monBottomRight = PhysicalToCanvas(mon.Right, mon.Bottom);
+
+        double monCenterX = (monTopLeft.X + monBottomRight.X) * 0.5;
+        double left = Math.Clamp(monCenterX - hostWidth * 0.5, 12, Math.Max(12, ActualWidth - hostWidth - 12));
+        double top = monTopLeft.Y + 16;
+
+        Canvas.SetLeft(ToolbarHost, left);
+        Canvas.SetTop(ToolbarHost, top);
+    }
+
+    private void SetMode(CaptureMode mode, bool triggerFullscreenImmediately)
+    {
+        ExitMarkupStage();
+        _activeMode = mode;
+        _isDraggingSelection = false;
+        _freeformPhysicalPoints.Clear();
+        _hoveredWindow = null;
+
+        BtnModeRect.IsChecked = mode == CaptureMode.Rectangle;
+        BtnModeWindow.IsChecked = mode == CaptureMode.Window;
+        BtnModeFullscreen.IsChecked = mode == CaptureMode.Fullscreen;
+        BtnModeFreeform.IsChecked = mode == CaptureMode.Freeform;
+
+        HintText.Text = mode switch
+        {
+            CaptureMode.Rectangle => _loc["OverlayHintRect"],
+            CaptureMode.Window => _loc["OverlayHintWindow"],
+            CaptureMode.Fullscreen => _loc["OverlayHintFullscreen"],
+            CaptureMode.Freeform => _loc["OverlayHintFreeform"],
+            _ => _loc["OverlayHintRect"]
+        };
+        HintPill.Visibility = Visibility.Visible;
+        Cursor = mode == CaptureMode.Window ? WpfCursors.Hand : WpfCursors.Cross;
+
+        PositionFloatingToolbar();
+
+        if (mode == CaptureMode.Fullscreen && triggerFullscreenImmediately)
+        {
+            if (_quickMarkupEnabled)
+            {
+                EnterMarkupStage(new Int32Rect(0, 0, _snapshot.VirtualWidth, _snapshot.VirtualHeight));
+                return;
+            }
+            CapturedImage = _snapshot.FullScreenBitmap;
+            Outcome = CaptureOverlayOutcome.StandardCapture;
+            DialogResult = true;
+            Close();
+            return;
+        }
+
+        if (mode == CaptureMode.Window)
+            UpdateHoveredWindow();
+
+        RefreshVisuals();
+    }
+
+    private void EnterMarkupStage(Int32Rect physicalCropRect)
+    {
+        _isMarkupStage = true;
+        _selectionPhysical = physicalCropRect;
+        _inlineAnnotations.Clear();
+        _activeInlineStroke = null;
+        _activeInlineShape = null;
+        _resizeHandle = SelectionHandle.None;
+
+        SetQuickTool(QuickDrawTool.AdjustFrame);
+        HintText.Text = _loc["OverlayHintQuickMarkup"];
+        HintPill.Visibility = Visibility.Visible;
+        QuickDrawBar.Visibility = Visibility.Visible;
+        QuickActionBar.Visibility = Visibility.Visible;
+        QuickColorPanel.Visibility = Visibility.Collapsed;
+        QBtnUndo.IsEnabled = false;
+
+        PositionFloatingToolbar();
+        RefreshVisuals();
+        PositionQuickMarkupBars();
+    }
+
+    private void ExitMarkupStage()
+    {
+        _isMarkupStage = false;
+        _inlineAnnotations.Clear();
+        _activeInlineStroke = null;
+        _activeInlineShape = null;
+        _resizeHandle = SelectionHandle.None;
+        QuickDrawBar.Visibility = Visibility.Collapsed;
+        QuickActionBar.Visibility = Visibility.Collapsed;
+        QuickColorPanel.Visibility = Visibility.Collapsed;
+        _inlineCanvas.InvalidateVisual();
+    }
+
+    private void SetQuickTool(QuickDrawTool tool)
+    {
+        _quickTool = tool;
+        QBtnPen.IsChecked = tool == QuickDrawTool.Pen;
+        QBtnLine.IsChecked = tool == QuickDrawTool.Line;
+        QBtnArrow.IsChecked = tool == QuickDrawTool.Arrow;
+        QBtnRect.IsChecked = tool == QuickDrawTool.Rectangle;
+        QBtnEllipse.IsChecked = tool == QuickDrawTool.Ellipse;
+        QBtnHighlighter.IsChecked = tool == QuickDrawTool.Highlighter;
+        QuickColorPanel.Visibility = Visibility.Collapsed;
+
+        Cursor = tool switch
+        {
+            QuickDrawTool.AdjustFrame => WpfCursors.Arrow,
+            QuickDrawTool.Pen or QuickDrawTool.Highlighter => WpfCursors.Pen,
+            _ => WpfCursors.Cross
+        };
+    }
+
+    private void ToggleQuickTool(QuickDrawTool tool)
+    {
+        SetQuickTool(_quickTool == tool ? QuickDrawTool.AdjustFrame : tool);
+    }
+
+    private void PositionQuickMarkupBars()
+    {
+        if (!_isMarkupStage || ActualWidth <= 0 || ActualHeight <= 0) return;
+
+        var selCanvas = GetSelectionCanvasRect();
+
+        QuickDrawBar.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        QuickActionBar.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+
+        double drawW = QuickDrawBar.DesiredSize.Width;
+        double drawH = QuickDrawBar.DesiredSize.Height;
+        double actW = QuickActionBar.DesiredSize.Width;
+        double actH = QuickActionBar.DesiredSize.Height;
+
+        const double gap = 8.0;
+        const double pad = 8.0;
+
+        // Vertical Draw Bar: prefer right of selection, flip left or inside if near right monitor edge
+        double drawX = selCanvas.Right + gap;
+        if (drawX + drawW > ActualWidth - pad)
+        {
+            drawX = selCanvas.Left - drawW - gap;
+            if (drawX < pad)
+                drawX = Math.Max(pad, selCanvas.Right - drawW - gap);
+        }
+        double drawY = Math.Clamp(selCanvas.Bottom - drawH, pad, Math.Max(pad, ActualHeight - drawH - pad));
+        Canvas.SetLeft(QuickDrawBar, drawX);
+        Canvas.SetTop(QuickDrawBar, drawY);
+
+        // Horizontal Action Bar: prefer below bottom-right, flip above or inside if near bottom edge
+        double actX = Math.Clamp(selCanvas.Right - actW, pad, Math.Max(pad, ActualWidth - actW - pad));
+        double actY = selCanvas.Bottom + gap;
+        if (actY + actH > ActualHeight - pad)
+        {
+            actY = selCanvas.Top - actH - gap;
+            if (actY < pad)
+                actY = Math.Max(pad, selCanvas.Bottom - actH - gap);
+        }
+        Canvas.SetLeft(QuickActionBar, actX);
+        Canvas.SetTop(QuickActionBar, actY);
+
+        if (QuickColorPanel.Visibility == Visibility.Visible)
+        {
+            QuickColorPanel.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            double cw = QuickColorPanel.DesiredSize.Width;
+            double ch = QuickColorPanel.DesiredSize.Height;
+            double cx = drawX + drawW + 8;
+            if (cx + cw > ActualWidth - pad)
+                cx = Math.Max(pad, drawX - cw - 8);
+            double cy = Math.Clamp(drawY + drawH - ch, pad, Math.Max(pad, ActualHeight - ch - pad));
+            Canvas.SetLeft(QuickColorPanel, cx);
+            Canvas.SetTop(QuickColorPanel, cy);
+        }
+    }
+
+    private WpfPoint GetPhysicalCursorPosition()
+    {
+        NativeMethods.GetCursorPos(out var pt);
+        return new WpfPoint(pt.X, pt.Y);
+    }
+
+    private WpfPoint PhysicalToCanvas(double physX, double physY)
+    {
+        double rx = (physX - _snapshot.VirtualLeft) / Math.Max(1, _snapshot.VirtualWidth);
+        double ry = (physY - _snapshot.VirtualTop) / Math.Max(1, _snapshot.VirtualHeight);
+        return new WpfPoint(rx * ActualWidth, ry * ActualHeight);
+    }
+
+    private WpfRect PhysicalRectToCanvas(int left, int top, int right, int bottom)
+    {
+        var tl = PhysicalToCanvas(left, top);
+        var br = PhysicalToCanvas(right, bottom);
+        return new WpfRect(
+            Math.Min(tl.X, br.X),
+            Math.Min(tl.Y, br.Y),
+            Math.Max(0, Math.Abs(br.X - tl.X)),
+            Math.Max(0, Math.Abs(br.Y - tl.Y)));
+    }
+
+    private WpfRect GetSelectionCanvasRect()
+    {
+        return PhysicalRectToCanvas(
+            _snapshot.VirtualLeft + _selectionPhysical.X,
+            _snapshot.VirtualTop + _selectionPhysical.Y,
+            _snapshot.VirtualLeft + _selectionPhysical.X + _selectionPhysical.Width,
+            _snapshot.VirtualTop + _selectionPhysical.Y + _selectionPhysical.Height);
+    }
+
+    private WpfPoint PhysicalToCropLocal(WpfPoint phys)
+    {
+        double localX = (phys.X - _snapshot.VirtualLeft) - _selectionPhysical.X;
+        double localY = (phys.Y - _snapshot.VirtualTop) - _selectionPhysical.Y;
+        return new WpfPoint(
+            Math.Clamp(localX, 0, _selectionPhysical.Width),
+            Math.Clamp(localY, 0, _selectionPhysical.Height));
+    }
+
+    private void UpdateHoveredWindow()
+    {
+        var pt = GetPhysicalCursorPosition();
+        int px = (int)Math.Round(pt.X);
+        int py = (int)Math.Round(pt.Y);
+        _hoveredWindow = _snapshot.Windows.FirstOrDefault(w => w.Bounds.Contains(px, py));
+    }
+
+    private void RefreshVisuals()
+    {
+        if (ActualWidth <= 0 || ActualHeight <= 0) return;
+
+        var fullGeometry = new RectangleGeometry(new WpfRect(0, 0, ActualWidth, ActualHeight));
+        Geometry? cutout = null;
+
+        SelectionBorder.Visibility = Visibility.Collapsed;
+        FreeformPath.Visibility = Visibility.Collapsed;
+        DimensionBadge.Visibility = Visibility.Collapsed;
+
+        if (_isMarkupStage)
+        {
+            var cRect = GetSelectionCanvasRect();
+            cutout = new RectangleGeometry(cRect);
+
+            SelectionBorder.BorderBrush = WpfBrushes.White;
+            SelectionBorder.BorderThickness = new Thickness(1.5);
+            SelectionBorder.CornerRadius = new CornerRadius(0);
+            Canvas.SetLeft(SelectionBorder, cRect.X);
+            Canvas.SetTop(SelectionBorder, cRect.Y);
+            SelectionBorder.Width = cRect.Width;
+            SelectionBorder.Height = cRect.Height;
+            SelectionBorder.Visibility = Visibility.Visible;
+
+            ShowBadge($"{_selectionPhysical.Width} × {_selectionPhysical.Height}", cRect);
+        }
+        else if (_activeMode == CaptureMode.Rectangle && _isDraggingSelection)
+        {
+            int x1 = (int)Math.Round(Math.Min(_dragStartPhysical.X, _dragCurrentPhysical.X));
+            int y1 = (int)Math.Round(Math.Min(_dragStartPhysical.Y, _dragCurrentPhysical.Y));
+            int x2 = (int)Math.Round(Math.Max(_dragStartPhysical.X, _dragCurrentPhysical.X));
+            int y2 = (int)Math.Round(Math.Max(_dragStartPhysical.Y, _dragCurrentPhysical.Y));
+
+            var cRect = PhysicalRectToCanvas(x1, y1, x2, y2);
+            if (cRect.Width >= 1 && cRect.Height >= 1)
+            {
+                cutout = new RectangleGeometry(cRect);
+
+                SelectionBorder.BorderBrush = WpfBrushes.White;
+                SelectionBorder.BorderThickness = new Thickness(1.5);
+                SelectionBorder.CornerRadius = new CornerRadius(0);
+                Canvas.SetLeft(SelectionBorder, cRect.X);
+                Canvas.SetTop(SelectionBorder, cRect.Y);
+                SelectionBorder.Width = cRect.Width;
+                SelectionBorder.Height = cRect.Height;
+                SelectionBorder.Visibility = Visibility.Visible;
+
+                ShowBadge($"{Math.Max(1, x2 - x1)} × {Math.Max(1, y2 - y1)}", cRect);
+            }
+        }
+        else if (_activeMode == CaptureMode.Window && _hoveredWindow != null)
+        {
+            var b = _hoveredWindow.Bounds;
+            var cRect = PhysicalRectToCanvas(b.Left, b.Top, b.Right, b.Bottom);
+            cutout = new RectangleGeometry(cRect);
+
+            SelectionBorder.BorderBrush = new SolidColorBrush(MediaColor.FromRgb(0x60, 0xCD, 0xFF));
+            SelectionBorder.BorderThickness = new Thickness(2.5);
+            SelectionBorder.CornerRadius = new CornerRadius(4);
+            Canvas.SetLeft(SelectionBorder, cRect.X);
+            Canvas.SetTop(SelectionBorder, cRect.Y);
+            SelectionBorder.Width = cRect.Width;
+            SelectionBorder.Height = cRect.Height;
+            SelectionBorder.Visibility = Visibility.Visible;
+
+            string title = _hoveredWindow.Title.Length > 34
+                ? _hoveredWindow.Title[..34] + "…"
+                : _hoveredWindow.Title;
+            ShowBadge($"{title}  •  {b.Width} × {b.Height}", cRect);
+        }
+        else if (_activeMode == CaptureMode.Freeform && _isDraggingSelection && _freeformPhysicalPoints.Count >= 2)
+        {
+            var geo = new StreamGeometry { FillRule = FillRule.Nonzero };
+            using (var ctx = geo.Open())
+            {
+                var first = PhysicalToCanvas(_freeformPhysicalPoints[0].X, _freeformPhysicalPoints[0].Y);
+                ctx.BeginFigure(first, isFilled: true, isClosed: true);
+                for (int i = 1; i < _freeformPhysicalPoints.Count; i++)
+                {
+                    var p = PhysicalToCanvas(_freeformPhysicalPoints[i].X, _freeformPhysicalPoints[i].Y);
+                    ctx.LineTo(p, isStroked: true, isSmoothJoin: true);
+                }
+            }
+            geo.Freeze();
+
+            cutout = geo;
+            FreeformPath.Data = geo;
+            FreeformPath.Visibility = Visibility.Visible;
+
+            double minX = _freeformPhysicalPoints.Min(p => p.X);
+            double minY = _freeformPhysicalPoints.Min(p => p.Y);
+            double maxX = _freeformPhysicalPoints.Max(p => p.X);
+            double maxY = _freeformPhysicalPoints.Max(p => p.Y);
+            var cRect = PhysicalRectToCanvas((int)minX, (int)minY, (int)maxX, (int)maxY);
+            ShowBadge($"{Math.Max(1, (int)(maxX - minX))} × {Math.Max(1, (int)(maxY - minY))}", cRect);
+        }
+        else if (_activeMode == CaptureMode.Fullscreen)
+        {
+            var cRect = new WpfRect(2, 2, Math.Max(0, ActualWidth - 4), Math.Max(0, ActualHeight - 4));
+            cutout = new RectangleGeometry(cRect);
+            SelectionBorder.BorderBrush = new SolidColorBrush(MediaColor.FromRgb(0x60, 0xCD, 0xFF));
+            SelectionBorder.BorderThickness = new Thickness(3);
+            SelectionBorder.CornerRadius = new CornerRadius(0);
+            Canvas.SetLeft(SelectionBorder, 0);
+            Canvas.SetTop(SelectionBorder, 0);
+            SelectionBorder.Width = ActualWidth;
+            SelectionBorder.Height = ActualHeight;
+            SelectionBorder.Visibility = Visibility.Visible;
+        }
+
+        if (cutout != null)
+        {
+            var combined = new CombinedGeometry(GeometryCombineMode.Exclude, fullGeometry, cutout);
+            combined.Freeze();
+            DimMaskPath.Data = combined;
+        }
+        else
+        {
+            DimMaskPath.Data = fullGeometry;
+        }
+
+        _inlineCanvas.InvalidateVisual();
+    }
+
+    private void ShowBadge(string text, WpfRect anchorCanvasRect)
+    {
+        DimensionText.Text = text;
+        DimensionBadge.Visibility = Visibility.Visible;
+        DimensionBadge.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        double bw = DimensionBadge.DesiredSize.Width;
+        double bh = DimensionBadge.DesiredSize.Height;
+
+        double bx = anchorCanvasRect.X;
+        double by = anchorCanvasRect.Y - bh - 8;
+        if (by < 8)
+            by = anchorCanvasRect.Bottom + 8;
+        if (by + bh > ActualHeight - 8)
+            by = anchorCanvasRect.Y + 8;
+
+        bx = Math.Clamp(bx, 8, Math.Max(8, ActualWidth - bw - 8));
+        Canvas.SetLeft(DimensionBadge, bx);
+        Canvas.SetTop(DimensionBadge, by);
+    }
+
+    private SelectionHandle HitTestSelectionHandles(WpfPoint canvasPt)
+    {
+        var r = GetSelectionCanvasRect();
+        const double hitR = 9.0;
+        const double hitRSq = hitR * hitR;
+
+        foreach (var (kind, hp) in GetCanvasSelectionHandles(r))
+        {
+            double dx = canvasPt.X - hp.X;
+            double dy = canvasPt.Y - hp.Y;
+            if (dx * dx + dy * dy <= hitRSq)
+                return kind;
+        }
+
+        if (r.Contains(canvasPt))
+            return SelectionHandle.Body;
+
+        return SelectionHandle.None;
+    }
+
+    private static (SelectionHandle Kind, WpfPoint Pt)[] GetCanvasSelectionHandles(WpfRect r) =>
+    [
+        (SelectionHandle.TopLeft, new WpfPoint(r.Left, r.Top)),
+        (SelectionHandle.Top, new WpfPoint(r.Left + r.Width * 0.5, r.Top)),
+        (SelectionHandle.TopRight, new WpfPoint(r.Right, r.Top)),
+        (SelectionHandle.Right, new WpfPoint(r.Right, r.Top + r.Height * 0.5)),
+        (SelectionHandle.BottomRight, new WpfPoint(r.Right, r.Bottom)),
+        (SelectionHandle.Bottom, new WpfPoint(r.Left + r.Width * 0.5, r.Bottom)),
+        (SelectionHandle.BottomLeft, new WpfPoint(r.Left, r.Bottom)),
+        (SelectionHandle.Left, new WpfPoint(r.Left, r.Top + r.Height * 0.5))
+    ];
+
+    private static System.Windows.Input.Cursor CursorForSelectionHandle(SelectionHandle h) => h switch
+    {
+        SelectionHandle.TopLeft or SelectionHandle.BottomRight => WpfCursors.SizeNWSE,
+        SelectionHandle.TopRight or SelectionHandle.BottomLeft => WpfCursors.SizeNESW,
+        SelectionHandle.Top or SelectionHandle.Bottom => WpfCursors.SizeNS,
+        SelectionHandle.Left or SelectionHandle.Right => WpfCursors.SizeWE,
+        SelectionHandle.Body => WpfCursors.SizeAll,
+        _ => WpfCursors.Arrow
+    };
+
+    private void RootGrid_MouseLeftButtonDown(object sender, WpfMouseButtonEventArgs e)
+    {
+        if (_isMarkupStage)
+        {
+            QuickColorPanel.Visibility = Visibility.Collapsed;
+            var canvasPt = e.GetPosition(RootGrid);
+            var physPt = GetPhysicalCursorPosition();
+            var hit = HitTestSelectionHandles(canvasPt);
+
+            // Resize handles always work regardless of selected drawing tool
+            if (hit != SelectionHandle.None && hit != SelectionHandle.Body)
+            {
+                _resizeHandle = hit;
+                _resizeStartPhysical = physPt;
+                _resizeOrigSelection = _selectionPhysical;
+                RootGrid.CaptureMouse();
+                return;
+            }
+
+            if (hit == SelectionHandle.Body)
+            {
+                if (_quickTool == QuickDrawTool.AdjustFrame)
+                {
+                    _resizeHandle = SelectionHandle.Body;
+                    _resizeStartPhysical = physPt;
+                    _resizeOrigSelection = _selectionPhysical;
+                    RootGrid.CaptureMouse();
+                    return;
+                }
+
+                // Start inline drawing inside selection
+                var localPt = PhysicalToCropLocal(physPt);
+                if (_quickTool is QuickDrawTool.Pen or QuickDrawTool.Highlighter)
+                {
+                    bool isHi = _quickTool == QuickDrawTool.Highlighter;
+                    _activeInlineStroke = new StrokeAnnotation
+                    {
+                        Color = isHi ? MediaColor.FromRgb(0xFF, 0xEB, 0x3B) : _quickColor,
+                        Thickness = isHi ? Math.Max(18, _quickThickness * 3.8) : _quickThickness,
+                        IsHighlighter = isHi,
+                        Points = [localPt]
+                    };
+                    if (isHi && _quickColor != MediaColor.FromRgb(0xEF, 0x44, 0x44))
+                        _activeInlineStroke.Color = _quickColor;
+                    _inlineAnnotations.Add(_activeInlineStroke);
+                }
+                else
+                {
+                    var shapeKind = _quickTool switch
+                    {
+                        QuickDrawTool.Line => ShapeKind.Line,
+                        QuickDrawTool.Arrow => ShapeKind.Arrow,
+                        QuickDrawTool.Ellipse => ShapeKind.Ellipse,
+                        _ => ShapeKind.Rectangle
+                    };
+                    _activeInlineShape = new ShapeAnnotation
+                    {
+                        Kind = shapeKind,
+                        Start = localPt,
+                        End = localPt,
+                        StrokeColor = _quickColor,
+                        FillColor = Colors.Transparent,
+                        Thickness = _quickThickness
+                    };
+                    _inlineAnnotations.Add(_activeInlineShape);
+                }
+
+                QBtnUndo.IsEnabled = _inlineAnnotations.Count > 0;
+                RootGrid.CaptureMouse();
+                _inlineCanvas.InvalidateVisual();
+                return;
+            }
+
+            // Clicking outside selection in AdjustFrame mode starts a fresh selection
+            if (_quickTool == QuickDrawTool.AdjustFrame && _activeMode == CaptureMode.Rectangle)
+            {
+                ExitMarkupStage();
+            }
+            else
+            {
+                return;
+            }
+        }
+
+        if (_activeMode == CaptureMode.Fullscreen)
+        {
+            if (_quickMarkupEnabled)
+            {
+                EnterMarkupStage(new Int32Rect(0, 0, _snapshot.VirtualWidth, _snapshot.VirtualHeight));
+                return;
+            }
+            CapturedImage = _snapshot.FullScreenBitmap;
+            Outcome = CaptureOverlayOutcome.StandardCapture;
+            DialogResult = true;
+            Close();
+            return;
+        }
+
+        if (_activeMode == CaptureMode.Window)
+        {
+            UpdateHoveredWindow();
+            if (_hoveredWindow != null)
+            {
+                var b = _hoveredWindow.Bounds;
+                var cropRect = new Int32Rect(
+                    b.Left - _snapshot.VirtualLeft,
+                    b.Top - _snapshot.VirtualTop,
+                    b.Width,
+                    b.Height);
+
+                if (_quickMarkupEnabled)
+                {
+                    EnterMarkupStage(cropRect);
+                    return;
+                }
+
+                CapturedImage = ScreenCaptureService.CropBitmap(_snapshot.FullScreenBitmap, cropRect);
+                Outcome = CaptureOverlayOutcome.StandardCapture;
+                DialogResult = true;
+                Close();
+            }
+            return;
+        }
+
+        _isDraggingSelection = true;
+        HintPill.Visibility = Visibility.Collapsed;
+        var pt = GetPhysicalCursorPosition();
+        _dragStartPhysical = pt;
+        _dragCurrentPhysical = pt;
+
+        if (_activeMode == CaptureMode.Freeform)
+        {
+            _freeformPhysicalPoints.Clear();
+            _freeformPhysicalPoints.Add(pt);
+        }
+
+        RootGrid.CaptureMouse();
+        RefreshVisuals();
+    }
+
+    private void RootGrid_MouseMove(object sender, WpfMouseEventArgs e)
+    {
+        if (_isMarkupStage)
+        {
+            var physPt = GetPhysicalCursorPosition();
+
+            if (_resizeHandle != SelectionHandle.None && RootGrid.IsMouseCaptured)
+            {
+                ApplySelectionResize(physPt);
+                RefreshVisuals();
+                PositionQuickMarkupBars();
+                return;
+            }
+
+            if (_activeInlineStroke != null && RootGrid.IsMouseCaptured)
+            {
+                var localPt = PhysicalToCropLocal(physPt);
+                var last = _activeInlineStroke.Points[^1];
+                double dx = localPt.X - last.X;
+                double dy = localPt.Y - last.Y;
+                if (dx * dx + dy * dy >= 4.0)
+                {
+                    _activeInlineStroke.Points.Add(localPt);
+                    _inlineCanvas.InvalidateVisual();
+                }
+                return;
+            }
+
+            if (_activeInlineShape != null && RootGrid.IsMouseCaptured)
+            {
+                var localPt = PhysicalToCropLocal(physPt);
+                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+                {
+                    double dx = localPt.X - _activeInlineShape.Start.X;
+                    double dy = localPt.Y - _activeInlineShape.Start.Y;
+                    if (_activeInlineShape.Kind is ShapeKind.Line or ShapeKind.Arrow)
+                    {
+                        double angle = Math.Round(Math.Atan2(dy, dx) / (Math.PI / 4.0)) * (Math.PI / 4.0);
+                        double len = Math.Sqrt(dx * dx + dy * dy);
+                        localPt = new WpfPoint(_activeInlineShape.Start.X + Math.Cos(angle) * len, _activeInlineShape.Start.Y + Math.Sin(angle) * len);
+                    }
+                    else
+                    {
+                        double side = Math.Max(Math.Abs(dx), Math.Abs(dy));
+                        localPt = new WpfPoint(
+                            _activeInlineShape.Start.X + Math.Sign(dx == 0 ? 1 : dx) * side,
+                            _activeInlineShape.Start.Y + Math.Sign(dy == 0 ? 1 : dy) * side);
+                    }
+                }
+                _activeInlineShape.End = localPt;
+                _inlineCanvas.InvalidateVisual();
+                return;
+            }
+
+            // Hover cursor feedback
+            var hit = HitTestSelectionHandles(e.GetPosition(RootGrid));
+            if (hit != SelectionHandle.None && hit != SelectionHandle.Body)
+            {
+                Cursor = CursorForSelectionHandle(hit);
+            }
+            else if (hit == SelectionHandle.Body)
+            {
+                Cursor = _quickTool switch
+                {
+                    QuickDrawTool.AdjustFrame => WpfCursors.SizeAll,
+                    QuickDrawTool.Pen or QuickDrawTool.Highlighter => WpfCursors.Pen,
+                    _ => WpfCursors.Cross
+                };
+            }
+            else
+            {
+                Cursor = _quickTool == QuickDrawTool.AdjustFrame ? WpfCursors.Cross : WpfCursors.Arrow;
+            }
+            return;
+        }
+
+        if (_activeMode == CaptureMode.Window && !_isDraggingSelection)
+        {
+            var prev = _hoveredWindow;
+            UpdateHoveredWindow();
+            if (prev?.Handle != _hoveredWindow?.Handle)
+                RefreshVisuals();
+            return;
+        }
+
+        if (!_isDraggingSelection) return;
+
+        var pt = GetPhysicalCursorPosition();
+        _dragCurrentPhysical = pt;
+
+        if (_activeMode == CaptureMode.Freeform)
+        {
+            if (_freeformPhysicalPoints.Count == 0)
+            {
+                _freeformPhysicalPoints.Add(pt);
+            }
+            else
+            {
+                var last = _freeformPhysicalPoints[^1];
+                double dx = pt.X - last.X;
+                double dy = pt.Y - last.Y;
+                if (dx * dx + dy * dy >= 9.0)
+                    _freeformPhysicalPoints.Add(pt);
+            }
+        }
+
+        RefreshVisuals();
+    }
+
+    private void ApplySelectionResize(WpfPoint currentPhys)
+    {
+        int dx = (int)Math.Round(currentPhys.X - _resizeStartPhysical.X);
+        int dy = (int)Math.Round(currentPhys.Y - _resizeStartPhysical.Y);
+        int maxW = _snapshot.VirtualWidth;
+        int maxH = _snapshot.VirtualHeight;
+        const int minSz = 20;
+
+        if (_resizeHandle == SelectionHandle.Body)
+        {
+            int nx = Math.Clamp(_resizeOrigSelection.X + dx, 0, Math.Max(0, maxW - _resizeOrigSelection.Width));
+            int ny = Math.Clamp(_resizeOrigSelection.Y + dy, 0, Math.Max(0, maxH - _resizeOrigSelection.Height));
+            _selectionPhysical = new Int32Rect(nx, ny, _resizeOrigSelection.Width, _resizeOrigSelection.Height);
+            return;
+        }
+
+        int oldX = _selectionPhysical.X;
+        int oldY = _selectionPhysical.Y;
+
+        int l = _resizeOrigSelection.X;
+        int t = _resizeOrigSelection.Y;
+        int r = _resizeOrigSelection.X + _resizeOrigSelection.Width;
+        int b = _resizeOrigSelection.Y + _resizeOrigSelection.Height;
+
+        switch (_resizeHandle)
+        {
+            case SelectionHandle.TopLeft: l = Math.Clamp(l + dx, 0, r - minSz); t = Math.Clamp(t + dy, 0, b - minSz); break;
+            case SelectionHandle.Top: t = Math.Clamp(t + dy, 0, b - minSz); break;
+            case SelectionHandle.TopRight: r = Math.Clamp(r + dx, l + minSz, maxW); t = Math.Clamp(t + dy, 0, b - minSz); break;
+            case SelectionHandle.Right: r = Math.Clamp(r + dx, l + minSz, maxW); break;
+            case SelectionHandle.BottomRight: r = Math.Clamp(r + dx, l + minSz, maxW); b = Math.Clamp(b + dy, t + minSz, maxH); break;
+            case SelectionHandle.Bottom: b = Math.Clamp(b + dy, t + minSz, maxH); break;
+            case SelectionHandle.BottomLeft: l = Math.Clamp(l + dx, 0, r - minSz); b = Math.Clamp(b + dy, t + minSz, maxH); break;
+            case SelectionHandle.Left: l = Math.Clamp(l + dx, 0, r - minSz); break;
+        }
+
+        _selectionPhysical = new Int32Rect(l, t, Math.Max(minSz, r - l), Math.Max(minSz, b - t));
+
+        // Shift annotations cleanly if top or left edge moved so drawings stay anchored to screen pixels!
+        int shiftX = oldX - _selectionPhysical.X;
+        int shiftY = oldY - _selectionPhysical.Y;
+        if (shiftX != 0 || shiftY != 0)
+        {
+            foreach (var item in _inlineAnnotations)
+                item.Translate(shiftX, shiftY);
+        }
+    }
+
+    private void RootGrid_MouseLeftButtonUp(object sender, WpfMouseButtonEventArgs e)
+    {
+        if (_isMarkupStage)
+        {
+            if (RootGrid.IsMouseCaptured) RootGrid.ReleaseMouseCapture();
+            _resizeHandle = SelectionHandle.None;
+            _activeInlineStroke = null;
+            if (_activeInlineShape != null)
+            {
+                double dx = _activeInlineShape.End.X - _activeInlineShape.Start.X;
+                double dy = _activeInlineShape.End.Y - _activeInlineShape.Start.Y;
+                if (dx * dx + dy * dy < 9.0)
+                    _inlineAnnotations.Remove(_activeInlineShape);
+                _activeInlineShape = null;
+                QBtnUndo.IsEnabled = _inlineAnnotations.Count > 0;
+                _inlineCanvas.InvalidateVisual();
+            }
+            return;
+        }
+
+        if (!_isDraggingSelection) return;
+        _isDraggingSelection = false;
+        RootGrid.ReleaseMouseCapture();
+
+        if (_activeMode == CaptureMode.Rectangle)
+        {
+            int x1 = (int)Math.Round(Math.Min(_dragStartPhysical.X, _dragCurrentPhysical.X));
+            int y1 = (int)Math.Round(Math.Min(_dragStartPhysical.Y, _dragCurrentPhysical.Y));
+            int x2 = (int)Math.Round(Math.Max(_dragStartPhysical.X, _dragCurrentPhysical.X));
+            int y2 = (int)Math.Round(Math.Max(_dragStartPhysical.Y, _dragCurrentPhysical.Y));
+            int w = x2 - x1;
+            int h = y2 - y1;
+
+            if (w >= 4 && h >= 4)
+            {
+                var cropRect = new Int32Rect(
+                    x1 - _snapshot.VirtualLeft,
+                    y1 - _snapshot.VirtualTop,
+                    w,
+                    h);
+
+                if (_quickMarkupEnabled)
+                {
+                    EnterMarkupStage(cropRect);
+                    return;
+                }
+
+                CapturedImage = ScreenCaptureService.CropBitmap(_snapshot.FullScreenBitmap, cropRect);
+                Outcome = CaptureOverlayOutcome.StandardCapture;
+                DialogResult = true;
+                Close();
+                return;
+            }
+        }
+        else if (_activeMode == CaptureMode.Freeform && _freeformPhysicalPoints.Count >= 4)
+        {
+            var bitmapPts = _freeformPhysicalPoints
+                .Select(p => new WpfPoint(p.X - _snapshot.VirtualLeft, p.Y - _snapshot.VirtualTop))
+                .ToList();
+            var result = ScreenCaptureService.CropFreeform(_snapshot.FullScreenBitmap, bitmapPts);
+            if (result != null)
+            {
+                CapturedImage = result;
+                Outcome = CaptureOverlayOutcome.StandardCapture;
+                DialogResult = true;
+                Close();
+                return;
+            }
+        }
+
+        HintPill.Visibility = Visibility.Visible;
+        _freeformPhysicalPoints.Clear();
+        RefreshVisuals();
+    }
+
+    private void CompleteQuickMarkup(CaptureOverlayOutcome outcome)
+    {
+        if (!_isMarkupStage) return;
+        var baseCrop = ScreenCaptureService.CropBitmap(_snapshot.FullScreenBitmap, _selectionPhysical);
+
+        if (outcome == CaptureOverlayOutcome.QuickOpenEditor)
+        {
+            // Keep base image + vector annotations separate so they remain editable in MainWindow!
+            CapturedImage = baseCrop;
+        }
+        else
+        {
+            CapturedImage = ImageExportService.RenderComposite(baseCrop, _inlineAnnotations);
+        }
+
+        Outcome = outcome;
+        DialogResult = true;
+        Close();
+    }
+
+    private void UndoInlineAnnotation()
+    {
+        if (_inlineAnnotations.Count == 0) return;
+        _inlineAnnotations.RemoveAt(_inlineAnnotations.Count - 1);
+        QBtnUndo.IsEnabled = _inlineAnnotations.Count > 0;
+        _inlineCanvas.InvalidateVisual();
+    }
+
+    private void RootGrid_MouseRightButtonDown(object sender, WpfMouseButtonEventArgs e)
+    {
+        if (_isMarkupStage && _quickTool != QuickDrawTool.AdjustFrame)
+        {
+            SetQuickTool(QuickDrawTool.AdjustFrame);
+            return;
+        }
+        CancelCapture();
+    }
+
+    private void Window_PreviewKeyDown(object sender, WpfKeyEventArgs e)
+    {
+        bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+
+        if (_isMarkupStage)
+        {
+            if (e.Key == Key.Enter || (ctrl && e.Key == Key.C))
+            {
+                CompleteQuickMarkup(CaptureOverlayOutcome.QuickCopy);
+                e.Handled = true;
+                return;
+            }
+            if (ctrl && e.Key == Key.S)
+            {
+                CompleteQuickMarkup(CaptureOverlayOutcome.QuickSaveAs);
+                e.Handled = true;
+                return;
+            }
+            if (ctrl && e.Key == Key.E)
+            {
+                CompleteQuickMarkup(CaptureOverlayOutcome.QuickOpenEditor);
+                e.Handled = true;
+                return;
+            }
+            if (ctrl && e.Key == Key.Z)
+            {
+                UndoInlineAnnotation();
+                e.Handled = true;
+                return;
+            }
+        }
+
+        switch (e.Key)
+        {
+            case Key.Escape:
+                CancelCapture();
+                e.Handled = true;
+                break;
+            case Key.D1 when !_isMarkupStage:
+                SetMode(CaptureMode.Rectangle, false);
+                e.Handled = true;
+                break;
+            case Key.D2 when !_isMarkupStage:
+                SetMode(CaptureMode.Window, false);
+                e.Handled = true;
+                break;
+            case Key.D3 when !_isMarkupStage:
+                SetMode(CaptureMode.Fullscreen, true);
+                e.Handled = true;
+                break;
+            case Key.D4 when !_isMarkupStage:
+                SetMode(CaptureMode.Freeform, false);
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void ToolbarHost_BlockMouse(object sender, RoutedEventArgs e) => e.Handled = true;
+
+    private void BtnModeRect_Click(object sender, RoutedEventArgs e) => SetMode(CaptureMode.Rectangle, false);
+    private void BtnModeWindow_Click(object sender, RoutedEventArgs e) => SetMode(CaptureMode.Window, false);
+    private void BtnModeFullscreen_Click(object sender, RoutedEventArgs e) => SetMode(CaptureMode.Fullscreen, true);
+    private void BtnModeFreeform_Click(object sender, RoutedEventArgs e) => SetMode(CaptureMode.Freeform, false);
+
+    private void BtnToggleQuickMarkup_Click(object sender, RoutedEventArgs e)
+    {
+        _quickMarkupEnabled = BtnToggleQuickMarkup.IsChecked == true;
+        if (!_quickMarkupEnabled && _isMarkupStage)
+        {
+            CompleteQuickMarkup(CaptureOverlayOutcome.QuickCopy);
+        }
+    }
+
+    private void BtnCloseOverlay_Click(object sender, RoutedEventArgs e) => CancelCapture();
+
+    // Quick Markup Toolbar Handlers
+    private void QToolPen_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Pen);
+    private void QToolLine_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Line);
+    private void QToolArrow_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Arrow);
+    private void QToolRect_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Rectangle);
+    private void QToolEllipse_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Ellipse);
+    private void QToolHighlighter_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Highlighter);
+
+    private void QBtnColor_Click(object sender, RoutedEventArgs e)
+    {
+        QuickColorPanel.Visibility = QuickColorPanel.Visibility == Visibility.Visible
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        PositionQuickMarkupBars();
+    }
+
+    private void QSize_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && double.TryParse(fe.Tag?.ToString(), out double sz))
+        {
+            _quickThickness = sz;
+            QSizeS.IsChecked = sz <= 3.5;
+            QSizeM.IsChecked = sz > 3.5 && sz < 7;
+            QSizeL.IsChecked = sz >= 7;
+        }
+    }
+
+    private void QBtnUndo_Click(object sender, RoutedEventArgs e) => UndoInlineAnnotation();
+    private void QBtnCopy_Click(object sender, RoutedEventArgs e) => CompleteQuickMarkup(CaptureOverlayOutcome.QuickCopy);
+    private void QBtnSave_Click(object sender, RoutedEventArgs e) => CompleteQuickMarkup(CaptureOverlayOutcome.QuickSaveAs);
+    private void QBtnOpenEditor_Click(object sender, RoutedEventArgs e) => CompleteQuickMarkup(CaptureOverlayOutcome.QuickOpenEditor);
+
+    private void CancelCapture()
+    {
+        if (_isDraggingSelection || RootGrid.IsMouseCaptured)
+        {
+            _isDraggingSelection = false;
+            RootGrid.ReleaseMouseCapture();
+        }
+        CapturedImage = null;
+        Outcome = CaptureOverlayOutcome.Cancelled;
+        DialogResult = false;
+        Close();
+    }
+
+    // Lightweight inline renderer directly synchronized to physical selection coordinates
+    private sealed class InlineMarkupCanvas : FrameworkElement
+    {
+        private readonly CaptureOverlayWindow _owner;
+
+        public InlineMarkupCanvas(CaptureOverlayWindow owner)
+        {
+            _owner = owner;
+            IsHitTestVisible = false;
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            base.OnRender(dc);
+            if (!_owner._isMarkupStage || _owner.ActualWidth <= 0 || _owner.ActualHeight <= 0)
+                return;
+
+            var cRect = _owner.GetSelectionCanvasRect();
+            if (cRect.Width <= 1 || cRect.Height <= 1) return;
+
+            double scaleX = cRect.Width / Math.Max(1, _owner._selectionPhysical.Width);
+            double scaleY = cRect.Height / Math.Max(1, _owner._selectionPhysical.Height);
+
+            // 1. Render inline annotations clipped cleanly inside the selection rectangle
+            dc.PushClip(new RectangleGeometry(cRect));
+            dc.PushTransform(new TranslateTransform(cRect.X, cRect.Y));
+            dc.PushTransform(new ScaleTransform(scaleX, scaleY));
+            AnnotationRenderer.RenderAll(dc, _owner._inlineAnnotations);
+            dc.Pop();
+            dc.Pop();
+            dc.Pop();
+
+            // 2. Render 8 crisp resize handles on selection frame
+            var handlePen = new MediaPen(new SolidColorBrush(MediaColor.FromRgb(0x2F, 0x4B, 0xE0)), 1.8);
+            foreach (var (_, pt) in GetCanvasSelectionHandles(cRect))
+            {
+                dc.DrawEllipse(WpfBrushes.White, handlePen, pt, 4.8, 4.8);
+            }
+        }
+    }
+}

@@ -1,0 +1,979 @@
+﻿using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using SnipTen.Models;
+using SnipTen.Services;
+using MediaBrush = System.Windows.Media.Brush;
+using MediaColor = System.Windows.Media.Color;
+using MediaPen = System.Windows.Media.Pen;
+using WpfBrushes = System.Windows.Media.Brushes;
+using WpfCursors = System.Windows.Input.Cursors;
+using WpfMouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
+using WpfMouseEventArgs = System.Windows.Input.MouseEventArgs;
+using WpfPoint = System.Windows.Point;
+using WpfRect = System.Windows.Rect;
+
+namespace SnipTen.Controls;
+
+public sealed class AnnotationCanvas : FrameworkElement
+{
+    private enum HandleKind
+    {
+        None,
+        Body,
+        TopLeft,
+        Top,
+        TopRight,
+        Right,
+        BottomRight,
+        Bottom,
+        BottomLeft,
+        Left,
+        LineStart,
+        LineEnd
+    }
+
+    private BitmapSource? _baseImage;
+    private readonly List<AnnotationItem> _annotations = [];
+    private readonly Stack<EditorSnapshot> _undoStack = new();
+    private readonly Stack<EditorSnapshot> _redoStack = new();
+
+    private EditorTool _activeTool = EditorTool.Pen;
+    private double _zoomFactor = 1.0;
+
+    // Active tool parameters
+    public MediaColor PenColor { get; set; } = MediaColor.FromRgb(0xEF, 0x44, 0x44);
+    public double PenThickness { get; set; } = 4.0;
+    public MediaColor HighlighterColor { get; set; } = MediaColor.FromRgb(0xFF, 0xEB, 0x3B);
+    public double HighlighterThickness { get; set; } = 22.0;
+    public ShapeKind ActiveShapeKind { get; set; } = ShapeKind.Arrow;
+    public MediaColor ShapeStrokeColor { get; set; } = MediaColor.FromRgb(0xEF, 0x44, 0x44);
+    public MediaColor ShapeFillColor { get; set; } = Colors.Transparent;
+    public double ShapeThickness { get; set; } = 4.0;
+
+    // Interaction state
+    private StrokeAnnotation? _activeStroke;
+    private ShapeAnnotation? _activeShape;
+    private ShapeAnnotation? _selectedShape;
+    private HandleKind _dragHandle = HandleKind.None;
+    private WpfPoint _dragStartPt;
+    private WpfPoint _dragOrigStart;
+    private WpfPoint _dragOrigEnd;
+    private bool _isErasing;
+    private bool _erasedAnyDuringDrag;
+    private EditorSnapshot? _preInteractionSnapshot;
+    private WpfPoint? _eraserCursorPos;
+
+    // Crop state
+    private bool _isCropping;
+    private WpfRect _cropRect;
+    private HandleKind _cropDragHandle = HandleKind.None;
+    private WpfPoint _cropDragStartPt;
+    private WpfRect _cropOrigRect;
+
+    public BitmapSource? BaseImage => _baseImage;
+    public IReadOnlyList<AnnotationItem> Annotations => _annotations;
+    public bool HasImage => _baseImage != null;
+    public bool CanUndo => _undoStack.Count > 0;
+    public bool CanRedo => _redoStack.Count > 0;
+    public bool HasAnnotations => _annotations.Count > 0;
+    public bool IsCropping => _isCropping;
+    public ShapeAnnotation? SelectedShape => _selectedShape;
+
+    public EditorTool ActiveTool
+    {
+        get => _activeTool;
+        set
+        {
+            if (_activeTool == value) return;
+            if (_activeTool == EditorTool.Crop && value != EditorTool.Crop)
+            {
+                CancelCropInternal(notify: true);
+            }
+
+            _activeTool = value;
+            if (value != EditorTool.Select && value != EditorTool.Shape)
+            {
+                _selectedShape = null;
+            }
+            if (value == EditorTool.Crop && _baseImage != null)
+            {
+                BeginCropInternal();
+            }
+
+            UpdateDefaultCursor();
+            InvalidateVisual();
+        }
+    }
+
+    public double ZoomFactor
+    {
+        get => _zoomFactor;
+        set
+        {
+            _zoomFactor = Math.Clamp(value, 0.1, 8.0);
+            InvalidateVisual();
+        }
+    }
+
+    public event Action? HistoryChanged;
+    public event Action? DocumentModified;
+    public event Action<bool>? CropModeChanged;
+    public event Action? ImageDimensionsChanged;
+
+    public AnnotationCanvas()
+    {
+        Focusable = true;
+        ClipToBounds = true;
+        UseLayoutRounding = true;
+    }
+
+    public void LoadImage(BitmapSource image, IEnumerable<AnnotationItem>? initialAnnotations = null)
+    {
+        _baseImage = ScreenCaptureService.NormalizeTo96DpiBgra32(image);
+        _annotations.Clear();
+        if (initialAnnotations != null)
+        {
+            foreach (var item in initialAnnotations)
+                _annotations.Add(item.Clone());
+        }
+        _undoStack.Clear();
+        _redoStack.Clear();
+        _selectedShape = null;
+        _activeStroke = null;
+        _activeShape = null;
+        CancelCropInternal(notify: true);
+
+        Width = _baseImage.PixelWidth;
+        Height = _baseImage.PixelHeight;
+
+        InvalidateMeasure();
+        InvalidateVisual();
+        ImageDimensionsChanged?.Invoke();
+        HistoryChanged?.Invoke();
+    }
+
+    public void ClearDocument()
+    {
+        _baseImage = null;
+        _annotations.Clear();
+        _undoStack.Clear();
+        _redoStack.Clear();
+        _selectedShape = null;
+        CancelCropInternal(notify: true);
+        Width = 0;
+        Height = 0;
+        InvalidateMeasure();
+        InvalidateVisual();
+        HistoryChanged?.Invoke();
+    }
+
+    public BitmapSource? RenderFinalImage()
+    {
+        if (_baseImage == null) return null;
+        return ImageExportService.RenderComposite(_baseImage, _annotations);
+    }
+
+    public void Undo()
+    {
+        if (_undoStack.Count == 0 || _baseImage == null) return;
+        CancelCropInternal(notify: true);
+
+        bool sizeChanged = false;
+        var current = CaptureSnapshot();
+        _redoStack.Push(current);
+
+        var prev = _undoStack.Pop();
+        if (prev.BaseImage.PixelWidth != _baseImage.PixelWidth || prev.BaseImage.PixelHeight != _baseImage.PixelHeight)
+            sizeChanged = true;
+
+        RestoreSnapshot(prev);
+        if (sizeChanged) ImageDimensionsChanged?.Invoke();
+        HistoryChanged?.Invoke();
+        DocumentModified?.Invoke();
+    }
+
+    public void Redo()
+    {
+        if (_redoStack.Count == 0 || _baseImage == null) return;
+        CancelCropInternal(notify: true);
+
+        bool sizeChanged = false;
+        var current = CaptureSnapshot();
+        _undoStack.Push(current);
+
+        var next = _redoStack.Pop();
+        if (next.BaseImage.PixelWidth != _baseImage.PixelWidth || next.BaseImage.PixelHeight != _baseImage.PixelHeight)
+            sizeChanged = true;
+
+        RestoreSnapshot(next);
+        if (sizeChanged) ImageDimensionsChanged?.Invoke();
+        HistoryChanged?.Invoke();
+        DocumentModified?.Invoke();
+    }
+
+    public void EraseAllAnnotations()
+    {
+        if (_baseImage == null || _annotations.Count == 0) return;
+        PushUndoSnapshot();
+        _annotations.Clear();
+        _selectedShape = null;
+        InvalidateVisual();
+        HistoryChanged?.Invoke();
+        DocumentModified?.Invoke();
+    }
+
+    public bool DeleteSelectedShape()
+    {
+        if (_selectedShape == null) return false;
+        PushUndoSnapshot();
+        _annotations.Remove(_selectedShape);
+        _selectedShape = null;
+        InvalidateVisual();
+        HistoryChanged?.Invoke();
+        DocumentModified?.Invoke();
+        return true;
+    }
+
+    public void DeselectShape()
+    {
+        if (_selectedShape != null)
+        {
+            _selectedShape = null;
+            InvalidateVisual();
+        }
+    }
+
+    public void BeginCrop()
+    {
+        if (_baseImage == null) return;
+        _activeTool = EditorTool.Crop;
+        BeginCropInternal();
+    }
+
+    private void BeginCropInternal()
+    {
+        if (_baseImage == null) return;
+        _selectedShape = null;
+        _isCropping = true;
+        _cropRect = new WpfRect(0, 0, _baseImage.PixelWidth, _baseImage.PixelHeight);
+        UpdateDefaultCursor();
+        InvalidateVisual();
+        CropModeChanged?.Invoke(true);
+    }
+
+    public void ApplyCrop()
+    {
+        if (!_isCropping || _baseImage == null) return;
+
+        int x = Math.Clamp((int)Math.Round(_cropRect.X), 0, Math.Max(0, _baseImage.PixelWidth - 1));
+        int y = Math.Clamp((int)Math.Round(_cropRect.Y), 0, Math.Max(0, _baseImage.PixelHeight - 1));
+        int w = Math.Clamp((int)Math.Round(_cropRect.Width), 1, _baseImage.PixelWidth - x);
+        int h = Math.Clamp((int)Math.Round(_cropRect.Height), 1, _baseImage.PixelHeight - y);
+
+        bool changed = x != 0 || y != 0 || w != _baseImage.PixelWidth || h != _baseImage.PixelHeight;
+        if (changed && w >= 4 && h >= 4)
+        {
+            PushUndoSnapshot();
+            _baseImage = ScreenCaptureService.CropBitmap(_baseImage, new Int32Rect(x, y, w, h));
+            foreach (var item in _annotations)
+            {
+                item.Translate(-x, -y);
+            }
+            Width = _baseImage.PixelWidth;
+            Height = _baseImage.PixelHeight;
+            InvalidateMeasure();
+            ImageDimensionsChanged?.Invoke();
+            HistoryChanged?.Invoke();
+            DocumentModified?.Invoke();
+        }
+
+        CancelCropInternal(notify: true);
+    }
+
+    public void CancelCrop()
+    {
+        CancelCropInternal(notify: true);
+    }
+
+    private void CancelCropInternal(bool notify)
+    {
+        if (!_isCropping) return;
+        _isCropping = false;
+        _cropDragHandle = HandleKind.None;
+        if (_activeTool == EditorTool.Crop)
+            _activeTool = EditorTool.Select;
+        UpdateDefaultCursor();
+        InvalidateVisual();
+        if (notify)
+            CropModeChanged?.Invoke(false);
+    }
+
+    private EditorSnapshot CaptureSnapshot()
+    {
+        return new EditorSnapshot
+        {
+            BaseImage = _baseImage!,
+            Annotations = _annotations.Select(a => a.Clone()).ToList()
+        };
+    }
+
+    private void PushUndoSnapshot(EditorSnapshot? preCaptured = null)
+    {
+        if (_baseImage == null) return;
+        _undoStack.Push(preCaptured ?? CaptureSnapshot());
+        _redoStack.Clear();
+    }
+
+    private void RestoreSnapshot(EditorSnapshot snapshot)
+    {
+        _baseImage = snapshot.BaseImage;
+        _annotations.Clear();
+        _annotations.AddRange(snapshot.Annotations.Select(a => a.Clone()));
+        _selectedShape = null;
+        Width = _baseImage.PixelWidth;
+        Height = _baseImage.PixelHeight;
+        InvalidateMeasure();
+        InvalidateVisual();
+    }
+
+    private void UpdateDefaultCursor()
+    {
+        Cursor = _activeTool switch
+        {
+            EditorTool.Pen => WpfCursors.Pen,
+            EditorTool.Highlighter => WpfCursors.Pen,
+            EditorTool.Shape => WpfCursors.Cross,
+            EditorTool.Eraser => WpfCursors.None,
+            EditorTool.Crop => WpfCursors.Cross,
+            _ => WpfCursors.Arrow
+        };
+    }
+
+    private double HandleHitRadius => Math.Max(8.0, 10.0 / _zoomFactor);
+
+    protected override void OnMouseLeftButtonDown(WpfMouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonDown(e);
+        if (_baseImage == null) return;
+
+        Focus();
+        var pt = ClampToImage(e.GetPosition(this));
+
+        if (_isCropping)
+        {
+            _cropDragHandle = HitTestCropHandle(pt);
+            if (_cropDragHandle != HandleKind.None)
+            {
+                _cropDragStartPt = pt;
+                _cropOrigRect = _cropRect;
+                CaptureMouse();
+            }
+            e.Handled = true;
+            return;
+        }
+
+        // First allow manipulating an already-selected shape in Select or Shape mode
+        if ((_activeTool == EditorTool.Select || _activeTool == EditorTool.Shape) && _selectedShape != null)
+        {
+            var handle = HitTestShapeHandle(_selectedShape, pt);
+            if (handle != HandleKind.None)
+            {
+                _dragHandle = handle;
+                _dragStartPt = pt;
+                _dragOrigStart = _selectedShape.Start;
+                _dragOrigEnd = _selectedShape.End;
+                _preInteractionSnapshot = CaptureSnapshot();
+                CaptureMouse();
+                e.Handled = true;
+                return;
+            }
+        }
+
+        switch (_activeTool)
+        {
+            case EditorTool.Select:
+            {
+                var hit = FindTopmostShapeAt(pt);
+                _selectedShape = hit;
+                if (hit != null)
+                {
+                    _dragHandle = HandleKind.Body;
+                    _dragStartPt = pt;
+                    _dragOrigStart = hit.Start;
+                    _dragOrigEnd = hit.End;
+                    _preInteractionSnapshot = CaptureSnapshot();
+                    CaptureMouse();
+                }
+                InvalidateVisual();
+                break;
+            }
+
+            case EditorTool.Pen:
+            case EditorTool.Highlighter:
+            {
+                _selectedShape = null;
+                _preInteractionSnapshot = CaptureSnapshot();
+                bool isHi = _activeTool == EditorTool.Highlighter;
+                _activeStroke = new StrokeAnnotation
+                {
+                    Color = isHi ? HighlighterColor : PenColor,
+                    Thickness = isHi ? HighlighterThickness : PenThickness,
+                    IsHighlighter = isHi,
+                    Points = [pt]
+                };
+                _annotations.Add(_activeStroke);
+                CaptureMouse();
+                InvalidateVisual();
+                break;
+            }
+
+            case EditorTool.Shape:
+            {
+                _selectedShape = null;
+                _preInteractionSnapshot = CaptureSnapshot();
+                _activeShape = new ShapeAnnotation
+                {
+                    Kind = ActiveShapeKind,
+                    Start = pt,
+                    End = pt,
+                    StrokeColor = ShapeStrokeColor,
+                    FillColor = (ActiveShapeKind is ShapeKind.Line or ShapeKind.Arrow) ? Colors.Transparent : ShapeFillColor,
+                    Thickness = ShapeThickness
+                };
+                _annotations.Add(_activeShape);
+                CaptureMouse();
+                InvalidateVisual();
+                break;
+            }
+
+            case EditorTool.Eraser:
+            {
+                _selectedShape = null;
+                _isErasing = true;
+                _erasedAnyDuringDrag = false;
+                _preInteractionSnapshot = CaptureSnapshot();
+                _eraserCursorPos = pt;
+                EraseAtPoint(pt);
+                CaptureMouse();
+                InvalidateVisual();
+                break;
+            }
+        }
+
+        e.Handled = true;
+    }
+
+    protected override void OnMouseMove(WpfMouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_baseImage == null) return;
+
+        var pt = ClampToImage(e.GetPosition(this));
+
+        if (_activeTool == EditorTool.Eraser)
+        {
+            _eraserCursorPos = pt;
+            InvalidateVisual();
+        }
+
+        if (_isCropping)
+        {
+            if (_cropDragHandle != HandleKind.None && IsMouseCaptured)
+            {
+                UpdateCropRect(pt);
+                InvalidateVisual();
+            }
+            else
+            {
+                Cursor = CursorForHandle(HitTestCropHandle(pt));
+            }
+            return;
+        }
+
+        if (_activeStroke != null && IsMouseCaptured)
+        {
+            var last = _activeStroke.Points[^1];
+            double dx = pt.X - last.X;
+            double dy = pt.Y - last.Y;
+            if (dx * dx + dy * dy >= 2.25) // >= 1.5px spacing
+            {
+                _activeStroke.Points.Add(pt);
+                InvalidateVisual();
+            }
+            return;
+        }
+
+        if (_activeShape != null && IsMouseCaptured)
+        {
+            bool constrain = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+            _activeShape.End = constrain ? ConstrainShapeEnd(_activeShape.Kind, _activeShape.Start, pt) : pt;
+            InvalidateVisual();
+            return;
+        }
+
+        if (_selectedShape != null && _dragHandle != HandleKind.None && IsMouseCaptured)
+        {
+            ApplyShapeDrag(_selectedShape, pt);
+            InvalidateVisual();
+            return;
+        }
+
+        if (_isErasing && IsMouseCaptured)
+        {
+            EraseAtPoint(pt);
+            InvalidateVisual();
+            return;
+        }
+
+        // Hover cursor feedback for selected shape handles or clickable shapes
+        if (_activeTool == EditorTool.Select || _activeTool == EditorTool.Shape)
+        {
+            if (_selectedShape != null)
+            {
+                var h = HitTestShapeHandle(_selectedShape, pt);
+                if (h != HandleKind.None)
+                {
+                    Cursor = CursorForHandle(h);
+                    return;
+                }
+            }
+
+            if (_activeTool == EditorTool.Select)
+            {
+                Cursor = FindTopmostShapeAt(pt) != null ? WpfCursors.SizeAll : WpfCursors.Arrow;
+            }
+            else
+            {
+                Cursor = WpfCursors.Cross;
+            }
+        }
+    }
+
+    protected override void OnMouseLeftButtonUp(WpfMouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        if (!IsMouseCaptured) return;
+
+        ReleaseMouseCapture();
+
+        if (_isCropping)
+        {
+            _cropDragHandle = HandleKind.None;
+            return;
+        }
+
+        if (_activeStroke != null)
+        {
+            PushUndoSnapshot(_preInteractionSnapshot);
+            _activeStroke = null;
+            _preInteractionSnapshot = null;
+            HistoryChanged?.Invoke();
+            DocumentModified?.Invoke();
+            InvalidateVisual();
+            return;
+        }
+
+        if (_activeShape != null)
+        {
+            double dx = _activeShape.End.X - _activeShape.Start.X;
+            double dy = _activeShape.End.Y - _activeShape.Start.Y;
+            if (dx * dx + dy * dy < 9.0)
+            {
+                // Discard tiny accidental click
+                _annotations.Remove(_activeShape);
+            }
+            else
+            {
+                PushUndoSnapshot(_preInteractionSnapshot);
+                _selectedShape = _activeShape;
+                HistoryChanged?.Invoke();
+                DocumentModified?.Invoke();
+            }
+            _activeShape = null;
+            _preInteractionSnapshot = null;
+            InvalidateVisual();
+            return;
+        }
+
+        if (_selectedShape != null && _dragHandle != HandleKind.None)
+        {
+            bool moved = _selectedShape.Start != _dragOrigStart || _selectedShape.End != _dragOrigEnd;
+            if (moved)
+            {
+                PushUndoSnapshot(_preInteractionSnapshot);
+                HistoryChanged?.Invoke();
+                DocumentModified?.Invoke();
+            }
+            _dragHandle = HandleKind.None;
+            _preInteractionSnapshot = null;
+            InvalidateVisual();
+            return;
+        }
+
+        if (_isErasing)
+        {
+            _isErasing = false;
+            if (_erasedAnyDuringDrag)
+            {
+                PushUndoSnapshot(_preInteractionSnapshot);
+                HistoryChanged?.Invoke();
+                DocumentModified?.Invoke();
+            }
+            _preInteractionSnapshot = null;
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnMouseLeave(WpfMouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (_eraserCursorPos.HasValue)
+        {
+            _eraserCursorPos = null;
+            InvalidateVisual();
+        }
+    }
+
+    private WpfPoint ClampToImage(WpfPoint pt)
+    {
+        if (_baseImage == null) return pt;
+        return new WpfPoint(
+            Math.Clamp(pt.X, 0, _baseImage.PixelWidth),
+            Math.Clamp(pt.Y, 0, _baseImage.PixelHeight));
+    }
+
+    private void EraseAtPoint(WpfPoint pt)
+    {
+        double tol = Math.Max(10.0, 12.0 / _zoomFactor);
+        for (int i = _annotations.Count - 1; i >= 0; i--)
+        {
+            if (_annotations[i].HitTest(pt, tol))
+            {
+                _annotations.RemoveAt(i);
+                _erasedAnyDuringDrag = true;
+            }
+        }
+    }
+
+    private ShapeAnnotation? FindTopmostShapeAt(WpfPoint pt)
+    {
+        double tol = Math.Max(8.0, 10.0 / _zoomFactor);
+        for (int i = _annotations.Count - 1; i >= 0; i--)
+        {
+            if (_annotations[i] is ShapeAnnotation shape && shape.HitTest(pt, tol))
+                return shape;
+        }
+        return null;
+    }
+
+    private HandleKind HitTestShapeHandle(ShapeAnnotation shape, WpfPoint pt)
+    {
+        double r = HandleHitRadius;
+        double rSq = r * r;
+
+        if (shape.Kind is ShapeKind.Line or ShapeKind.Arrow)
+        {
+            if (StrokeAnnotation.DistanceSquared(pt, shape.Start) <= rSq) return HandleKind.LineStart;
+            if (StrokeAnnotation.DistanceSquared(pt, shape.End) <= rSq) return HandleKind.LineEnd;
+            if (shape.HitTest(pt, r)) return HandleKind.Body;
+            return HandleKind.None;
+        }
+
+        var rect = shape.NormalizedRect;
+        var handles = GetRectHandles(rect);
+        foreach (var (kind, hp) in handles)
+        {
+            if (StrokeAnnotation.DistanceSquared(pt, hp) <= rSq)
+                return kind;
+        }
+
+        if (shape.HitTest(pt, r) || rect.Contains(pt))
+            return HandleKind.Body;
+
+        return HandleKind.None;
+    }
+
+    private void ApplyShapeDrag(ShapeAnnotation shape, WpfPoint current)
+    {
+        double dx = current.X - _dragStartPt.X;
+        double dy = current.Y - _dragStartPt.Y;
+
+        if (_dragHandle == HandleKind.Body)
+        {
+            shape.Start = new WpfPoint(_dragOrigStart.X + dx, _dragOrigStart.Y + dy);
+            shape.End = new WpfPoint(_dragOrigEnd.X + dx, _dragOrigEnd.Y + dy);
+            return;
+        }
+
+        if (_dragHandle == HandleKind.LineStart)
+        {
+            shape.Start = current;
+            return;
+        }
+
+        if (_dragHandle == HandleKind.LineEnd)
+        {
+            shape.End = current;
+            return;
+        }
+
+        // Rectangle/Ellipse handle resizing
+        double left = Math.Min(_dragOrigStart.X, _dragOrigEnd.X);
+        double right = Math.Max(_dragOrigStart.X, _dragOrigEnd.X);
+        double top = Math.Min(_dragOrigStart.Y, _dragOrigEnd.Y);
+        double bottom = Math.Max(_dragOrigStart.Y, _dragOrigEnd.Y);
+
+        switch (_dragHandle)
+        {
+            case HandleKind.TopLeft: left = current.X; top = current.Y; break;
+            case HandleKind.Top: top = current.Y; break;
+            case HandleKind.TopRight: right = current.X; top = current.Y; break;
+            case HandleKind.Right: right = current.X; break;
+            case HandleKind.BottomRight: right = current.X; bottom = current.Y; break;
+            case HandleKind.Bottom: bottom = current.Y; break;
+            case HandleKind.BottomLeft: left = current.X; bottom = current.Y; break;
+            case HandleKind.Left: left = current.X; break;
+        }
+
+        shape.Start = new WpfPoint(left, top);
+        shape.End = new WpfPoint(right, bottom);
+    }
+
+    private static WpfPoint ConstrainShapeEnd(ShapeKind kind, WpfPoint start, WpfPoint end)
+    {
+        double dx = end.X - start.X;
+        double dy = end.Y - start.Y;
+
+        if (kind is ShapeKind.Line or ShapeKind.Arrow)
+        {
+            // Snap to nearest 45-degree angle
+            double angle = Math.Atan2(dy, dx);
+            double snapped = Math.Round(angle / (Math.PI / 4.0)) * (Math.PI / 4.0);
+            double len = Math.Sqrt(dx * dx + dy * dy);
+            return new WpfPoint(start.X + Math.Cos(snapped) * len, start.Y + Math.Sin(snapped) * len);
+        }
+
+        double side = Math.Max(Math.Abs(dx), Math.Abs(dy));
+        return new WpfPoint(
+            start.X + Math.Sign(dx == 0 ? 1 : dx) * side,
+            start.Y + Math.Sign(dy == 0 ? 1 : dy) * side);
+    }
+
+    private HandleKind HitTestCropHandle(WpfPoint pt)
+    {
+        double r = Math.Max(10.0, 12.0 / _zoomFactor);
+        double rSq = r * r;
+
+        foreach (var (kind, hp) in GetRectHandles(_cropRect))
+        {
+            if (StrokeAnnotation.DistanceSquared(pt, hp) <= rSq)
+                return kind;
+        }
+
+        if (_cropRect.Contains(pt))
+            return HandleKind.Body;
+
+        return HandleKind.None;
+    }
+
+    private void UpdateCropRect(WpfPoint current)
+    {
+        if (_baseImage == null) return;
+        double maxW = _baseImage.PixelWidth;
+        double maxH = _baseImage.PixelHeight;
+        const double minSize = 16.0;
+
+        if (_cropDragHandle == HandleKind.Body)
+        {
+            double dx = current.X - _cropDragStartPt.X;
+            double dy = current.Y - _cropDragStartPt.Y;
+            double nx = Math.Clamp(_cropOrigRect.X + dx, 0, Math.Max(0, maxW - _cropOrigRect.Width));
+            double ny = Math.Clamp(_cropOrigRect.Y + dy, 0, Math.Max(0, maxH - _cropOrigRect.Height));
+            _cropRect = new WpfRect(nx, ny, _cropOrigRect.Width, _cropOrigRect.Height);
+            return;
+        }
+
+        double l = _cropOrigRect.Left;
+        double t = _cropOrigRect.Top;
+        double r = _cropOrigRect.Right;
+        double b = _cropOrigRect.Bottom;
+
+        switch (_cropDragHandle)
+        {
+            case HandleKind.TopLeft:
+                l = Math.Clamp(current.X, 0, r - minSize);
+                t = Math.Clamp(current.Y, 0, b - minSize);
+                break;
+            case HandleKind.Top:
+                t = Math.Clamp(current.Y, 0, b - minSize);
+                break;
+            case HandleKind.TopRight:
+                r = Math.Clamp(current.X, l + minSize, maxW);
+                t = Math.Clamp(current.Y, 0, b - minSize);
+                break;
+            case HandleKind.Right:
+                r = Math.Clamp(current.X, l + minSize, maxW);
+                break;
+            case HandleKind.BottomRight:
+                r = Math.Clamp(current.X, l + minSize, maxW);
+                b = Math.Clamp(current.Y, t + minSize, maxH);
+                break;
+            case HandleKind.Bottom:
+                b = Math.Clamp(current.Y, t + minSize, maxH);
+                break;
+            case HandleKind.BottomLeft:
+                l = Math.Clamp(current.X, 0, r - minSize);
+                b = Math.Clamp(current.Y, t + minSize, maxH);
+                break;
+            case HandleKind.Left:
+                l = Math.Clamp(current.X, 0, r - minSize);
+                break;
+        }
+
+        _cropRect = new WpfRect(l, t, Math.Max(minSize, r - l), Math.Max(minSize, b - t));
+    }
+
+    private static (HandleKind Kind, WpfPoint Point)[] GetRectHandles(WpfRect r) =>
+    [
+        (HandleKind.TopLeft, new WpfPoint(r.Left, r.Top)),
+        (HandleKind.Top, new WpfPoint(r.Left + r.Width * 0.5, r.Top)),
+        (HandleKind.TopRight, new WpfPoint(r.Right, r.Top)),
+        (HandleKind.Right, new WpfPoint(r.Right, r.Top + r.Height * 0.5)),
+        (HandleKind.BottomRight, new WpfPoint(r.Right, r.Bottom)),
+        (HandleKind.Bottom, new WpfPoint(r.Left + r.Width * 0.5, r.Bottom)),
+        (HandleKind.BottomLeft, new WpfPoint(r.Left, r.Bottom)),
+        (HandleKind.Left, new WpfPoint(r.Left, r.Top + r.Height * 0.5))
+    ];
+
+    private static System.Windows.Input.Cursor CursorForHandle(HandleKind kind) => kind switch
+    {
+        HandleKind.TopLeft or HandleKind.BottomRight => WpfCursors.SizeNWSE,
+        HandleKind.TopRight or HandleKind.BottomLeft => WpfCursors.SizeNESW,
+        HandleKind.Top or HandleKind.Bottom => WpfCursors.SizeNS,
+        HandleKind.Left or HandleKind.Right => WpfCursors.SizeWE,
+        HandleKind.LineStart or HandleKind.LineEnd => WpfCursors.Cross,
+        HandleKind.Body => WpfCursors.SizeAll,
+        _ => WpfCursors.Arrow
+    };
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        base.OnRender(dc);
+        if (_baseImage == null) return;
+
+        var fullRect = new WpfRect(0, 0, _baseImage.PixelWidth, _baseImage.PixelHeight);
+
+        // 1. Subtle transparency checkerboard behind image (visible on freeform/PNG transparency)
+        DrawCheckerboard(dc, fullRect);
+
+        // 2. Base image with crisp scaling
+        RenderOptions.SetBitmapScalingMode(this, _zoomFactor > 2.0 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
+        dc.DrawImage(_baseImage, fullRect);
+
+        // 3. Vector ink & shape annotations
+        dc.PushClip(new RectangleGeometry(fullRect));
+        AnnotationRenderer.RenderAll(dc, _annotations);
+        dc.Pop();
+
+        // 4. Selected shape handles
+        if (_selectedShape != null && !_isCropping)
+        {
+            DrawShapeSelectionOverlay(dc, _selectedShape);
+        }
+
+        // 5. Eraser hover indicator circle
+        if (_activeTool == EditorTool.Eraser && _eraserCursorPos.HasValue)
+        {
+            double inv = 1.0 / _zoomFactor;
+            double radius = Math.Max(9.0 * inv, 6.0);
+            var penOuter = new MediaPen(WpfBrushes.Black, 2.2 * inv);
+            var penInner = new MediaPen(WpfBrushes.White, 1.3 * inv);
+            dc.DrawEllipse(null, penOuter, _eraserCursorPos.Value, radius, radius);
+            dc.DrawEllipse(null, penInner, _eraserCursorPos.Value, radius, radius);
+        }
+
+        // 6. Crop overlay
+        if (_isCropping)
+        {
+            DrawCropOverlay(dc, fullRect);
+        }
+    }
+
+    private void DrawCheckerboard(DrawingContext dc, WpfRect rect)
+    {
+        var light = TryFindResource("CheckerLightBrush") as MediaBrush ?? WpfBrushes.LightGray;
+        var dark = TryFindResource("CheckerDarkBrush") as MediaBrush ?? WpfBrushes.Gray;
+
+        var group = new DrawingGroup();
+        group.Children.Add(new GeometryDrawing(light, null, new RectangleGeometry(new WpfRect(0, 0, 16, 16))));
+        group.Children.Add(new GeometryDrawing(dark, null, new RectangleGeometry(new WpfRect(0, 0, 8, 8))));
+        group.Children.Add(new GeometryDrawing(dark, null, new RectangleGeometry(new WpfRect(8, 8, 8, 8))));
+
+        var brush = new DrawingBrush(group)
+        {
+            TileMode = TileMode.Tile,
+            Viewport = new WpfRect(0, 0, 16, 16),
+            ViewportUnits = BrushMappingMode.Absolute
+        };
+        brush.Freeze();
+        dc.DrawRectangle(brush, null, rect);
+    }
+
+    private void DrawShapeSelectionOverlay(DrawingContext dc, ShapeAnnotation shape)
+    {
+        double inv = 1.0 / _zoomFactor;
+        var accent = new SolidColorBrush(MediaColor.FromRgb(0x60, 0xCD, 0xFF));
+        var dashPen = new MediaPen(accent, 1.5 * inv) { DashStyle = new DashStyle([4, 3], 0) };
+        var handlePen = new MediaPen(accent, 1.8 * inv);
+        double hr = 5.0 * inv;
+
+        if (shape.Kind is ShapeKind.Line or ShapeKind.Arrow)
+        {
+            dc.DrawLine(dashPen, shape.Start, shape.End);
+            dc.DrawEllipse(WpfBrushes.White, handlePen, shape.Start, hr, hr);
+            dc.DrawEllipse(WpfBrushes.White, handlePen, shape.End, hr, hr);
+        }
+        else
+        {
+            var r = shape.NormalizedRect;
+            dc.DrawRectangle(null, dashPen, r);
+            foreach (var (_, pt) in GetRectHandles(r))
+            {
+                dc.DrawEllipse(WpfBrushes.White, handlePen, pt, hr, hr);
+            }
+        }
+    }
+
+    private void DrawCropOverlay(DrawingContext dc, WpfRect fullRect)
+    {
+        double inv = 1.0 / _zoomFactor;
+
+        var outside = new CombinedGeometry(
+            GeometryCombineMode.Exclude,
+            new RectangleGeometry(fullRect),
+            new RectangleGeometry(_cropRect));
+        dc.DrawGeometry(new SolidColorBrush(MediaColor.FromArgb(0x9A, 0x00, 0x00, 0x00)), null, outside);
+
+        // Rule-of-thirds subtle grid
+        var gridPen = new MediaPen(new SolidColorBrush(MediaColor.FromArgb(0x48, 0xFF, 0xFF, 0xFF)), 1.0 * inv);
+        double w3 = _cropRect.Width / 3.0;
+        double h3 = _cropRect.Height / 3.0;
+        dc.DrawLine(gridPen, new WpfPoint(_cropRect.Left + w3, _cropRect.Top), new WpfPoint(_cropRect.Left + w3, _cropRect.Bottom));
+        dc.DrawLine(gridPen, new WpfPoint(_cropRect.Left + w3 * 2, _cropRect.Top), new WpfPoint(_cropRect.Left + w3 * 2, _cropRect.Bottom));
+        dc.DrawLine(gridPen, new WpfPoint(_cropRect.Left, _cropRect.Top + h3), new WpfPoint(_cropRect.Right, _cropRect.Top + h3));
+        dc.DrawLine(gridPen, new WpfPoint(_cropRect.Left, _cropRect.Top + h3 * 2), new WpfPoint(_cropRect.Right, _cropRect.Top + h3 * 2));
+
+        // Crisp white crop border
+        dc.DrawRectangle(null, new MediaPen(WpfBrushes.White, 1.8 * inv), _cropRect);
+
+        // Accent-ringed circular drag handles
+        var handlePen = new MediaPen(new SolidColorBrush(MediaColor.FromRgb(0x00, 0x67, 0xC0)), 1.8 * inv);
+        double hr = 5.5 * inv;
+        foreach (var (_, pt) in GetRectHandles(_cropRect))
+        {
+            dc.DrawEllipse(WpfBrushes.White, handlePen, pt, hr, hr);
+        }
+    }
+}

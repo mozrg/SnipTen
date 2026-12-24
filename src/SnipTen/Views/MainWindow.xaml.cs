@@ -1,0 +1,1191 @@
+﻿using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using SnipTen.Controls;
+using SnipTen.Models;
+using SnipTen.Services;
+using CaptureMode = SnipTen.Models.CaptureMode;
+using MediaColor = System.Windows.Media.Color;
+using MediaColorConverter = System.Windows.Media.ColorConverter;
+using WpfBrushes = System.Windows.Media.Brushes;
+using WpfButton = System.Windows.Controls.Button;
+using WpfDataFormats = System.Windows.DataFormats;
+using WpfDragDropEffects = System.Windows.DragDropEffects;
+using WpfDragEventArgs = System.Windows.DragEventArgs;
+using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
+using WpfMouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
+using WpfMouseEventArgs = System.Windows.Input.MouseEventArgs;
+using WpfPoint = System.Windows.Point;
+using WpfToggleButton = System.Windows.Controls.Primitives.ToggleButton;
+
+namespace SnipTen.Views;
+
+public partial class MainWindow : Window
+{
+    private static readonly string[] PenPaletteHex =
+    [
+        "#FF111111", "#FFFFFFFF", "#FFEF4444", "#FFF97316",
+        "#FFFACC15", "#FF22C55E", "#FF06B6D4", "#FF3B82F6",
+        "#FF6366F1", "#FFA855F7", "#FFEC4899", "#FF9CA3AF"
+    ];
+
+    private static readonly string[] HighlighterPaletteHex =
+    [
+        "#FFFFEB3B", "#FF76FF03", "#FF18FFFF",
+        "#FFFF4081", "#FFFF9100", "#FFB388FF"
+    ];
+
+    private static readonly string[] ShapeOutlineHex =
+    [
+        "#FFEF4444", "#FFF97316", "#FFFACC15", "#FF22C55E", "#FF06B6D4",
+        "#FF3B82F6", "#FFA855F7", "#FFEC4899", "#FFFFFFFF", "#FF111111"
+    ];
+
+    private static readonly string[] ShapeFillHex =
+    [
+        "#00000000", "#55EF4444", "#55F97316", "#55FACC15", "#5522C55E",
+        "#553B82F6", "#55A855F7", "#AAFFFFFF", "#AA111111", "#FFFFEB3B"
+    ];
+
+    private readonly SettingsService _settingsService;
+    private readonly LocalizationService _loc;
+    private readonly ThemeService _theme;
+    private readonly DispatcherTimer _feedbackTimer;
+
+    private double _zoom = 1.0;
+    private double _targetZoom = 1.0;
+    private bool _isZoomAnimating;
+    private readonly Stopwatch _zoomClock = new();
+    private double _lastZoomFrameTime;
+
+    private string? _lastSavedFilePath;
+    private bool _hasExpandedForEditor;
+    private bool _isSpaceHeld;
+    private bool _isPanning;
+    private MouseButton _panButton;
+    private WpfPoint _panStartPoint;
+    private double _panStartHOffset;
+    private double _panStartVOffset;
+    private long _lastPopupClosedTick;
+    private Popup? _lastClosedPopup;
+
+    public bool AllowTrueClose { get; set; }
+
+    public event Action<CaptureMode, int, bool>? NewCaptureRequested;
+    public event Action? OpenSettingsRequested;
+    public event Action? OpenScreenshotsFolderRequested;
+
+    public MainWindow(SettingsService settingsService, LocalizationService loc, ThemeService theme)
+    {
+        InitializeComponent();
+        _settingsService = settingsService;
+        _loc = loc;
+        _theme = theme;
+
+        var appIcon = TrayIconService.CreateWpfAppIcon(64);
+        Icon = appIcon;
+        TitleIconImage.Source = appIcon;
+        EmptyHeroIcon.Source = appIcon;
+
+        _feedbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
+        _feedbackTimer.Tick += (_, _) =>
+        {
+            _feedbackTimer.Stop();
+            HideFeedbackAnimated();
+        };
+
+        SourceInitialized += (_, _) => ThemeService.ApplyWindowDarkFrame(this, _theme.IsDarkActive);
+        _loc.LanguageChanged += OnLanguageChanged;
+
+        EditorCanvas.HistoryChanged += UpdateHistoryButtons;
+        EditorCanvas.DocumentModified += OnDocumentModified;
+        EditorCanvas.CropModeChanged += OnCropModeChanged;
+        EditorCanvas.ImageDimensionsChanged += UpdateDimensionsStatus;
+
+        BuildColorSwatches();
+        ApplySettingsToToolbars();
+        UpdateCaptureModeDisplay();
+        UpdateDelayDisplay();
+    }
+
+    public void LoadCaptureResult(CaptureResult result)
+    {
+        _lastSavedFilePath = result.AutoSavedPath;
+        EditorCanvas.LoadImage(result.Image, result.InitialAnnotations);
+        SwitchToEditorLayout();
+
+        UpdateDimensionsStatus();
+        UpdateSavedFileChip();
+        SelectTool(EditorTool.Pen, openFlyoutIfActive: false);
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, FitImageToViewport);
+
+        if (result.CopiedToClipboard)
+            ShowFeedback(_loc["StatusCopied"]);
+    }
+
+    public void LoadImageFromFile(string filePath)
+    {
+        try
+        {
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.UriSource = new Uri(filePath, UriKind.Absolute);
+            bmp.EndInit();
+            bmp.Freeze();
+
+            _lastSavedFilePath = filePath;
+            EditorCanvas.LoadImage(bmp);
+            SwitchToEditorLayout();
+            UpdateDimensionsStatus();
+            UpdateSavedFileChip();
+            SelectTool(EditorTool.Pen, openFlyoutIfActive: false);
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, FitImageToViewport);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(this, ex.Message, _loc["AppTitle"], MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    public void RefreshAfterSettingsChange()
+    {
+        UpdateCaptureModeDisplay();
+        UpdateDelayDisplay();
+        UpdateDimensionsStatus();
+        UpdateSavedFileChip();
+        ThemeService.ApplyWindowDarkFrame(this, _theme.IsDarkActive);
+    }
+
+    private void OnLanguageChanged()
+    {
+        UpdateCaptureModeDisplay();
+        UpdateDelayDisplay();
+        UpdateDimensionsStatus();
+        UpdateSavedFileChip();
+    }
+
+    private void SwitchToEditorLayout()
+    {
+        EmptyStatePanel.Visibility = Visibility.Collapsed;
+        EditorWorkspacePanel.Visibility = Visibility.Visible;
+        EditorToolsHost.Visibility = Visibility.Visible;
+        StatusBar.Visibility = Visibility.Visible;
+        BtnCopy.Visibility = Visibility.Visible;
+        BtnSave.Visibility = Visibility.Visible;
+        BtnQuickSettings.Visibility = Visibility.Collapsed;
+        MenuSaveAsItem.IsEnabled = true;
+        MenuClearCanvasItem.IsEnabled = true;
+
+        if (!_hasExpandedForEditor && WindowState == WindowState.Normal)
+        {
+            _hasExpandedForEditor = true;
+            var work = SystemParameters.WorkArea;
+            double targetW = Math.Min(_settingsService.Current.EditorWidth, work.Width - 60);
+            double targetH = Math.Min(_settingsService.Current.EditorHeight, work.Height - 60);
+            Width = Math.Max(780, targetW);
+            Height = Math.Max(520, targetH);
+            Left = work.Left + (work.Width - Width) * 0.5;
+            Top = work.Top + (work.Height - Height) * 0.5;
+        }
+
+        UpdateResponsiveToolbarLayout();
+    }
+
+    private void SwitchToEmptyLayout()
+    {
+        EditorCanvas.ClearDocument();
+        _lastSavedFilePath = null;
+        EmptyStatePanel.Visibility = Visibility.Visible;
+        EditorWorkspacePanel.Visibility = Visibility.Collapsed;
+        EditorToolsHost.Visibility = Visibility.Collapsed;
+        StatusBar.Visibility = Visibility.Collapsed;
+        BtnCopy.Visibility = Visibility.Collapsed;
+        BtnSave.Visibility = Visibility.Collapsed;
+        BtnQuickSettings.Visibility = Visibility.Visible;
+        MenuSaveAsItem.IsEnabled = false;
+        MenuClearCanvasItem.IsEnabled = false;
+        CropActionBar.Visibility = Visibility.Collapsed;
+
+        if (WindowState == WindowState.Normal)
+        {
+            _hasExpandedForEditor = false;
+            Width = 680;
+            Height = 380;
+        }
+
+        UpdateResponsiveToolbarLayout();
+    }
+
+    private void UpdateResponsiveToolbarLayout()
+    {
+        bool hasImage = EditorCanvas.HasImage;
+        double w = ActualWidth > 0 ? ActualWidth : Width;
+
+        if (!hasImage)
+        {
+            ActiveModeLabel.Visibility = Visibility.Visible;
+            ActiveDelayLabel.Visibility = Visibility.Visible;
+            Grid.SetRow(EditorToolsHost, 0);
+            Grid.SetColumn(EditorToolsHost, 1);
+            Grid.SetColumnSpan(EditorToolsHost, 1);
+            EditorToolsHost.Margin = new Thickness(8, 0, 8, 0);
+            EditorToolsHost.BorderThickness = new Thickness(0);
+            EditorToolsHost.Padding = new Thickness(0);
+            return;
+        }
+
+        if (w < 810)
+        {
+            // Wrap editor tools onto a dedicated centered second row so nothing EVER clips
+            ActiveModeLabel.Visibility = w < 610 ? Visibility.Collapsed : Visibility.Visible;
+            ActiveDelayLabel.Visibility = w < 610 ? Visibility.Collapsed : Visibility.Visible;
+            Grid.SetRow(EditorToolsHost, 1);
+            Grid.SetColumn(EditorToolsHost, 0);
+            Grid.SetColumnSpan(EditorToolsHost, 3);
+            EditorToolsHost.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
+            EditorToolsHost.Margin = new Thickness(0, 7, 0, 0);
+            EditorToolsHost.BorderBrush = TryFindResource("DividerBrush") as System.Windows.Media.Brush;
+            EditorToolsHost.BorderThickness = new Thickness(0, 1, 0, 0);
+            EditorToolsHost.Padding = new Thickness(0, 6, 0, 0);
+        }
+        else if (w < 1010)
+        {
+            // Compact single-row mode: collapse Mode & Delay text labels to sleek icon+chevron buttons
+            ActiveModeLabel.Visibility = Visibility.Collapsed;
+            ActiveDelayLabel.Visibility = Visibility.Collapsed;
+            Grid.SetRow(EditorToolsHost, 0);
+            Grid.SetColumn(EditorToolsHost, 1);
+            Grid.SetColumnSpan(EditorToolsHost, 1);
+            EditorToolsHost.HorizontalAlignment = System.Windows.HorizontalAlignment.Center;
+            EditorToolsHost.Margin = new Thickness(6, 0, 6, 0);
+            EditorToolsHost.BorderThickness = new Thickness(0);
+            EditorToolsHost.Padding = new Thickness(0);
+        }
+        else
+        {
+            // Full spacious single-row layout
+            ActiveModeLabel.Visibility = Visibility.Visible;
+            ActiveDelayLabel.Visibility = Visibility.Visible;
+            Grid.SetRow(EditorToolsHost, 0);
+            Grid.SetColumn(EditorToolsHost, 1);
+            Grid.SetColumnSpan(EditorToolsHost, 1);
+            EditorToolsHost.HorizontalAlignment = System.Windows.HorizontalAlignment.Center;
+            EditorToolsHost.Margin = new Thickness(10, 0, 10, 0);
+            EditorToolsHost.BorderThickness = new Thickness(0);
+            EditorToolsHost.Padding = new Thickness(0);
+        }
+    }
+
+    private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateResponsiveToolbarLayout();
+    }
+
+    private void ApplySettingsToToolbars()
+    {
+        var s = _settingsService.Current;
+
+        var penColor = ParseColor(s.PenColor, MediaColor.FromRgb(0xEF, 0x44, 0x44));
+        var hiColor = ParseColor(s.HighlighterColor, MediaColor.FromRgb(0xFF, 0xEB, 0x3B));
+        var shapeStroke = ParseColor(s.ShapeStrokeColor, MediaColor.FromRgb(0xEF, 0x44, 0x44));
+        var shapeFill = ParseColor(s.ShapeFillColor, Colors.Transparent);
+
+        EditorCanvas.PenColor = penColor;
+        EditorCanvas.PenThickness = Math.Clamp(s.PenThickness, 1, 28);
+        EditorCanvas.HighlighterColor = hiColor;
+        EditorCanvas.HighlighterThickness = Math.Clamp(s.HighlighterThickness, 8, 48);
+        EditorCanvas.ActiveShapeKind = s.LastShapeKind;
+        EditorCanvas.ShapeStrokeColor = shapeStroke;
+        EditorCanvas.ShapeFillColor = shapeFill;
+        EditorCanvas.ShapeThickness = Math.Clamp(s.ShapeThickness, 1, 20);
+
+        SliderPenSize.Value = EditorCanvas.PenThickness;
+        SliderHighlighterSize.Value = EditorCanvas.HighlighterThickness;
+        SliderShapeSize.Value = EditorCanvas.ShapeThickness;
+
+        UpdateToolColorPreviews();
+        UpdateShapeKindUI();
+    }
+
+    private void BuildColorSwatches()
+    {
+        PopulateSwatchPanel(PenSwatchesPanel, PenPaletteHex, hex =>
+        {
+            var c = ParseColor(hex, Colors.Red);
+            EditorCanvas.PenColor = c;
+            _settingsService.Current.PenColor = hex;
+            _settingsService.Save();
+            UpdateToolColorPreviews();
+            HighlightSelectedSwatch(PenSwatchesPanel, hex);
+        });
+
+        PopulateSwatchPanel(HighlighterSwatchesPanel, HighlighterPaletteHex, hex =>
+        {
+            var c = ParseColor(hex, Colors.Yellow);
+            EditorCanvas.HighlighterColor = c;
+            _settingsService.Current.HighlighterColor = hex;
+            _settingsService.Save();
+            UpdateToolColorPreviews();
+            HighlightSelectedSwatch(HighlighterSwatchesPanel, hex);
+        });
+
+        PopulateSwatchPanel(ShapeStrokeSwatchesPanel, ShapeOutlineHex, hex =>
+        {
+            var c = ParseColor(hex, Colors.Red);
+            EditorCanvas.ShapeStrokeColor = c;
+            _settingsService.Current.ShapeStrokeColor = hex;
+            _settingsService.Save();
+            UpdateToolColorPreviews();
+            HighlightSelectedSwatch(ShapeStrokeSwatchesPanel, hex);
+        });
+
+        PopulateSwatchPanel(ShapeFillSwatchesPanel, ShapeFillHex, hex =>
+        {
+            var c = ParseColor(hex, Colors.Transparent);
+            EditorCanvas.ShapeFillColor = c;
+            _settingsService.Current.ShapeFillColor = hex;
+            _settingsService.Save();
+            HighlightSelectedSwatch(ShapeFillSwatchesPanel, hex);
+        });
+    }
+
+    private void PopulateSwatchPanel(WrapPanel panel, string[] hexColors, Action<string> onSelected)
+    {
+        panel.Children.Clear();
+        foreach (var hex in hexColors)
+        {
+            var color = ParseColor(hex, Colors.Transparent);
+            var btn = new WpfButton
+            {
+                Width = 28,
+                Height = 28,
+                Margin = new Thickness(3),
+                Tag = hex,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Background = WpfBrushes.Transparent,
+                BorderThickness = new Thickness(0),
+                FocusVisualStyle = null
+            };
+
+            var content = new Grid { Width = 24, Height = 24 };
+            var ring = new Ellipse
+            {
+                Width = 24,
+                Height = 24,
+                StrokeThickness = 2,
+                Stroke = WpfBrushes.Transparent,
+                Tag = "Ring"
+            };
+
+            if (color.A == 0)
+            {
+                // Transparent "No fill" indicator swatch
+                var circle = new Ellipse
+                {
+                    Width = 18,
+                    Height = 18,
+                    Fill = WpfBrushes.Transparent,
+                    Stroke = new SolidColorBrush(MediaColor.FromRgb(0x90, 0x90, 0x90)),
+                    StrokeThickness = 1.3
+                };
+                var slash = new Line
+                {
+                    X1 = 6, Y1 = 18, X2 = 18, Y2 = 6,
+                    Stroke = new SolidColorBrush(MediaColor.FromRgb(0xEF, 0x44, 0x44)),
+                    StrokeThickness = 1.6
+                };
+                content.Children.Add(circle);
+                content.Children.Add(slash);
+                btn.ToolTip = _loc["FlyoutNoFill"];
+            }
+            else
+            {
+                var dot = new Ellipse
+                {
+                    Width = 18,
+                    Height = 18,
+                    Fill = new SolidColorBrush(color),
+                    Stroke = new SolidColorBrush(MediaColor.FromArgb(0x55, 0x80, 0x80, 0x80)),
+                    StrokeThickness = 1
+                };
+                content.Children.Add(dot);
+            }
+
+            content.Children.Add(ring);
+            btn.Content = content;
+
+            var tpl = new ControlTemplate(typeof(WpfButton));
+            var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+            presenter.SetValue(HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
+            presenter.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+            tpl.VisualTree = presenter;
+            btn.Template = tpl;
+
+            string capturedHex = hex;
+            btn.Click += (_, _) => onSelected(capturedHex);
+            panel.Children.Add(btn);
+        }
+    }
+
+    private void HighlightSelectedSwatch(WrapPanel panel, string selectedHex)
+    {
+        var accent = TryFindResource("AccentBrush") as System.Windows.Media.Brush ?? WpfBrushes.DeepSkyBlue;
+        foreach (var child in panel.Children.OfType<WpfButton>())
+        {
+            if (child.Content is Grid grid)
+            {
+                var ring = grid.Children.OfType<Ellipse>().FirstOrDefault(e => (string?)e.Tag == "Ring");
+                if (ring != null)
+                {
+                    bool match = string.Equals(child.Tag?.ToString(), selectedHex, StringComparison.OrdinalIgnoreCase);
+                    ring.Stroke = match ? accent : WpfBrushes.Transparent;
+                }
+            }
+        }
+    }
+
+    private void UpdateToolColorPreviews()
+    {
+        var penBrush = new SolidColorBrush(EditorCanvas.PenColor);
+        PenColorDot.Fill = penBrush;
+        PenPreviewLine.Stroke = penBrush;
+        PenPreviewLine.StrokeThickness = Math.Min(22, EditorCanvas.PenThickness);
+        PenSizeValueText.Text = $"{(int)Math.Round(EditorCanvas.PenThickness)} px";
+
+        var hiBrush = new SolidColorBrush(EditorCanvas.HighlighterColor);
+        HighlighterColorDot.Fill = hiBrush;
+        HighlighterPreviewLine.Stroke = hiBrush;
+        HighlighterPreviewLine.StrokeThickness = Math.Min(30, EditorCanvas.HighlighterThickness);
+        HighlighterSizeValueText.Text = $"{(int)Math.Round(EditorCanvas.HighlighterThickness)} px";
+
+        ShapeColorDot.Fill = new SolidColorBrush(EditorCanvas.ShapeStrokeColor);
+        ShapeSizeValueText.Text = $"{(int)Math.Round(EditorCanvas.ShapeThickness)} px";
+
+        HighlightSelectedSwatch(PenSwatchesPanel, _settingsService.Current.PenColor);
+        HighlightSelectedSwatch(HighlighterSwatchesPanel, _settingsService.Current.HighlighterColor);
+        HighlightSelectedSwatch(ShapeStrokeSwatchesPanel, _settingsService.Current.ShapeStrokeColor);
+        HighlightSelectedSwatch(ShapeFillSwatchesPanel, _settingsService.Current.ShapeFillColor);
+    }
+
+    private void UpdateShapeKindUI()
+    {
+        var kind = EditorCanvas.ActiveShapeKind;
+        BtnShapeRect.IsChecked = kind == ShapeKind.Rectangle;
+        BtnShapeRounded.IsChecked = kind == ShapeKind.RoundedRectangle;
+        BtnShapeEllipse.IsChecked = kind == ShapeKind.Ellipse;
+        BtnShapeLine.IsChecked = kind == ShapeKind.Line;
+        BtnShapeArrow.IsChecked = kind == ShapeKind.Arrow;
+
+        ShapeFillSection.Visibility = (kind is ShapeKind.Line or ShapeKind.Arrow)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
+        string iconKey = kind switch
+        {
+            ShapeKind.Rectangle => "IconShapeRect",
+            ShapeKind.RoundedRectangle => "IconShapeRoundedRect",
+            ShapeKind.Ellipse => "IconShapeEllipse",
+            ShapeKind.Line => "IconShapeLine",
+            _ => "IconShapeArrow"
+        };
+        if (TryFindResource(iconKey) is Geometry geo)
+            ActiveShapeToolbarIcon.Data = geo;
+    }
+
+    private void SelectTool(EditorTool tool, bool openFlyoutIfActive)
+    {
+        bool wasAlreadyActive = EditorCanvas.ActiveTool == tool;
+        EditorCanvas.ActiveTool = tool;
+
+        BtnToolSelect.IsChecked = tool == EditorTool.Select;
+        BtnToolPen.IsChecked = tool == EditorTool.Pen;
+        BtnToolHighlighter.IsChecked = tool == EditorTool.Highlighter;
+        BtnToolShapes.IsChecked = tool == EditorTool.Shape;
+        BtnToolEraser.IsChecked = tool == EditorTool.Eraser;
+        BtnToolCrop.IsChecked = tool == EditorTool.Crop;
+
+        if (openFlyoutIfActive && wasAlreadyActive)
+        {
+            Popup? popup = tool switch
+            {
+                EditorTool.Pen => PopupPen,
+                EditorTool.Highlighter => PopupHighlighter,
+                EditorTool.Shape => PopupShapes,
+                EditorTool.Eraser => PopupEraser,
+                _ => null
+            };
+            if (popup != null)
+                TogglePopupCleanly(popup);
+        }
+    }
+
+    private void TogglePopupCleanly(Popup popup)
+    {
+        // Avoid instant reopen when clicking target button closed a StaysOpen=False popup on mousedown
+        if (_lastClosedPopup == popup && Environment.TickCount64 - _lastPopupClosedTick < 220)
+            return;
+
+        popup.IsOpen = !popup.IsOpen;
+    }
+
+    private void ToolPopup_Closed(object? sender, EventArgs e)
+    {
+        _lastClosedPopup = sender as Popup;
+        _lastPopupClosedTick = Environment.TickCount64;
+    }
+
+    private void UpdateCaptureModeDisplay()
+    {
+        var mode = _settingsService.Current.LastCaptureMode;
+        string iconKey = mode switch
+        {
+            CaptureMode.Window => "IconWindowSnip",
+            CaptureMode.Fullscreen => "IconFullscreenSnip",
+            CaptureMode.Freeform => "IconFreeformSnip",
+            _ => "IconRectSnip"
+        };
+        string labelKey = mode switch
+        {
+            CaptureMode.Window => "ModeWindowShort",
+            CaptureMode.Fullscreen => "ModeFullscreenShort",
+            CaptureMode.Freeform => "ModeFreeformShort",
+            _ => "ModeRectangleShort"
+        };
+
+        if (TryFindResource(iconKey) is Geometry geo)
+            ActiveModeIcon.Data = geo;
+        ActiveModeLabel.Text = _loc[labelKey];
+    }
+
+    private void UpdateDelayDisplay()
+    {
+        int delay = _settingsService.Current.DelaySeconds;
+        ActiveDelayLabel.Text = delay switch
+        {
+            3 => _loc["Delay3Short"],
+            5 => _loc["Delay5Short"],
+            10 => _loc["Delay10Short"],
+            _ => _loc["DelayNoneShort"]
+        };
+    }
+
+    private void UpdateDimensionsStatus()
+    {
+        if (EditorCanvas.BaseImage == null) return;
+        StatusDimensionsText.Text = $"{EditorCanvas.BaseImage.PixelWidth} × {EditorCanvas.BaseImage.PixelHeight} {_loc["StatusPixels"]}";
+    }
+
+    private void UpdateSavedFileChip()
+    {
+        if (!string.IsNullOrWhiteSpace(_lastSavedFilePath) && File.Exists(_lastSavedFilePath))
+        {
+            StatusSavedFileText.Text = System.IO.Path.GetFileName(_lastSavedFilePath);
+            BtnOpenSavedFile.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            BtnOpenSavedFile.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void UpdateHistoryButtons()
+    {
+        BtnUndo.IsEnabled = EditorCanvas.CanUndo;
+        BtnRedo.IsEnabled = EditorCanvas.CanRedo;
+    }
+
+    private void OnDocumentModified()
+    {
+        if (_settingsService.Current.AutoCopyAfterEdits && EditorCanvas.HasImage)
+        {
+            var composite = EditorCanvas.RenderFinalImage();
+            if (composite != null)
+            {
+                ImageExportService.CopyToClipboard(composite);
+            }
+        }
+    }
+
+    private void OnCropModeChanged(bool isCropping)
+    {
+        CropActionBar.Visibility = isCropping ? Visibility.Visible : Visibility.Collapsed;
+        BtnToolCrop.IsChecked = isCropping;
+        if (!isCropping && EditorCanvas.ActiveTool == EditorTool.Select)
+        {
+            BtnToolSelect.IsChecked = true;
+        }
+    }
+
+    private void SetZoom(double newZoom, bool animate = true)
+    {
+        _targetZoom = Math.Clamp(newZoom, 0.15, 6.0);
+
+        if (!animate || !UiMotionSettings.SmoothScrollingEnabled)
+        {
+            StopZoomAnimation();
+            ApplyZoomImmediate(_targetZoom);
+            return;
+        }
+
+        if (!_isZoomAnimating)
+        {
+            _isZoomAnimating = true;
+            _zoomClock.Restart();
+            _lastZoomFrameTime = 0;
+            CompositionTarget.Rendering += OnZoomRenderFrame;
+        }
+    }
+
+    private void OnZoomRenderFrame(object? sender, EventArgs e)
+    {
+        if (!UiMotionSettings.SmoothScrollingEnabled)
+        {
+            ApplyZoomImmediate(_targetZoom);
+            StopZoomAnimation();
+            return;
+        }
+
+        double now = _zoomClock.Elapsed.TotalSeconds;
+        double dt = Math.Clamp(now - _lastZoomFrameTime, 0.001, 0.05);
+        _lastZoomFrameTime = now;
+
+        double factor = 1.0 - Math.Exp(-16.0 * dt);
+        double diff = _targetZoom - _zoom;
+        if (Math.Abs(diff) < 0.002)
+        {
+            ApplyZoomImmediate(_targetZoom);
+            StopZoomAnimation();
+            return;
+        }
+
+        ApplyZoomImmediate(_zoom + diff * factor);
+    }
+
+    private void StopZoomAnimation()
+    {
+        if (!_isZoomAnimating) return;
+        _isZoomAnimating = false;
+        CompositionTarget.Rendering -= OnZoomRenderFrame;
+        _zoomClock.Stop();
+    }
+
+    private void ApplyZoomImmediate(double z)
+    {
+        _zoom = Math.Clamp(z, 0.15, 6.0);
+        CanvasScaleTransform.ScaleX = _zoom;
+        CanvasScaleTransform.ScaleY = _zoom;
+        EditorCanvas.ZoomFactor = _zoom;
+        ZoomPercentText.Text = $"{(int)Math.Round(_zoom * 100)}%";
+    }
+
+    private void FitImageToViewport()
+    {
+        if (EditorCanvas.BaseImage == null) return;
+        double availW = Math.Max(100, CanvasScrollViewer.ActualWidth - 72);
+        double availH = Math.Max(100, CanvasScrollViewer.ActualHeight - 72);
+        double imgW = EditorCanvas.BaseImage.PixelWidth;
+        double imgH = EditorCanvas.BaseImage.PixelHeight;
+
+        double fit = Math.Min(1.0, Math.Min(availW / imgW, availH / imgH));
+        SetZoom(Math.Max(0.15, fit), animate: false);
+    }
+
+    private void ShowFeedback(string message)
+    {
+        FeedbackPillText.Text = message;
+        FeedbackPill.BeginAnimation(OpacityProperty, null);
+        FeedbackPill.Visibility = Visibility.Visible;
+        if (UiMotionSettings.AnimationsEnabled)
+        {
+            FeedbackPill.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
+        }
+        else
+        {
+            FeedbackPill.Opacity = 1;
+        }
+        _feedbackTimer.Stop();
+        _feedbackTimer.Start();
+    }
+
+    private void HideFeedbackAnimated()
+    {
+        if (UiMotionSettings.AnimationsEnabled)
+        {
+            var anim = new DoubleAnimation(FeedbackPill.Opacity, 0, TimeSpan.FromMilliseconds(180));
+            anim.Completed += (_, _) => FeedbackPill.Visibility = Visibility.Collapsed;
+            FeedbackPill.BeginAnimation(OpacityProperty, anim);
+        }
+        else
+        {
+            FeedbackPill.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void CopyCurrentImage()
+    {
+        var composite = EditorCanvas.RenderFinalImage();
+        if (composite == null) return;
+        if (ImageExportService.CopyToClipboard(composite))
+        {
+            ShowFeedback(_loc["StatusCopied"]);
+        }
+    }
+
+    private void SaveCurrentImageAs()
+    {
+        var composite = EditorCanvas.RenderFinalImage();
+        if (composite == null) return;
+
+        string prefix = _loc.CurrentLanguage == "en" ? "Screenshot" : "Снимок экрана";
+        string defaultName = $"{prefix} {DateTime.Now:yyyy-MM-dd HHmmss}";
+
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = _loc["DialogSaveTitle"],
+            Filter = _loc["ImageFilter"],
+            FilterIndex = _settingsService.Current.DefaultSaveFormat switch
+            {
+                SaveImageFormat.Jpeg => 2,
+                SaveImageFormat.Bmp => 3,
+                _ => 1
+            },
+            FileName = defaultName,
+            InitialDirectory = Directory.Exists(_settingsService.Current.AutoSaveFolder)
+                ? _settingsService.Current.AutoSaveFolder
+                : AppSettings.GetDefaultScreenshotsFolder(),
+            AddExtension = true
+        };
+
+        if (dlg.ShowDialog(this) == true)
+        {
+            try
+            {
+                var fmt = ImageExportService.FormatFromExtension(dlg.FileName);
+                ImageExportService.SaveToFile(composite, dlg.FileName, fmt);
+                _lastSavedFilePath = dlg.FileName;
+                UpdateSavedFileChip();
+                ShowFeedback(_loc["StatusSaved"]);
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show(this, ex.Message, _loc["AppTitle"], MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+    }
+
+    private void OpenImageDialog()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = _loc["DialogOpenTitle"],
+            Filter = _loc["OpenImageFilter"],
+            InitialDirectory = Directory.Exists(_settingsService.Current.AutoSaveFolder)
+                ? _settingsService.Current.AutoSaveFolder
+                : AppSettings.GetDefaultScreenshotsFolder()
+        };
+
+        if (dlg.ShowDialog(this) == true)
+        {
+            LoadImageFromFile(dlg.FileName);
+        }
+    }
+
+    private static MediaColor ParseColor(string hex, MediaColor fallback)
+    {
+        try
+        {
+            if (MediaColorConverter.ConvertFromString(hex) is MediaColor c)
+                return c;
+        }
+        catch { }
+        return fallback;
+    }
+
+    // === UI EVENT HANDLERS ===
+
+    private void BtnNew_Click(object sender, RoutedEventArgs e)
+    {
+        var s = _settingsService.Current;
+        bool instantFullscreen = s.LastCaptureMode == CaptureMode.Fullscreen;
+        NewCaptureRequested?.Invoke(s.LastCaptureMode, s.DelaySeconds, instantFullscreen);
+    }
+
+    private void BtnCaptureMode_Click(object sender, RoutedEventArgs e) => TogglePopupCleanly(PopupCaptureMode);
+    private void BtnDelay_Click(object sender, RoutedEventArgs e) => TogglePopupCleanly(PopupDelay);
+
+    private void ModeOption_Click(object sender, RoutedEventArgs e)
+    {
+        PopupCaptureMode.IsOpen = false;
+        if (sender is FrameworkElement fe && Enum.TryParse<CaptureMode>(fe.Tag?.ToString(), out var mode))
+        {
+            _settingsService.Current.LastCaptureMode = mode;
+            _settingsService.Save();
+            UpdateCaptureModeDisplay();
+        }
+    }
+
+    private void DelayOption_Click(object sender, RoutedEventArgs e)
+    {
+        PopupDelay.IsOpen = false;
+        if (sender is FrameworkElement fe && int.TryParse(fe.Tag?.ToString(), out int seconds))
+        {
+            _settingsService.Current.DelaySeconds = seconds;
+            _settingsService.Save();
+            UpdateDelayDisplay();
+        }
+    }
+
+    private void BtnToolSelect_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Select, false);
+    private void BtnToolPen_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Pen, true);
+    private void BtnToolPen_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Pen, false); PopupPen.IsOpen = true; }
+    private void BtnToolHighlighter_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Highlighter, true);
+    private void BtnToolHighlighter_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Highlighter, false); PopupHighlighter.IsOpen = true; }
+    private void BtnToolShapes_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Shape, true);
+    private void BtnToolShapes_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Shape, false); PopupShapes.IsOpen = true; }
+    private void BtnToolEraser_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Eraser, true);
+    private void BtnToolEraser_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Eraser, false); PopupEraser.IsOpen = true; }
+
+    private void BtnToolCrop_Click(object sender, RoutedEventArgs e)
+    {
+        if (EditorCanvas.IsCropping)
+            EditorCanvas.CancelCrop();
+        else
+            SelectTool(EditorTool.Crop, false);
+    }
+
+    private void ShapeKind_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && Enum.TryParse<ShapeKind>(fe.Tag?.ToString(), out var kind))
+        {
+            EditorCanvas.ActiveShapeKind = kind;
+            _settingsService.Current.LastShapeKind = kind;
+            _settingsService.Save();
+            UpdateShapeKindUI();
+            SelectTool(EditorTool.Shape, false);
+        }
+    }
+
+    private void SliderPenSize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsLoaded) return;
+        EditorCanvas.PenThickness = e.NewValue;
+        _settingsService.Current.PenThickness = e.NewValue;
+        _settingsService.Save();
+        UpdateToolColorPreviews();
+    }
+
+    private void SliderHighlighterSize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsLoaded) return;
+        EditorCanvas.HighlighterThickness = e.NewValue;
+        _settingsService.Current.HighlighterThickness = e.NewValue;
+        _settingsService.Save();
+        UpdateToolColorPreviews();
+    }
+
+    private void SliderShapeSize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsLoaded) return;
+        EditorCanvas.ShapeThickness = e.NewValue;
+        _settingsService.Current.ShapeThickness = e.NewValue;
+        _settingsService.Save();
+        UpdateToolColorPreviews();
+    }
+
+    private void BtnEraseAll_Click(object sender, RoutedEventArgs e)
+    {
+        PopupEraser.IsOpen = false;
+        EditorCanvas.EraseAllAnnotations();
+    }
+
+    private void BtnCropApply_Click(object sender, RoutedEventArgs e)
+    {
+        EditorCanvas.ApplyCrop();
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, FitImageToViewport);
+    }
+
+    private void BtnCropCancel_Click(object sender, RoutedEventArgs e) => EditorCanvas.CancelCrop();
+    private void BtnUndo_Click(object sender, RoutedEventArgs e) => EditorCanvas.Undo();
+    private void BtnRedo_Click(object sender, RoutedEventArgs e) => EditorCanvas.Redo();
+    private void BtnCopy_Click(object sender, RoutedEventArgs e) => CopyCurrentImage();
+    private void BtnSave_Click(object sender, RoutedEventArgs e) => SaveCurrentImageAs();
+    private void BtnSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsRequested?.Invoke();
+
+    private void BtnMore_Click(object sender, RoutedEventArgs e)
+    {
+        if (BtnMore.ContextMenu != null)
+        {
+            BtnMore.ContextMenu.PlacementTarget = BtnMore;
+            BtnMore.ContextMenu.Placement = PlacementMode.Bottom;
+            BtnMore.ContextMenu.IsOpen = true;
+        }
+    }
+
+    private void MenuOpenFile_Click(object sender, RoutedEventArgs e) => OpenImageDialog();
+    private void EmptyOpenFile_Click(object sender, MouseButtonEventArgs e) => OpenImageDialog();
+    private void MenuOpenFolder_Click(object sender, RoutedEventArgs e) => OpenScreenshotsFolderRequested?.Invoke();
+
+    private void MenuAlwaysOnTop_Click(object sender, RoutedEventArgs e)
+    {
+        Topmost = !Topmost;
+        PinnedBadge.Visibility = Topmost ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void MenuClearCanvas_Click(object sender, RoutedEventArgs e) => SwitchToEmptyLayout();
+
+    private void BtnOpenSavedFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_lastSavedFilePath) && File.Exists(_lastSavedFilePath))
+        {
+            Process.Start("explorer.exe", $"/select,\"{_lastSavedFilePath}\"");
+        }
+    }
+
+    // Zoom & Spacebar / Middle-button pan
+    private void BtnZoomOut_Click(object sender, RoutedEventArgs e) => SetZoom(_targetZoom * 0.8);
+    private void BtnZoomIn_Click(object sender, RoutedEventArgs e) => SetZoom(_targetZoom * 1.25);
+    private void BtnZoomFit_Click(object sender, RoutedEventArgs e) => FitImageToViewport();
+
+    private void BtnZoomReset_Click(object sender, RoutedEventArgs e)
+    {
+        if (Math.Abs(_targetZoom - 1.0) < 0.02)
+            FitImageToViewport();
+        else
+            SetZoom(1.0);
+    }
+
+    private void CanvasScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            double factor = e.Delta > 0 ? 1.15 : 1.0 / 1.15;
+            SetZoom(_targetZoom * factor);
+            e.Handled = true;
+        }
+    }
+
+    private void CanvasScrollViewer_PreviewMouseDown(object sender, WpfMouseButtonEventArgs e)
+    {
+        bool startMiddlePan = e.ChangedButton == MouseButton.Middle;
+        bool startSpacePan = _isSpaceHeld && e.ChangedButton == MouseButton.Left;
+
+        if (startMiddlePan || startSpacePan)
+        {
+            _isPanning = true;
+            _panButton = e.ChangedButton;
+            _panStartPoint = e.GetPosition(CanvasScrollViewer);
+            _panStartHOffset = CanvasScrollViewer.HorizontalOffset;
+            _panStartVOffset = CanvasScrollViewer.VerticalOffset;
+            CanvasScrollViewer.CaptureMouse();
+            CanvasScrollViewer.Cursor = System.Windows.Input.Cursors.SizeAll;
+            e.Handled = true;
+        }
+    }
+
+    private void CanvasScrollViewer_PreviewMouseMove(object sender, WpfMouseEventArgs e)
+    {
+        if (!_isPanning) return;
+        var pos = e.GetPosition(CanvasScrollViewer);
+        CanvasScrollViewer.ScrollToHorizontalOffset(_panStartHOffset - (pos.X - _panStartPoint.X));
+        CanvasScrollViewer.ScrollToVerticalOffset(_panStartVOffset - (pos.Y - _panStartPoint.Y));
+        e.Handled = true;
+    }
+
+    private void CanvasScrollViewer_PreviewMouseUp(object sender, WpfMouseButtonEventArgs e)
+    {
+        if (_isPanning && e.ChangedButton == _panButton)
+        {
+            _isPanning = false;
+            CanvasScrollViewer.ReleaseMouseCapture();
+            CanvasScrollViewer.Cursor = _isSpaceHeld ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow;
+            e.Handled = true;
+        }
+    }
+
+    private void ReleaseSpacePanMode()
+    {
+        _isSpaceHeld = false;
+        if (_isPanning && _panButton == MouseButton.Left)
+        {
+            _isPanning = false;
+            CanvasScrollViewer.ReleaseMouseCapture();
+        }
+        CanvasScrollViewer.Cursor = System.Windows.Input.Cursors.Arrow;
+    }
+
+    private void Window_PreviewKeyUp(object sender, WpfKeyEventArgs e)
+    {
+        if (e.Key == Key.Space && _isSpaceHeld)
+        {
+            ReleaseSpacePanMode();
+            e.Handled = true;
+        }
+    }
+
+    private void Window_Deactivated(object? sender, EventArgs e)
+    {
+        if (_isSpaceHeld)
+            ReleaseSpacePanMode();
+    }
+
+    // Keyboard shortcuts
+    private void Window_PreviewKeyDown(object sender, WpfKeyEventArgs e)
+    {
+        bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+        bool noMod = Keyboard.Modifiers == ModifierKeys.None;
+
+        if (ctrl)
+        {
+            switch (e.Key)
+            {
+                case Key.N:
+                    BtnNew_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
+                case Key.O:
+                    OpenImageDialog();
+                    e.Handled = true;
+                    return;
+                case Key.C when EditorCanvas.HasImage:
+                    CopyCurrentImage();
+                    e.Handled = true;
+                    return;
+                case Key.S when EditorCanvas.HasImage:
+                    SaveCurrentImageAs();
+                    e.Handled = true;
+                    return;
+                case Key.Z when !shift && EditorCanvas.CanUndo:
+                    EditorCanvas.Undo();
+                    e.Handled = true;
+                    return;
+                case Key.Z when shift && EditorCanvas.CanRedo:
+                case Key.Y when EditorCanvas.CanRedo:
+                    EditorCanvas.Redo();
+                    e.Handled = true;
+                    return;
+                case Key.D0 or Key.NumPad0 when EditorCanvas.HasImage:
+                    FitImageToViewport();
+                    e.Handled = true;
+                    return;
+                case Key.D1 or Key.NumPad1 when EditorCanvas.HasImage:
+                    SetZoom(1.0);
+                    e.Handled = true;
+                    return;
+                case Key.OemPlus or Key.Add when EditorCanvas.HasImage:
+                    SetZoom(_zoom * 1.2);
+                    e.Handled = true;
+                    return;
+                case Key.OemMinus or Key.Subtract when EditorCanvas.HasImage:
+                    SetZoom(_zoom * 0.8);
+                    e.Handled = true;
+                    return;
+            }
+        }
+
+        if (noMod && EditorCanvas.HasImage)
+        {
+            if (e.Key == Key.Space)
+            {
+                if (!_isSpaceHeld)
+                {
+                    _isSpaceHeld = true;
+                    CanvasScrollViewer.Cursor = System.Windows.Input.Cursors.Hand;
+                }
+                e.Handled = true;
+                return;
+            }
+
+            switch (e.Key)
+            {
+                case Key.Enter when EditorCanvas.IsCropping:
+                    BtnCropApply_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
+                case Key.Escape:
+                    if (EditorCanvas.IsCropping)
+                        EditorCanvas.CancelCrop();
+                    else
+                        EditorCanvas.DeselectShape();
+                    e.Handled = true;
+                    return;
+                case Key.Delete or Key.Back:
+                    if (EditorCanvas.DeleteSelectedShape())
+                        e.Handled = true;
+                    return;
+                case Key.V: SelectTool(EditorTool.Select, false); e.Handled = true; return;
+                case Key.P: SelectTool(EditorTool.Pen, false); e.Handled = true; return;
+                case Key.H: SelectTool(EditorTool.Highlighter, false); e.Handled = true; return;
+                case Key.S: SelectTool(EditorTool.Shape, false); e.Handled = true; return;
+                case Key.E: SelectTool(EditorTool.Eraser, false); e.Handled = true; return;
+                case Key.C: BtnToolCrop_Click(this, new RoutedEventArgs()); e.Handled = true; return;
+            }
+        }
+    }
+
+    // Drag & drop image files
+    private void Window_DragOver(object sender, WpfDragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
+            e.Effects = WpfDragDropEffects.Copy;
+        else
+            e.Effects = WpfDragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void Window_Drop(object sender, WpfDragEventArgs e)
+    {
+        if (e.Data.GetData(WpfDataFormats.FileDrop) is string[] files && files.Length > 0)
+        {
+            var ext = System.IO.Path.GetExtension(files[0]).ToLowerInvariant();
+            if (ext is ".png" or ".jpg" or ".jpeg" or ".bmp")
+            {
+                LoadImageFromFile(files[0]);
+            }
+        }
+    }
+
+    // Window chrome controls
+    private void BtnMinimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void BtnMaximize_Click(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    }
+
+    private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void Window_StateChanged(object? sender, EventArgs e)
+    {
+        bool maximized = WindowState == WindowState.Maximized;
+        RootBorder.Margin = maximized ? new Thickness(7) : new Thickness(0);
+        if (TryFindResource(maximized ? "IconRestore" : "IconMaximize") is Geometry geo)
+            MaximizeGlyph.Data = geo;
+    }
+
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_hasExpandedForEditor && WindowState == WindowState.Normal)
+        {
+            _settingsService.Current.EditorWidth = ActualWidth;
+            _settingsService.Current.EditorHeight = ActualHeight;
+            _settingsService.Save();
+        }
+
+        if (!AllowTrueClose && _settingsService.Current.MinimizeToTrayOnClose)
+        {
+            e.Cancel = true;
+            Hide();
+        }
+    }
+}
