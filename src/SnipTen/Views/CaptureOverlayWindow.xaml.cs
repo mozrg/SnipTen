@@ -94,7 +94,9 @@ public partial class CaptureOverlayWindow : Window
     private bool _quickMarkupEnabled;
     private bool _loupeZoomActive;
     private bool _hexPickerActive;
-    private bool _loupeEnabled; // True when either Loupe Zoom or HEX Picker is active for this session
+    private LoupeDisplayTrigger _loupeTrigger;
+    private bool _loupeManualOverride;
+    private bool _loupeEnabled; // True when Loupe/HEX helper is armed or active for this capture session
     private int _loupeGridSize = 11;
     private WriteableBitmap _loupeBitmap;
     private byte[] _loupeBuffer;
@@ -198,7 +200,9 @@ public partial class CaptureOverlayWindow : Window
         LoupeHintText.Text = loc["OverlayLoupeHint"];
         _loupeZoomActive = settings.ShowMagnifierLoupe;
         _hexPickerActive = settings.ShowHexColorPicker;
-        _loupeEnabled = _loupeZoomActive || _hexPickerActive;
+        _loupeTrigger = settings.LoupeShowTrigger;
+        _loupeManualOverride = false;
+        _loupeEnabled = (_loupeZoomActive || _hexPickerActive) && _loupeTrigger != LoupeDisplayTrigger.ManualOnly;
         ApplyLoupeCardVisibilityLayout();
         BtnToggleLoupe.IsChecked = _loupeEnabled;
         BtnToggleQuickMarkup.IsChecked = _quickMarkupEnabled;
@@ -277,6 +281,27 @@ public partial class CaptureOverlayWindow : Window
         return "IconLoupeHex";
     }
 
+    public static bool ShouldDisplayLoupeCard(
+        bool loupeEnabled,
+        bool loupeZoomActive,
+        bool hexPickerActive,
+        LoupeDisplayTrigger trigger,
+        bool isDragging,
+        bool manualOverride)
+    {
+        if (!loupeEnabled || (!loupeZoomActive && !hexPickerActive))
+            return false;
+        if (manualOverride)
+            return true;
+        return trigger switch
+        {
+            LoupeDisplayTrigger.AlwaysOnCapture => true,
+            LoupeDisplayTrigger.OnlyWhileSelecting => isDragging,
+            LoupeDisplayTrigger.ManualOnly => false,
+            _ => true
+        };
+    }
+
     private void UpdateLoupeCrosshairLayout()
     {
         const double viewSize = 132.0;
@@ -304,7 +329,14 @@ public partial class CaptureOverlayWindow : Window
 
     private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (!_loupeEnabled || !_loupeZoomActive || _isMarkupStage) return;
+        bool visible = ShouldDisplayLoupeCard(
+            _loupeEnabled,
+            _loupeZoomActive,
+            _hexPickerActive,
+            _loupeTrigger,
+            _isDraggingSelection || _isDraggingRuler,
+            _loupeManualOverride);
+        if (!visible || !_loupeZoomActive || _isMarkupStage) return;
 
         int idx = Array.IndexOf(LoupeGridSteps, _loupeGridSize);
         if (idx < 0) idx = 3;
@@ -317,7 +349,8 @@ public partial class CaptureOverlayWindow : Window
         if (nextIdx != idx)
         {
             _loupeGridSize = LoupeGridSteps[nextIdx];
-            _settings.LoupeGridSize = _loupeGridSize;
+            if (_settings.RememberCaptureMode)
+                _settings.LoupeGridSize = _loupeGridSize;
             _loupeBitmap = new WriteableBitmap(_loupeGridSize, _loupeGridSize, 96, 96, PixelFormats.Bgra32, null);
             _loupeBuffer = new byte[_loupeGridSize * _loupeGridSize * 4];
             _loupeTempBuffer = new byte[_loupeGridSize * _loupeGridSize * 4];
@@ -516,7 +549,7 @@ public partial class CaptureOverlayWindow : Window
         HintPill.Visibility = Visibility.Visible;
         Cursor = mode == CaptureMode.Window ? WpfCursors.Hand : WpfCursors.Cross;
 
-        if (notifyChange && !_directQrMode && mode is not (CaptureMode.Ruler or CaptureMode.Scrolling))
+        if (notifyChange && !_directQrMode && mode != CaptureMode.Ruler)
             ModeOrQuickMarkupChanged?.Invoke(_activeMode, _quickMarkupEnabled);
 
         if (mode == CaptureMode.Fullscreen && triggerFullscreenImmediately && !_directQrMode)
@@ -1021,6 +1054,7 @@ public partial class CaptureOverlayWindow : Window
             _rulerCurrentPhys = pt;
             RootGrid.CaptureMouse();
             _inlineCanvas.InvalidateVisual();
+            UpdateLoupeAtCursor();
             return;
         }
 
@@ -1213,6 +1247,7 @@ public partial class CaptureOverlayWindow : Window
 
         RootGrid.CaptureMouse();
         RefreshVisuals();
+        UpdateLoupeAtCursor();
     }
 
     private void RootGrid_MouseMove(object sender, WpfMouseEventArgs e)
@@ -1415,6 +1450,7 @@ public partial class CaptureOverlayWindow : Window
                     _rulerMeasurements.Add(new RulerMeasurement(_rulerStartPhys, _rulerCurrentPhys));
                 }
                 _inlineCanvas.InvalidateVisual();
+                UpdateLoupeAtCursor();
             }
             return;
         }
@@ -1451,6 +1487,7 @@ public partial class CaptureOverlayWindow : Window
                 _activeInlineSpotlight = null;
                 QBtnUndo.IsEnabled = _inlineAnnotations.Count > 0;
                 _inlineCanvas.InvalidateVisual();
+                UpdateLoupeAtCursor();
             }
             return;
         }
@@ -1458,6 +1495,7 @@ public partial class CaptureOverlayWindow : Window
         if (!_isDraggingSelection) return;
         _isDraggingSelection = false;
         RootGrid.ReleaseMouseCapture();
+        UpdateLoupeAtCursor();
 
         if (_activeMode == CaptureMode.Scrolling)
         {
@@ -1843,7 +1881,15 @@ public partial class CaptureOverlayWindow : Window
 
     private void UpdateLoupeAtCursor()
     {
-        if (!_loupeEnabled || (!_loupeZoomActive && !_hexPickerActive) || _isMarkupStage || ActualWidth <= 0 || ActualHeight <= 0)
+        bool shouldShow = ShouldDisplayLoupeCard(
+            _loupeEnabled,
+            _loupeZoomActive,
+            _hexPickerActive,
+            _loupeTrigger,
+            _isDraggingSelection || _isDraggingRuler,
+            _loupeManualOverride);
+
+        if (!shouldShow || _isMarkupStage || LoupeModePopup.IsOpen || ActualWidth <= 0 || ActualHeight <= 0)
         {
             if (LoupeCard.Visibility == Visibility.Visible)
                 LoupeCard.Visibility = Visibility.Collapsed;
@@ -1971,6 +2017,7 @@ public partial class CaptureOverlayWindow : Window
     {
         // Toggles overlay helper for this capture session only — never silently overwrites Settings!
         _loupeEnabled = BtnToggleLoupe.IsChecked == true;
+        _loupeManualOverride = _loupeEnabled;
         if (_loupeEnabled && !_loupeZoomActive && !_hexPickerActive)
         {
             _loupeZoomActive = true;
@@ -1982,6 +2029,46 @@ public partial class CaptureOverlayWindow : Window
         else
             UpdateLoupeAtCursor();
         UpdateLoupeToolbarButtonVisual();
+    }
+
+    private void BtnToggleLoupe_RightClick(object sender, MouseButtonEventArgs e)
+    {
+        LoupeCard.Visibility = Visibility.Collapsed;
+        LoupeModePopup.IsOpen = !LoupeModePopup.IsOpen;
+        e.Handled = true;
+    }
+
+    private void BtnLoupeModeOption_Click(object sender, RoutedEventArgs e)
+    {
+        LoupeModePopup.IsOpen = false;
+        if (sender is not WpfButton btn || btn.Tag is not string tag) return;
+
+        switch (tag)
+        {
+            case "LoupeOnly":
+                _loupeZoomActive = true;
+                _hexPickerActive = false;
+                break;
+            case "HexOnly":
+                _loupeZoomActive = false;
+                _hexPickerActive = true;
+                break;
+            default:
+                _loupeZoomActive = true;
+                _hexPickerActive = true;
+                break;
+        }
+
+        _loupeEnabled = true;
+        _loupeManualOverride = true;
+        if (_settings.RememberCaptureMode)
+        {
+            _settings.ShowMagnifierLoupe = _loupeZoomActive;
+            _settings.ShowHexColorPicker = _hexPickerActive;
+        }
+        BtnToggleLoupe.IsChecked = true;
+        ApplyLoupeCardVisibilityLayout();
+        UpdateLoupeAtCursor();
     }
 
     private void BtnModeRect_Click(object sender, RoutedEventArgs e) { _videoSelectMode = false; SetMode(CaptureMode.Rectangle, false); }

@@ -1,4 +1,48 @@
 {
+  "v1.0.15": {
+    "ru": [
+      "Установщик переведён на встроенный в Windows .NET Framework 4.8: теперь SnipTenSetup.exe (~7 МБ) открывается на любой Windows 10/11 без .NET 8 и при необходимости сам устанавливает официальный .NET 8 Desktop Runtime (с проверкой SHA-512), а SnipTenSetup-Standalone.exe похудел почти вдвое (~65 МБ).",
+      "Обновлён установщик: быстрые пресеты, импорт настроек .json, блок настройки видео при выборе видеоаддона, раздельные Лупа/HEX, таймер уведомлений, проверка места на диске и опция чистого удаления данных.",
+      "В настройках Лупы и пипетки HEX добавлен отдельный выбор «Показ при выделении» (сразу / только при выделении / вручную) и быстрое переключение режима по ПКМ во время захвата.",
+      "Добавлен раздел «Запоминание состояния и режимов» в Параметрах → Общие и исправлено запоминание быстрой разметки, режимов захвата, лупы, инструментов редактора и параметров редактора видео.",
+      "Звук снимка заменён на более спокойный, мягкий и тихий."
+    ],
+    "en": [
+      "Ported SnipTenSetup.exe (~7 MB) to built-in Windows .NET Framework 4.8: launches on any Windows 10/11 PC without .NET 8 and automatically installs official .NET 8 Desktop Runtime (SHA-512 verified) if missing; SnipTenSetup-Standalone.exe is now nearly 2× smaller (~65 MB).",
+      "Upgraded installer: 1-click setup presets, .json settings import, smart Video config section when Video Addon is enabled, separate Loupe/HEX controls, disk space & runtime check, and clean-uninstall data toggle.",
+      "Separated Loupe and HEX toggles from their show-on-capture trigger (Immediately / Only while selecting / Manual) and added right-click mode switching directly in the capture bar.",
+      "Added 'Remember state & modes' controls in Settings → General and fixed persistence for quick markup, capture modes, loupe mode/zoom, editor tools, and video editor options.",
+      "Replaced capture sound with a calmer, softer, quieter acoustic tone (CC0)."
+    ],
+    "uk": [
+      "Інсталятор переведено на вбудований у Windows .NET Framework 4.8: SnipTenSetup.exe (~7 МБ) відкривається без .NET 8 і за потреби сам встановлює офіційний .NET 8 Desktop Runtime (SHA-512), а SnipTenSetup-Standalone.exe зменшився майже вдвічі (~65 МБ).",
+      "Оновлено інсталятор: швидкі пресети, імпорт .json, блок налаштування відео, окремі Лупа/HEX, перевірка диска та опція чистого видалення.",
+      "Додано окремий вибір «Показ при виділенні» для Лупи та HEX (одразу / лише під час виділення / вручну) та перемикання режиму ПКМ під час захоплення.",
+      "Додано блок «Запам'ятовування стану та режимів» і виправлено збереження швидкої розмітки, режимів захоплення, інструментів редактора та параметрів відеоредактора.",
+      "Звук знімка замінено на спокійний, м'який і тихий."
+    ],
+    "de": [
+      "SnipTenSetup.exe (~7 MB) nutzt jetzt das integrierte Windows .NET Framework 4.8: startet auf jedem Windows 10/11 ohne .NET 8 und installiert fehlendes .NET 8 Desktop Runtime automatisch (SHA-512 geprüft); Standalone-Installer ist fast halb so groß (~65 MB).",
+      "Installer erweitert: 1-Klick-Profile, .json-Import, Video-Abschnitt bei aktivem Video-Addon, getrennte Lupe/HEX-Optionen, Speicherplatz-Check und saubere Deinstallation.",
+      "Separate Anzeigeoption für Lupe & HEX (Sofort / Nur beim Auswählen / Manuell) und Rechtsklick-Umschalter direkt bei der Aufnahme.",
+      "Neuer Bereich „Zustand & Modi merken“ in den Einstellungen; Speicherung von Schnellmarkierung, Aufnahmemodi, Editor-Werkzeugen und Video-Optionen korrigiert.",
+      "Auslöserton durch einen ruhigen, sanften und leisen Ton ersetzt (CC0)."
+    ],
+    "es": [
+      "SnipTenSetup.exe (~7 MB) ahora usa .NET Framework 4.8 integrado en Windows: abre en cualquier Windows 10/11 sin .NET 8 e instala automáticamente .NET 8 Desktop Runtime (verificado SHA-512) si falta; Standalone ahora pesa casi la mitad (~65 MB).",
+      "Instalador mejorado: perfiles rápidos, importación .json, sección de vídeo al activar el módulo, controles separados de Lupa/HEX, espacio en disco y desinstalación limpia.",
+      "Opción independiente «Mostrar al capturar» para Lupa y HEX (al iniciar / solo al seleccionar / manual) y cambio de modo con clic derecho en la barra de captura.",
+      "Nueva sección «Recordar estado y modos» en Ajustes → General y corrección al guardar marcado rápido, modos de captura, herramientas del editor y opciones de vídeo.",
+      "Sonido de captura reemplazado por un tono acústico más suave, tranquilo y discreto (CC0)."
+    ],
+    "fr": [
+      "SnipTenSetup.exe (~7 Mo) utilise désormais .NET Framework 4.8 intégré à Windows : se lance sur tout Windows 10/11 sans .NET 8 et installe automatiquement .NET 8 Desktop Runtime (vérifié SHA-512) si besoin ; l'installeur autonome pèse presque deux fois moins (~65 Mo).",
+      "Installeur enrichi : profils rapides, import .json, réglages vidéo conditionnels, Loupe/HEX séparés, vérification d'espace disque et désinstallation complète en option.",
+      "Choix séparé « Affichage à la capture » pour Loupe et HEX (dès la capture / lors de la sélection / manuel) et changement de mode par clic droit pendant la capture.",
+      "Ajout de la section « Mémoriser l'état et les modes » dans Paramètres → Général et correction de la mémorisation du marquage rapide, des modes, des outils et des options vidéo.",
+      "Son de capture remplacé par un son acoustique plus doux, calme et discret (CC0)."
+    ]
+  },
   "v1.0.14": {
     "ru": [
       "Добавлен раздел «Трей» в Параметрах: можно скрыть лишние пункты меню трея, включить компактный режим и выбрать действие на ЛКМ по иконке.",

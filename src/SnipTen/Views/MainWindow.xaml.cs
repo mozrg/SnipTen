@@ -233,7 +233,9 @@ public partial class MainWindow : Window
         UpdateDimensionsStatus();
         UpdateSavedFileChip();
 
-        var rememberedTool = _settingsService.Current.LastEditorTool;
+        var rememberedTool = _settingsService.Current.RememberEditorTools
+            ? _settingsService.Current.LastEditorTool
+            : EditorTool.Pen;
         if (rememberedTool == EditorTool.Crop) rememberedTool = EditorTool.Pen;
         SelectTool(rememberedTool, openFlyoutIfActive: false);
 
@@ -264,7 +266,9 @@ public partial class MainWindow : Window
             UpdateDimensionsStatus();
             UpdateSavedFileChip();
 
-            var rememberedTool = _settingsService.Current.LastEditorTool;
+            var rememberedTool = _settingsService.Current.RememberEditorTools
+                ? _settingsService.Current.LastEditorTool
+                : EditorTool.Pen;
             if (rememberedTool == EditorTool.Crop) rememberedTool = EditorTool.Pen;
             SelectTool(rememberedTool, openFlyoutIfActive: false);
 
@@ -795,7 +799,7 @@ public partial class MainWindow : Window
         bool wasAlreadyActive = EditorCanvas.ActiveTool == tool;
         EditorCanvas.ActiveTool = tool;
 
-        if (tool != EditorTool.Crop && _settingsService.Current.LastEditorTool != tool)
+        if (_settingsService.Current.RememberEditorTools && tool != EditorTool.Crop && _settingsService.Current.LastEditorTool != tool)
         {
             _settingsService.Current.LastEditorTool = tool;
             _settingsService.Save();
@@ -1258,8 +1262,10 @@ public partial class MainWindow : Window
     private void BtnNew_Click(object sender, RoutedEventArgs e)
     {
         var s = _settingsService.Current;
-        bool instantFullscreen = s.LastCaptureMode == CaptureMode.Fullscreen;
-        NewCaptureRequested?.Invoke(s.LastCaptureMode, s.DelaySeconds, instantFullscreen);
+        var mode = s.RememberCaptureMode ? s.LastCaptureMode : CaptureMode.Rectangle;
+        int delay = s.RememberCaptureMode ? s.DelaySeconds : 0;
+        bool instantFullscreen = mode == CaptureMode.Fullscreen;
+        NewCaptureRequested?.Invoke(mode, delay, instantFullscreen);
     }
 
     private void BtnRecordVideo_Click(object sender, RoutedEventArgs e)
@@ -1719,7 +1725,9 @@ public partial class MainWindow : Window
         UpdateDimensionsStatus();
         UpdateSavedFileChip();
 
-        var rememberedTool = _settingsService.Current.LastEditorTool;
+        var rememberedTool = _settingsService.Current.RememberEditorTools
+            ? _settingsService.Current.LastEditorTool
+            : EditorTool.Pen;
         if (rememberedTool == EditorTool.Crop) rememberedTool = EditorTool.Pen;
         SelectTool(rememberedTool, openFlyoutIfActive: false);
 

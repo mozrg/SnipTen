@@ -356,20 +356,88 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Remember Window Bounds -->
+                            <!-- Remember Window Bounds, Modes & Tools Card -->
                             <Border Style="{StaticResource SettingsCardStyle}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock Text="{DynamicResource SettingsRememberBounds}" Style="{StaticResource RowTitleStyle}"/>
-                                        <TextBlock Text="{DynamicResource SettingsRememberBoundsDesc}" Style="{StaticResource RowDescStyle}"/>
-                                    </StackPanel>
-                                    <CheckBox x:Name="ToggleRememberBounds" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
-                                              VerticalAlignment="Center" Click="SettingsControl_Changed"/>
-                                </Grid>
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource SettingsMemoryGroupTitle}"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               FontSize="11.5"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,9"/>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsRememberBounds}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsRememberBoundsDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleRememberBounds" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,10"/>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsRememberCaptureMode}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsRememberCaptureModeDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleRememberCaptureMode" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,10"/>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsRememberEditorTools}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsRememberEditorToolsDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleRememberEditorTools" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,10"/>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsRememberVideoOptions}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsRememberVideoOptionsDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleRememberVideoOptions" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,10"/>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsRememberSettingsTab}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsRememberSettingsTabDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleRememberSettingsTab" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                </StackPanel>
                             </Border>
 
                             <!-- Start with Windows -->
@@ -625,6 +693,18 @@
                                                                VerticalAlignment="Center"/>
                                                 </StackPanel>
                                             </Border>
+                                        </Grid>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="204"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource SettingsLoupeTrigger}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                            <ComboBox x:Name="ComboLoupeTrigger" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}" SelectionChanged="SettingsControl_Changed">
+                                                <ComboBoxItem Content="{DynamicResource LoupeTriggerAlways}" Tag="AlwaysOnCapture"/>
+                                                <ComboBoxItem Content="{DynamicResource LoupeTriggerSelecting}" Tag="OnlyWhileSelecting"/>
+                                                <ComboBoxItem Content="{DynamicResource LoupeTriggerManual}" Tag="ManualOnly"/>
+                                            </ComboBox>
                                         </Grid>
                                         <Grid Margin="0,0,0,8">
                                             <Grid.ColumnDefinitions>

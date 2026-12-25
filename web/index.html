@@ -74,7 +74,7 @@
         <div class="hero-copy">
           <div class="version-strip">
             <span class="version-dot" aria-hidden="true"></span>
-            <span id="heroReleaseLabel">Версия 1.0.13 для Windows 10 и 11 (x64)</span>
+            <span id="heroReleaseLabel">Версия 1.0.15 для Windows 10 и 11 (x64)</span>
           </div>
 
           <h1 data-i18n="heroTitle">Скриншоты на Windows 10 без лишнего груза</h1>
@@ -86,18 +86,18 @@
           <div class="hero-cta">
             <a id="primaryDownloadBtn"
                class="btn-primary"
-               href="https://github.com/mozrg/SnipTen/releases/latest/download/SnipTenSetup.exe">
+               href="https://github.com/mozrg/SnipTen/releases/latest/download/SnipTenSetup-Standalone.exe">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
               </svg>
-              <span data-i18n="ctaInstaller">Скачать SnipTenSetup.exe</span>
-              <span id="installerSizeBadge" class="size-tag">~7 МБ</span>
+              <span data-i18n="ctaInstaller">Скачать SnipTen (без .NET)</span>
+              <span id="installerSizeBadge" class="size-tag">~68 МБ</span>
             </a>
 
             <a id="portableQuickLink"
                class="btn-secondary"
-               href="https://github.com/mozrg/SnipTen/releases/latest/download/SnipTen.exe"
-               data-i18n="ctaPortable">Портативный .exe</a>
+               href="https://github.com/mozrg/SnipTen/releases/latest/download/SnipTen-Standalone.exe"
+               data-i18n="ctaPortable">Портативный .exe (без .NET)</a>
           </div>
 
           <p class="hero-meta">
@@ -378,38 +378,38 @@
       <div class="container">
         <div class="download-layout">
           <div class="download-primary-box">
-            <div class="download-badge" id="dlReleaseVersion">SnipTen v1.0.13</div>
+            <div class="download-badge" id="dlReleaseVersion">SnipTen v1.0.15</div>
             <h2 data-i18n="dlHeading">Скачать SnipTen для Windows</h2>
-            <p data-i18n="dlSub">Установщик открывается с выбора языка (6 языков) и позволяет сразу задать тему, клавиши, режим работы и форматы сохранения ещё до первого запуска. Есть версия без установки .NET (Standalone). Права администратора не требуются.</p>
+            <p data-i18n="dlSub">Установщик открывается на любой Windows 10/11 с выбора языка (6 языков) и позволяет сразу задать тему, клавиши, режим работы и форматы сохранения ещё до первого запуска. Полная и портативная сборки работают без .NET.</p>
 
             <div class="dl-buttons">
               <a id="dlInstallerBtn"
                  class="btn-primary btn-lg"
-                 href="https://github.com/mozrg/SnipTen/releases/latest/download/SnipTenSetup.exe">
+                 href="https://github.com/mozrg/SnipTen/releases/latest/download/SnipTenSetup-Standalone.exe">
                 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
-                <span data-i18n="dlInstallerLabel">Скачать установщик SnipTenSetup.exe</span>
-                <span id="dlInstallerSize" class="size-tag">~7 МБ</span>
+                <span data-i18n="dlInstallerLabel">Установщик (всё включено, без .NET)</span>
+                <span id="dlInstallerSize" class="size-tag">~68 МБ</span>
               </a>
 
               <a id="dlStandaloneBtn"
                  class="btn-secondary btn-lg"
-                 href="https://github.com/mozrg/SnipTen/releases/latest/download/SnipTenSetup-Standalone.exe">
-                <span data-i18n="dlStandaloneLabel">Без .NET (Standalone)</span>
-                <span id="dlStandaloneSize" class="size-tag-muted">Standalone</span>
+                 href="https://github.com/mozrg/SnipTen/releases/latest/download/SnipTenSetup.exe">
+                <span data-i18n="dlStandaloneLabel">Компактный установщик</span>
+                <span id="dlStandaloneSize" class="size-tag-muted">~7 МБ</span>
               </a>
 
               <a id="dlPortableBtn"
                  class="btn-secondary btn-lg"
-                 href="https://github.com/mozrg/SnipTen/releases/latest/download/SnipTen.exe">
-                <span data-i18n="dlPortableLabel">Портативный SnipTen.exe</span>
-                <span id="dlPortableSize" class="size-tag-muted">~26 МБ</span>
+                 href="https://github.com/mozrg/SnipTen/releases/latest/download/SnipTen-Standalone.exe">
+                <span data-i18n="dlPortableLabel">Портативный .exe (без .NET)</span>
+                <span id="dlPortableSize" class="size-tag-muted">~70 МБ</span>
               </a>
             </div>
 
             <div class="dl-notes">
-              <p><strong data-i18n="dlReqLabel">Требования:</strong> <span data-i18n="dlReqText">Windows 10 (1903+) или Windows 11 (x64). Обычной сборке нужен</span> <a href="https://dotnet.microsoft.com/download/dotnet/8.0" target="_blank" rel="noopener">.NET 8 Desktop Runtime</a>, <span data-i18n="dlReqStandalone">сборка Standalone работает без него.</span></p>
+              <p><strong data-i18n="dlReqLabel">Требования:</strong> <span data-i18n="dlReqText">Windows 10 (1903+) или Windows 11 (x64). Полная и портативная версии не требуют</span> <a href="https://dotnet.microsoft.com/download/dotnet/8.0" target="_blank" rel="noopener">.NET 8 Desktop Runtime</a>, <span data-i18n="dlReqStandalone">а компактный установщик (~7 МБ) сам установит его при необходимости.</span></p>
               <p id="dlReleaseDateLine"></p>
             </div>
           </div>

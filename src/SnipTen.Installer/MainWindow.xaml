@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Установка SnipTen"
         Width="585"
-        Height="644"
+        Height="684"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI"
@@ -262,8 +262,27 @@
                                     <TextBlock x:Name="LblVideoAddon" Text="Установить модуль записи видео (~32 МБ)" VerticalAlignment="Center"/>
                                     <TextBlock x:Name="LblVideoAddonSub" Text="MP4, GIF, WebM + звук (скачивается с GitHub, SHA-256)" Foreground="#FF9E9E9E" FontSize="11"/>
                                 </StackPanel>
-                                <CheckBox x:Name="ChkVideoAddon" Style="{StaticResource ToggleSwitch}" IsChecked="False" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="ChkVideoAddon" Style="{StaticResource ToggleSwitch}" IsChecked="False" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ChkVideoAddon_Click"/>
                             </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- System & Disk Space Check Card -->
+                    <Border Background="#FF272727" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="8" Padding="14,9" Margin="0,0,0,8">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="TxtRuntimeStatus" Text="✓ .NET 8 Desktop Runtime" FontSize="12" Foreground="#FF6CCB5F" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                <Button x:Name="BtnDownloadDotNet" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Content="Скачать вручную" FontSize="11.5" Padding="9,4" Visibility="Collapsed" Click="BtnDownloadDotNet_Click"/>
+                            </Grid>
+                            <Grid x:Name="RowAutoInstallDotNet" Visibility="Collapsed" Margin="0,7,0,2">
+                                <TextBlock x:Name="LblAutoInstallDotNet" Text="Установить .NET 8 Desktop Runtime автоматически (~56 МБ)" Foreground="#FFFFE29A" FontSize="12" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="ChkAutoInstallDotNet" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ChkAutoInstallDotNet_Click"/>
+                            </Grid>
+                            <TextBlock x:Name="TxtDiskSpace" Text="Нужно ~36 МБ" FontSize="11.5" Foreground="#FFB0B0B0" Margin="0,4,0,0"/>
                         </StackPanel>
                     </Border>
 
@@ -276,15 +295,42 @@
                 <!-- VIEW 2: PRE-CONFIGURATION (STEP 2, Smooth Scrolled) -->
                 <ScrollViewer x:Name="PreConfigView" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
                     <StackPanel>
+                        <!-- Quick Presets + JSON Backup Import -->
+                        <Border Background="#FF2B2B2B" BorderBrush="#2660CDFF" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,10">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <TextBlock x:Name="LblPresetTitle" Text="Быстрый пресет" Foreground="#FFD0ECFF" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Button x:Name="BtnImportJson" Style="{StaticResource SecondaryBtn}" Content="Импорт .json..." Padding="10,4" FontSize="11.5" HorizontalAlignment="Right" Click="BtnImportJson_Click"/>
+                                </Grid>
+                                <UniformGrid Columns="3">
+                                    <Button x:Name="BtnPresetStandard" Style="{StaticResource SecondaryBtn}" Content="Стандартный" Padding="6,6" FontSize="12" Margin="0,0,5,0" Tag="Standard" Click="BtnPreset_Click"/>
+                                    <Button x:Name="BtnPresetFast" Style="{StaticResource SecondaryBtn}" Content="Быстрый и тихий" Padding="6,6" FontSize="12" Margin="2,0,3,0" Tag="Fast" Click="BtnPreset_Click"/>
+                                    <Button x:Name="BtnPresetGaming" Style="{StaticResource SecondaryBtn}" Content="Для игр" Padding="6,6" FontSize="12" Margin="5,0,0,0" Tag="Gaming" Click="BtnPreset_Click"/>
+                                </UniformGrid>
+                                <TextBlock x:Name="TxtImportFeedback" Visibility="Collapsed" Foreground="#FF6CCB5F" FontSize="11.5" Margin="0,7,0,0"/>
+                            </StackPanel>
+                        </Border>
+
                         <TextBlock x:Name="LblSecUi" Text="Интерфейс и поведение" Foreground="#FFB8B8B8" FontSize="12" FontWeight="SemiBold" Margin="2,0,0,6"/>
                         <Border Background="#FF2B2B2B" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,10">
                             <StackPanel>
                                 <Grid Margin="0,3">
                                     <TextBlock x:Name="LblTheme" Text="Тема оформления" VerticalAlignment="Center"/>
-                                    <ComboBox x:Name="ComboTheme" Style="{StaticResource InstallerComboBox}" Width="165" HorizontalAlignment="Right">
+                                    <ComboBox x:Name="ComboTheme" Style="{StaticResource InstallerComboBox}" Width="184" HorizontalAlignment="Right">
                                         <ComboBoxItem x:Name="ItemThemeSys" Content="Системная" Tag="0"/>
                                         <ComboBoxItem x:Name="ItemThemeDark" Content="Тёмная" Tag="1"/>
                                         <ComboBoxItem x:Name="ItemThemeLight" Content="Светлая" Tag="2"/>
+                                    </ComboBox>
+                                </Grid>
+                                <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
+                                <Grid Margin="0,3">
+                                    <TextBlock x:Name="LblTrayClick" Text="Клик ЛКМ по иконке в трее" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="ComboTrayClick" Style="{StaticResource InstallerComboBox}" Width="184" HorizontalAlignment="Right">
+                                        <ComboBoxItem x:Name="ItemTraySnip" Content="Создать снимок" Tag="0"/>
+                                        <ComboBoxItem x:Name="ItemTrayMenu" Content="Открыть меню трея" Tag="1"/>
+                                        <ComboBoxItem x:Name="ItemTrayApp" Content="Главное окно" Tag="2"/>
+                                        <ComboBoxItem x:Name="ItemTrayVideo" Content="Запись видео" Tag="3"/>
+                                        <ComboBoxItem x:Name="ItemTrayHistory" Content="Открыть историю" Tag="4"/>
                                     </ComboBox>
                                 </Grid>
                                 <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
@@ -296,6 +342,11 @@
                                 <Grid Margin="0,3">
                                     <TextBlock x:Name="LblRememberBounds" Text="Запоминать положение и размер окна" VerticalAlignment="Center"/>
                                     <CheckBox x:Name="ChkRememberBounds" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
+                                <Grid Margin="0,3">
+                                    <TextBlock x:Name="LblRememberModes" Text="Запоминать режимы захвата и инструменты" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="ChkRememberModes" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right"/>
                                 </Grid>
                                 <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
                                 <Grid Margin="0,3">
@@ -314,6 +365,20 @@
                                     <ComboBoxItem x:Name="ItemPostQuiet" Content="Тихий режим (уведомление с таймером)" Tag="1"/>
                                 </ComboBox>
                                 <Border Height="1" Background="#16FFFFFF" Margin="0,8"/>
+                                <Grid Margin="0,2">
+                                    <TextBlock x:Name="LblToastTimer" Text="Таймер уведомления (0 — отключить)" VerticalAlignment="Center"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Button x:Name="BtnInstToastDec" Style="{StaticResource SecondaryBtn}" Width="28" Height="28" Padding="0" Content="−" Click="BtnInstToastDec_Click"/>
+                                        <Border Background="#FF232323" BorderBrush="#FF424242" BorderThickness="1" CornerRadius="6" Height="28" Margin="5,0" Padding="7,0">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBox x:Name="TxtInstToastSec" Width="34" MaxLength="3" Text="5" Background="Transparent" BorderThickness="0" Foreground="#FFF5F5F5" CaretBrush="#FF60CDFF" FontFamily="Consolas" FontSize="12.5" FontWeight="SemiBold" TextAlignment="Center" VerticalAlignment="Center" PreviewTextInput="TxtInstToastSec_PreviewTextInput" LostFocus="TxtInstToastSec_LostFocus"/>
+                                                <TextBlock x:Name="LblToastSecUnit" Text="с" Foreground="#FF9E9E9E" FontSize="11.5" VerticalAlignment="Center" Margin="2,0,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Button x:Name="BtnInstToastInc" Style="{StaticResource SecondaryBtn}" Width="28" Height="28" Padding="0" Content="+" Click="BtnInstToastInc_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Border Height="1" Background="#16FFFFFF" Margin="0,7"/>
                                 <Grid Margin="0,3">
                                     <TextBlock x:Name="LblPrintScreen" Text="Запускать снимок по клавише PrintScreen" VerticalAlignment="Center"/>
                                     <CheckBox x:Name="ChkPrintScreen" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right"/>
@@ -336,16 +401,114 @@
                                 </Grid>
                                 <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
                                 <Grid Margin="0,3">
-                                    <TextBlock x:Name="LblLoupe" Text="Показывать лупу с зумом и пипетку HEX" VerticalAlignment="Center"/>
-                                    <CheckBox x:Name="ChkLoupe" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right"/>
+                                    <TextBlock x:Name="LblHkScrolling" Text="Прокручиваемый скриншот" VerticalAlignment="Center"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button x:Name="BtnInstHkScrolling" Style="{StaticResource SecondaryBtn}" MinWidth="136" Padding="10,5" FontFamily="Consolas" FontSize="12" Tag="Scrolling" Click="BtnInstRecordHotkey_Click"/>
+                                        <Button Style="{StaticResource SecondaryBtn}" Width="28" Height="28" Padding="0" Margin="4,0,0,0" Content="×" Tag="Scrolling" Click="BtnInstClearHotkey_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Border Height="1" Background="#16FFFFFF" Margin="0,7"/>
+                                <Grid Margin="0,3">
+                                    <TextBlock x:Name="LblLoupe" Text="Лупа пикселей" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="ChkLoupe" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right" Click="ChkLoupeOrHex_Click"/>
                                 </Grid>
                                 <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
+                                <Grid Margin="0,3">
+                                    <TextBlock x:Name="LblHexPicker" Text="Пипетка цвета (HEX)" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="ChkHexPicker" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right" Click="ChkLoupeOrHex_Click"/>
+                                </Grid>
+                                <Grid x:Name="LoupeTriggerRow" Margin="0,7,0,2">
+                                    <TextBlock x:Name="LblLoupeTrigger" Text="Показ при выделении" Foreground="#FFB8B8B8" FontSize="12.5" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="ComboLoupeTrigger" Style="{StaticResource InstallerComboBox}" Width="192" HorizontalAlignment="Right">
+                                        <ComboBoxItem x:Name="ItemTriggerAlways" Content="Сразу при захвате" Tag="0"/>
+                                        <ComboBoxItem x:Name="ItemTriggerSelect" Content="Только при выделении" Tag="1"/>
+                                        <ComboBoxItem x:Name="ItemTriggerManual" Content="Вручную (кнопка / M)" Tag="2"/>
+                                    </ComboBox>
+                                </Grid>
+                                <Border Height="1" Background="#16FFFFFF" Margin="0,7"/>
                                 <Grid Margin="0,3">
                                     <TextBlock x:Name="LblAutoRedact" Text="Автоскрытие личных данных (почта, телефоны, карты)" VerticalAlignment="Center"/>
                                     <CheckBox x:Name="ChkAutoRedactPii" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right"/>
                                 </Grid>
+                                <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
+                                <Grid Margin="0,3">
+                                    <TextBlock x:Name="LblGameDnd" Text="Игровой режим «Не беспокоить»" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="ChkGameDnd" Style="{StaticResource ToggleSwitch}" IsChecked="False" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
+                                <Grid Margin="0,3">
+                                    <TextBlock x:Name="LblIncludeCursor" Text="Захватывать курсор мыши на скриншотах" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="ChkIncludeCursor" Style="{StaticResource ToggleSwitch}" IsChecked="False" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
+                                <Grid Margin="0,3">
+                                    <TextBlock x:Name="LblShutterSound" Text="Тихий звук затвора при снимке" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="ChkShutterSound" Style="{StaticResource ToggleSwitch}" IsChecked="False" HorizontalAlignment="Right"/>
+                                </Grid>
                             </StackPanel>
                         </Border>
+
+                        <!-- Smart Video Pre-Config Section (auto-shown when Video Addon is enabled on Step 1) -->
+                        <StackPanel x:Name="VideoPreConfigSection" Visibility="Collapsed">
+                            <TextBlock x:Name="LblSecVideo" Text="Запись видео (модуль включён)" Foreground="#FF60CDFF" FontSize="12" FontWeight="SemiBold" Margin="2,2,0,6"/>
+                            <Border Background="#FF2B2B2B" BorderBrush="#2A60CDFF" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock x:Name="LblVideoFolder" Text="Папка сохранения видео" Margin="0,0,0,5"/>
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="#FF232323" BorderBrush="#FF424242" BorderThickness="1" CornerRadius="6" Padding="9,5" Margin="0,0,8,0">
+                                            <TextBlock x:Name="TxtVideoSaveFolder" Foreground="#FFC2C2C2" FontSize="11.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Button x:Name="BtnFolderVideo" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Content="Папка..." Padding="10,5" FontSize="12" Click="BtnBrowseVideoFolder_Click"/>
+                                    </Grid>
+                                    <Border Height="1" Background="#16FFFFFF" Margin="0,2,0,7"/>
+                                    <Grid Margin="0,2">
+                                        <TextBlock x:Name="LblVideoMode" Text="Область записи" VerticalAlignment="Center"/>
+                                        <ComboBox x:Name="ComboVideoMode" Style="{StaticResource InstallerComboBox}" Width="192" HorizontalAlignment="Right">
+                                            <ComboBoxItem x:Name="ItemVidRegion" Content="Выделять область вручную" Tag="0"/>
+                                            <ComboBoxItem x:Name="ItemVidDisplay" Content="Запись экрана (монитор)" Tag="1"/>
+                                            <ComboBoxItem x:Name="ItemVidWindow" Content="Отдельное окно приложения" Tag="4"/>
+                                        </ComboBox>
+                                    </Grid>
+                                    <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
+                                    <Grid Margin="0,2">
+                                        <TextBlock x:Name="LblVideoFormatFps" Text="Формат и частота кадров" VerticalAlignment="Center"/>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <ComboBox x:Name="ComboVideoFormat" Style="{StaticResource InstallerComboBox}" Width="90" Margin="0,0,6,0">
+                                                <ComboBoxItem Content="MP4" Tag="0"/>
+                                                <ComboBoxItem Content="WebM" Tag="2"/>
+                                                <ComboBoxItem Content="GIF" Tag="1"/>
+                                            </ComboBox>
+                                            <ComboBox x:Name="ComboVideoFps" Style="{StaticResource InstallerComboBox}" Width="96">
+                                                <ComboBoxItem Content="30 FPS" Tag="30"/>
+                                                <ComboBoxItem Content="60 FPS" Tag="60"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
+                                    <Grid Margin="0,3">
+                                        <TextBlock x:Name="LblVideoSysAudio" Text="Записывать системный звук" VerticalAlignment="Center"/>
+                                        <CheckBox x:Name="ChkVideoSysAudio" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right"/>
+                                    </Grid>
+                                    <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
+                                    <Grid Margin="0,3">
+                                        <TextBlock x:Name="LblVideoMic" Text="Записывать микрофон" VerticalAlignment="Center"/>
+                                        <CheckBox x:Name="ChkVideoMic" Style="{StaticResource ToggleSwitch}" IsChecked="False" HorizontalAlignment="Right"/>
+                                    </Grid>
+                                    <Border Height="1" Background="#16FFFFFF" Margin="0,6"/>
+                                    <Grid Margin="0,3">
+                                        <TextBlock x:Name="LblHkVideo" Text="Горячая клавиша записи видео" VerticalAlignment="Center"/>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button x:Name="BtnInstHkVideo" Style="{StaticResource SecondaryBtn}" MinWidth="136" Padding="10,5" FontFamily="Consolas" FontSize="12" Tag="Video" Click="BtnInstRecordHotkey_Click"/>
+                                            <Button Style="{StaticResource SecondaryBtn}" Width="28" Height="28" Padding="0" Margin="4,0,0,0" Content="×" Tag="Video" Click="BtnInstClearHotkey_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
 
                         <TextBlock x:Name="LblSecSave" Text="Сохранение и обновления" Foreground="#FFB8B8B8" FontSize="12" FontWeight="SemiBold" Margin="2,2,0,6"/>
                         <Border Background="#FF2B2B2B" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,4">
@@ -369,6 +532,11 @@
                                     </Border>
                                     <Button x:Name="BtnFolderSave" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Content="Папка..." Padding="10,5" FontSize="12" Click="BtnBrowseSaveFolder_Click"/>
                                 </Grid>
+                                <Border Height="1" Background="#16FFFFFF" Margin="0,7"/>
+                                <Grid Margin="0,3">
+                                    <TextBlock x:Name="LblOrganizeMonth" Text="Раскладывать по папкам Год-Месяц" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="ChkOrganizeYearMonth" Style="{StaticResource ToggleSwitch}" IsChecked="False" HorizontalAlignment="Right"/>
+                                </Grid>
                                 <Border Height="1" Background="#16FFFFFF" Margin="0,8"/>
                                 <TextBlock x:Name="LblFormats" Text="Форматы сохранения (можно выбрать несколько)" Margin="0,0,0,7"/>
                                 <WrapPanel x:Name="FormatsPanel" Margin="0,0,0,-4">
@@ -391,13 +559,27 @@
                 </ScrollViewer>
 
                 <!-- VIEW: UNINSTALL CONFIRMATION -->
-                <Border x:Name="UninstallConfirmView" Grid.Row="2" Visibility="Collapsed"
-                        Background="#FF2B2B2B" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="8" Padding="18" VerticalAlignment="Top">
-                    <StackPanel>
-                        <TextBlock x:Name="LblUninstallTitle" Text="Удалить SnipTen с этого компьютера?" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                        <TextBlock x:Name="LblUninstallDesc" Text="Программа, ярлыки и автозапуск будут удалены." Foreground="#FFB8B8B8" FontSize="13" TextWrapping="Wrap" LineHeight="20"/>
-                    </StackPanel>
-                </Border>
+                <StackPanel x:Name="UninstallConfirmView" Grid.Row="2" Visibility="Collapsed" VerticalAlignment="Top">
+                    <Border Background="#FF2B2B2B" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock x:Name="LblUninstallTitle" Text="Удалить SnipTen с этого компьютера?" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <TextBlock x:Name="LblUninstallDesc" Text="Программа, ярлыки и автозапуск будут удалены." Foreground="#FFB8B8B8" FontSize="13" TextWrapping="Wrap" LineHeight="20"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="#FF2B2B2B" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="8" Padding="14,11">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="LblCleanUninstall" Text="Удалить также настройки, историю и модуль записи видео" FontSize="13" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="LblCleanUninstallSub" Text="Скриншоты и записанные видео в ваших папках останутся нетронутыми" Foreground="#FF9E9E9E" FontSize="11.5" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <CheckBox x:Name="ChkCleanUninstall" Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="False" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                </StackPanel>
 
                 <!-- VIEW: PROGRESS / DONE -->
                 <Border x:Name="ProgressView" Grid.Row="2" Visibility="Collapsed"

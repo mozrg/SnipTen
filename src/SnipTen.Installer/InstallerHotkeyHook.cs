@@ -109,14 +109,14 @@ internal sealed class InstallerHotkeyHook : IDisposable
                     {
                         var cancel = _onCancelled;
                         Stop();
-                        _dispatcher.BeginInvoke(() => cancel?.Invoke());
+                        _dispatcher.BeginInvoke((Action)(() => cancel?.Invoke()));
                         return (IntPtr)1;
                     }
 
                     var hk = new PreConfigHotkey { VirtualKey = (int)vk, Ctrl = c, Shift = s, Alt = a, Win = w };
                     var rec = _onRecorded;
                     Stop();
-                    _dispatcher.BeginInvoke(() => rec?.Invoke(hk));
+                    _dispatcher.BeginInvoke((Action)(() => rec?.Invoke(hk)));
                     return (IntPtr)1;
                 }
             }

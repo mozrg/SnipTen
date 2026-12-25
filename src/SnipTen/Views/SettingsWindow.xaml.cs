@@ -203,6 +203,12 @@ public partial class SettingsWindow : Window
         PageUpdates.Visibility = category == "Updates" ? Visibility.Visible : Visibility.Collapsed;
 
         ContentScrollViewer.ScrollToVerticalOffset(0);
+        if (!string.IsNullOrWhiteSpace(category))
+        {
+            _settings.LastSettingsTab = category;
+            if (_boundsReady && _settings.RememberLastSettingsTab)
+                _onSaveBoundsOnly();
+        }
     }
 
     private async Task CheckLegacyTaskBannerAsync()
@@ -533,6 +539,10 @@ public partial class SettingsWindow : Window
             ToggleSmoothScroll.IsChecked = _settings.SmoothScrolling;
             ToggleAnimations.IsChecked = _settings.EnableAnimations;
             ToggleRememberBounds.IsChecked = _settings.RememberWindowBounds;
+            ToggleRememberCaptureMode.IsChecked = _settings.RememberCaptureMode;
+            ToggleRememberEditorTools.IsChecked = _settings.RememberEditorTools;
+            ToggleRememberVideoOptions.IsChecked = _settings.RememberVideoEditorOptions;
+            ToggleRememberSettingsTab.IsChecked = _settings.RememberLastSettingsTab;
             ToggleAutostart.IsChecked = _settings.StartWithWindows;
             ToggleTrayClose.IsChecked = _settings.MinimizeToTrayOnClose;
 
@@ -545,6 +555,7 @@ public partial class SettingsWindow : Window
             ToggleLoupeCrosshair.IsChecked = _settings.LoupeShowCrosshair;
             ToggleHexPicker.IsChecked = _settings.ShowHexColorPicker;
             SelectComboByTag(ComboColorFormat, _settings.ColorCopyFormat.ToString());
+            SelectComboByTag(ComboLoupeTrigger, _settings.LoupeShowTrigger.ToString());
             ToggleLoupeCoords.IsChecked = _settings.LoupeShowCoordinates;
             ToggleLoupeHint.IsChecked = _settings.LoupeShowHint;
             UpdateLoupeHexSubPanels();
@@ -798,6 +809,10 @@ public partial class SettingsWindow : Window
         _settings.SmoothScrolling = ToggleSmoothScroll.IsChecked == true;
         _settings.EnableAnimations = ToggleAnimations.IsChecked == true;
         _settings.RememberWindowBounds = ToggleRememberBounds.IsChecked == true;
+        _settings.RememberCaptureMode = ToggleRememberCaptureMode.IsChecked == true;
+        _settings.RememberEditorTools = ToggleRememberEditorTools.IsChecked == true;
+        _settings.RememberVideoEditorOptions = ToggleRememberVideoOptions.IsChecked == true;
+        _settings.RememberLastSettingsTab = ToggleRememberSettingsTab.IsChecked == true;
         _settings.StartWithWindows = ToggleAutostart.IsChecked == true;
         _settings.MinimizeToTrayOnClose = ToggleTrayClose.IsChecked == true;
 
@@ -810,6 +825,8 @@ public partial class SettingsWindow : Window
         _settings.ShowHexColorPicker = ToggleHexPicker.IsChecked == true;
         if (Enum.TryParse<ColorPickerFormat>(GetSelectedTag(ComboColorFormat), out var colorFmt))
             _settings.ColorCopyFormat = colorFmt;
+        if (Enum.TryParse<LoupeDisplayTrigger>(GetSelectedTag(ComboLoupeTrigger), out var loupeTrig))
+            _settings.LoupeShowTrigger = loupeTrig;
         _settings.LoupeShowCoordinates = ToggleLoupeCoords.IsChecked == true;
         _settings.LoupeShowHint = ToggleLoupeHint.IsChecked == true;
         UpdateLoupeHexSubPanels();

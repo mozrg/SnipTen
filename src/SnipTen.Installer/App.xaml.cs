@@ -15,12 +15,15 @@ public partial class App : WpfApplication
 
         string? dirArg = GetArgValue(e.Args, "--dir");
         int? pidArg = int.TryParse(GetArgValue(e.Args, "--pid"), out int pid) ? pid : null;
+        int? previewStep = int.TryParse(GetArgValue(e.Args, "--preview-step"), out int ps) ? ps : null;
+        bool previewVideo = e.Args.Any(a => a.Equals("--preview-video", StringComparison.OrdinalIgnoreCase));
+        bool previewMissingDotNet = e.Args.Any(a => a.Equals("--preview-missing-dotnet", StringComparison.OrdinalIgnoreCase));
 
         var mode = isUninstall ? SetupMode.Uninstall
             : isUpdate ? SetupMode.Update
             : SetupMode.Install;
 
-        var win = new MainWindow(mode, dirArg, pidArg, isSilent);
+        var win = new MainWindow(mode, dirArg, pidArg, isSilent, previewStep, previewVideo, previewMissingDotNet);
         MainWindow = win;
         win.Show();
     }

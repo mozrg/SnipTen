@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "1.0.14",
+    [string]$Version = "1.0.15",
     [switch]$SelfContained,
     [switch]$BuildAll
 )
@@ -50,8 +50,15 @@ function Build-Flavor([bool]$isStandalone) {
     $inStream.CopyTo($gzip)
     $gzip.Dispose(); $outStream.Dispose(); $inStream.Dispose()
 
-    Write-Host "[3/3] Publishing SnipTenSetup$suffix.exe v$Version ($label)..." -ForegroundColor Cyan
-    dotnet publish (Join-Path $root "src\SnipTen.Installer\SnipTen.Installer.csproj") -c Release -r win-x64 $scFlag @extraProps -o $setupStage
+    Write-Host "[3/3] Building universal net48 SnipTenSetup$suffix.exe v$Version ($label)..." -ForegroundColor Cyan
+    $setupProps = @(
+        "-p:DebugType=none",
+        "-p:DebugSymbols=false",
+        "-p:Version=$Version",
+        "-p:AssemblyVersion=$Version.0",
+        "-p:FileVersion=$Version.0"
+    )
+    dotnet build (Join-Path $root "src\SnipTen.Installer\SnipTen.Installer.csproj") -c Release @setupProps -o $setupStage
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Copy-Item (Join-Path $setupStage "SnipTenSetup.exe") (Join-Path $outDir "SnipTenSetup$suffix.exe") -Force

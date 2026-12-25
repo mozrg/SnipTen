@@ -1189,5 +1189,52 @@ public sealed class VideoRecordingTests
         Assert.Equal("IconEyedropper", Views.CaptureOverlayWindow.ResolveLoupeToolbarIconKey(false, true));
         Assert.Equal("IconLoupeHex", Views.CaptureOverlayWindow.ResolveLoupeToolbarIconKey(true, true));
         Assert.Equal("IconLoupeHex", Views.CaptureOverlayWindow.ResolveLoupeToolbarIconKey(false, false));
+
+        // Separate show-on-capture trigger modes: AlwaysOnCapture, OnlyWhileSelecting, ManualOnly
+        Assert.True(Views.CaptureOverlayWindow.ShouldDisplayLoupeCard(true, true, false, Models.LoupeDisplayTrigger.AlwaysOnCapture, isDragging: false, manualOverride: false));
+        Assert.False(Views.CaptureOverlayWindow.ShouldDisplayLoupeCard(true, true, false, Models.LoupeDisplayTrigger.OnlyWhileSelecting, isDragging: false, manualOverride: false));
+        Assert.True(Views.CaptureOverlayWindow.ShouldDisplayLoupeCard(true, true, false, Models.LoupeDisplayTrigger.OnlyWhileSelecting, isDragging: true, manualOverride: false));
+        Assert.False(Views.CaptureOverlayWindow.ShouldDisplayLoupeCard(false, true, true, Models.LoupeDisplayTrigger.ManualOnly, isDragging: true, manualOverride: false));
+        Assert.True(Views.CaptureOverlayWindow.ShouldDisplayLoupeCard(true, true, false, Models.LoupeDisplayTrigger.ManualOnly, isDragging: false, manualOverride: true));
+    }
+
+    [Fact]
+    public void ComprehensiveModeAndToolMemorySettingsPersistAcrossRestarts()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"SnipTen_Mem_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string cfg = Path.Combine(tempDir, "settings.json");
+            var svc = new SettingsService(cfg);
+            var s = svc.Current;
+            s.RememberCaptureMode = false;
+            s.RememberQuickMarkupOnOverlay = true;
+            s.RememberEditorTools = false;
+            s.RememberVideoEditorOptions = true;
+            s.RememberLastSettingsTab = true;
+            s.LastSettingsTab = "Video";
+            s.VideoTrimFastCopy = false;
+            s.VideoTrimMuteExport = true;
+            s.VideoTrimSpeed = 1.5;
+            s.LoupeShowTrigger = Models.LoupeDisplayTrigger.OnlyWhileSelecting;
+            svc.Save();
+
+            var loaded = new SettingsService(cfg).Current;
+            Assert.False(loaded.RememberCaptureMode);
+            Assert.True(loaded.RememberQuickMarkupOnOverlay);
+            Assert.False(loaded.RememberEditorTools);
+            Assert.True(loaded.RememberVideoEditorOptions);
+            Assert.True(loaded.RememberLastSettingsTab);
+            Assert.Equal("Video", loaded.LastSettingsTab);
+            Assert.False(loaded.VideoTrimFastCopy);
+            Assert.True(loaded.VideoTrimMuteExport);
+            Assert.Equal(1.5, loaded.VideoTrimSpeed);
+            Assert.Equal(Models.LoupeDisplayTrigger.OnlyWhileSelecting, loaded.LoupeShowTrigger);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
     }
 }

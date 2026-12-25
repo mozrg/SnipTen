@@ -37,6 +37,7 @@ public sealed class AppSettings
     public bool LoupeShowCrosshair { get; set; } = true;
     public bool ShowHexColorPicker { get; set; } = true;
     public ColorPickerFormat ColorCopyFormat { get; set; } = ColorPickerFormat.HexWithHash;
+    public LoupeDisplayTrigger LoupeShowTrigger { get; set; } = LoupeDisplayTrigger.AlwaysOnCapture;
     public bool LoupeShowCoordinates { get; set; } = true;
     public bool LoupeShowHint { get; set; } = true;
 
@@ -90,8 +91,17 @@ public sealed class AppSettings
     public bool StartWithWindows { get; set; } = false;
     public bool RunAsAdminForGames { get; set; } = false;
 
-    // Window bounds & layout persistence
+    // Window bounds, layout & mode memory persistence
     public bool RememberWindowBounds { get; set; } = true;
+    public bool RememberCaptureMode { get; set; } = true;
+    public bool RememberQuickMarkupOnOverlay { get; set; } = false;
+    public bool RememberEditorTools { get; set; } = true;
+    public bool RememberVideoEditorOptions { get; set; } = true;
+    public bool RememberLastSettingsTab { get; set; } = false;
+    public string LastSettingsTab { get; set; } = "General";
+    public bool VideoTrimFastCopy { get; set; } = true;
+    public bool VideoTrimMuteExport { get; set; } = false;
+    public double VideoTrimSpeed { get; set; } = 1.0;
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public double EditorWidth { get; set; } = 1080;
@@ -284,6 +294,8 @@ public sealed class AppSettings
             WatermarkPosition = WatermarkPosition.BottomRight;
         if (!Enum.IsDefined(ColorCopyFormat))
             ColorCopyFormat = ColorPickerFormat.HexWithHash;
+        if (!Enum.IsDefined(LoupeShowTrigger))
+            LoupeShowTrigger = LoupeDisplayTrigger.AlwaysOnCapture;
         if (PostCaptureBehavior == PostCaptureBehavior.QuickMarkup)
             PostCaptureBehavior = PostCaptureBehavior.OpenEditor;
         LoupeGridSize = Math.Clamp(LoupeGridSize, 5, 111);
@@ -309,6 +321,8 @@ public sealed class AppSettings
         VideoTargetWindowProcess ??= "";
         VideoTargetWindowTitle ??= "";
         VideoMicrophoneDeviceId ??= "";
+        LastSettingsTab = string.IsNullOrWhiteSpace(LastSettingsTab) ? "General" : LastSettingsTab;
+        VideoTrimSpeed = VideoTrimSpeed is 0.5 or 1.0 or 1.5 or 2.0 ? VideoTrimSpeed : 1.0;
     }
 
     public void ResetHotkeysToDefault()

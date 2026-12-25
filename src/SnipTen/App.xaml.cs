@@ -108,12 +108,12 @@ public partial class App : WpfApplication
 
         _trayIcon = new TrayIconService(Dispatcher, () => _settingsService.Current);
         _trayIcon.UpdateLocalization(_localization);
-        _trayIcon.CaptureRequested += delay => _ = BeginCaptureAsync(_settingsService.Current.LastCaptureMode, delay, instantFullscreen: false);
-        _trayIcon.ScrollingCaptureRequested += () => _ = BeginCaptureAsync(CaptureMode.Scrolling, 0, instantFullscreen: false);
+        _trayIcon.CaptureRequested += delay => _ = BeginCaptureAsync(GetEffectiveInitialCaptureMode(), delay, instantFullscreen: false);
+        _trayIcon.ScrollingCaptureRequested += () => _ = BeginCaptureAsync(CaptureMode.Scrolling, 0, instantFullscreen: false, allowPersistMode: false);
         _trayIcon.VideoRecordRequested += () => _ = BeginVideoRecordingFlowAsync();
         _trayIcon.RepeatLastRegionRequested += () => _ = RepeatLastRegionAsync();
-        _trayIcon.RulerRequested += () => _ = BeginCaptureAsync(CaptureMode.Ruler, 0, instantFullscreen: false);
-        _trayIcon.QrScanRequested += () => _ = BeginCaptureAsync(CaptureMode.Rectangle, 0, instantFullscreen: false, directQrMode: true);
+        _trayIcon.RulerRequested += () => _ = BeginCaptureAsync(CaptureMode.Ruler, 0, instantFullscreen: false, allowPersistMode: false);
+        _trayIcon.QrScanRequested += () => _ = BeginCaptureAsync(CaptureMode.Rectangle, 0, instantFullscreen: false, directQrMode: true, allowPersistMode: false);
         _trayIcon.HistoryRequested += ShowHistoryWindow;
         bool startMinimized = e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
         bool startSnip = e.Args.Any(a => a.Equals("--snip", StringComparison.OrdinalIgnoreCase));
@@ -150,14 +150,14 @@ public partial class App : WpfApplication
         _keyboardHook.ApplySettings(_settingsService.Current);
         _keyboardHook.HotkeyTriggered += () =>
         {
-            _ = BeginCaptureAsync(_settingsService.Current.LastCaptureMode, delaySeconds: 0, instantFullscreen: false);
+            _ = BeginCaptureAsync(GetEffectiveInitialCaptureMode(), delaySeconds: 0, instantFullscreen: false);
         };
         _keyboardHook.RepeatRegionTriggered += () => _ = RepeatLastRegionAsync();
-        _keyboardHook.RulerTriggered += () => _ = BeginCaptureAsync(CaptureMode.Ruler, delaySeconds: 0, instantFullscreen: false);
-        _keyboardHook.QrScanTriggered += () => _ = BeginCaptureAsync(CaptureMode.Rectangle, delaySeconds: 0, instantFullscreen: false, directQrMode: true);
+        _keyboardHook.RulerTriggered += () => _ = BeginCaptureAsync(CaptureMode.Ruler, delaySeconds: 0, instantFullscreen: false, allowPersistMode: false);
+        _keyboardHook.QrScanTriggered += () => _ = BeginCaptureAsync(CaptureMode.Rectangle, delaySeconds: 0, instantFullscreen: false, directQrMode: true, allowPersistMode: false);
         _keyboardHook.VideoRecordTriggered += () => _ = BeginVideoRecordingFlowAsync();
         _keyboardHook.VideoPauseResumeTriggered += ToggleActiveRecordingPauseResume;
-        _keyboardHook.ScrollingCaptureTriggered += () => _ = BeginCaptureAsync(CaptureMode.Scrolling, delaySeconds: 0, instantFullscreen: false);
+        _keyboardHook.ScrollingCaptureTriggered += () => _ = BeginCaptureAsync(CaptureMode.Scrolling, delaySeconds: 0, instantFullscreen: false, allowPersistMode: false);
         _keyboardHook.Install();
 
         // Fallback for non-elevated mode: if an elevated game blocks WH_KEYBOARD_LL on PrintScreen and Windows copies
@@ -253,7 +253,7 @@ public partial class App : WpfApplication
         }
         else if (startSnip)
         {
-            _ = BeginCaptureAsync(_settingsService.Current.LastCaptureMode, 0, instantFullscreen: false);
+            _ = BeginCaptureAsync(GetEffectiveInitialCaptureMode(), 0, instantFullscreen: false);
         }
         else if (startMinimized)
         {
@@ -400,7 +400,7 @@ public partial class App : WpfApplication
         var saved = _settingsService.Current.LastCaptureRegion;
         if (saved == null || !saved.IsValid)
         {
-            await BeginCaptureAsync(CaptureMode.Rectangle, delaySeconds: 0, instantFullscreen: false);
+            await BeginCaptureAsync(GetEffectiveInitialCaptureMode(), delaySeconds: 0, instantFullscreen: false);
             return;
         }
 
@@ -473,7 +473,14 @@ public partial class App : WpfApplication
         }
     }
 
-    private async Task BeginCaptureAsync(CaptureMode initialMode, int delaySeconds, bool instantFullscreen, bool directQrMode = false)
+    private CaptureMode GetEffectiveInitialCaptureMode()
+    {
+        var s = _settingsService.Current;
+        if (!s.RememberCaptureMode) return CaptureMode.Rectangle;
+        return s.LastCaptureMode == CaptureMode.Ruler ? CaptureMode.Rectangle : s.LastCaptureMode;
+    }
+
+    private async Task BeginCaptureAsync(CaptureMode initialMode, int delaySeconds, bool instantFullscreen, bool directQrMode = false, bool allowPersistMode = true)
     {
         if (_isCapturing || _isExiting) return;
         _isCapturing = true;
@@ -520,7 +527,8 @@ public partial class App : WpfApplication
             Int32Rect videoPhysicalRect = Int32Rect.Empty;
             Int32Rect scrollingPhysicalRect = Int32Rect.Empty;
 
-            bool useQuickMarkup = false;
+            bool useQuickMarkup = _settingsService.Current.RememberCaptureMode
+                && _settingsService.Current.RememberQuickMarkupOnOverlay;
 
             if (instantFullscreen && initialMode == CaptureMode.Fullscreen && !directQrMode)
             {
@@ -529,9 +537,12 @@ public partial class App : WpfApplication
             else
             {
                 var overlay = new CaptureOverlayWindow(snapshot, _settingsService.Current, initialMode, useQuickMarkup, _localization, directQrMode);
-                overlay.ModeOrQuickMarkupChanged += (newMode, _) =>
+                overlay.ModeOrQuickMarkupChanged += (newMode, quickMarkup) =>
                 {
-                    _settingsService.Current.LastCaptureMode = newMode;
+                    if (!_settingsService.Current.RememberCaptureMode) return;
+                    if (allowPersistMode && !directQrMode && newMode != CaptureMode.Ruler)
+                        _settingsService.Current.LastCaptureMode = newMode;
+                    _settingsService.Current.RememberQuickMarkupOnOverlay = quickMarkup;
                     _settingsService.Save();
                     _mainWindow?.RefreshAfterSettingsChange();
                 };
@@ -549,10 +560,17 @@ public partial class App : WpfApplication
                         capturedBitmap = overlay.CapturedImage;
                         inlineAnnotations = overlay.InlineAnnotations;
                         usedMode = overlay.UsedCaptureMode;
-                        if (!directQrMode && usedMode is not (CaptureMode.Ruler or CaptureMode.Scrolling))
+                        if (_settingsService.Current.RememberCaptureMode && allowPersistMode && !directQrMode && usedMode != CaptureMode.Ruler)
                             _settingsService.Current.LastCaptureMode = usedMode;
                         if (overlay.CapturedRegion != null && overlay.CapturedRegion.IsValid)
                             _settingsService.Current.LastCaptureRegion = overlay.CapturedRegion;
+                        _settingsService.Save();
+                        _mainWindow?.RefreshAfterSettingsChange();
+                    }
+                    else if (outcome == CaptureOverlayOutcome.StartScrollingCapture &&
+                             _settingsService.Current.RememberCaptureMode && allowPersistMode && !directQrMode)
+                    {
+                        _settingsService.Current.LastCaptureMode = CaptureMode.Scrolling;
                         _settingsService.Save();
                         _mainWindow?.RefreshAfterSettingsChange();
                     }
@@ -1225,7 +1243,9 @@ public partial class App : WpfApplication
                     Mode = CaptureMode.Rectangle,
                     Timestamp = DateTime.Now
                 });
-            });
+            },
+            settings: _settingsService.Current,
+            onSaveSettings: () => _settingsService.Save());
         if (_mainWindow?.IsVisible == true)
             win.Owner = _mainWindow;
         win.Show();
@@ -1654,6 +1674,8 @@ public partial class App : WpfApplication
         _settingsWindow.Show();
         if (!string.IsNullOrWhiteSpace(initialCategory))
             _settingsWindow.SelectCategory(initialCategory);
+        else if (_settingsService.Current.RememberLastSettingsTab && !string.IsNullOrWhiteSpace(_settingsService.Current.LastSettingsTab))
+            _settingsWindow.SelectCategory(_settingsService.Current.LastSettingsTab);
         _settingsWindow.Activate();
     }
 

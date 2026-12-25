@@ -114,3 +114,10 @@ public enum ColorPickerFormat
     Rgb = 2,
     Hsl = 3
 }
+
+public enum LoupeDisplayTrigger
+{
+    AlwaysOnCapture = 0,
+    OnlyWhileSelecting = 1,
+    ManualOnly = 2
+}

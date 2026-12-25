@@ -79,7 +79,7 @@ public static class SmoothScrollBehavior
             if (!_isRunning)
                 _targetY = _sv.VerticalOffset;
 
-            _targetY = Math.Clamp(_targetY + dy, 0, Math.Max(0, _sv.ScrollableHeight));
+            _targetY = Net48Compat.Clamp(_targetY + dy, 0, Math.Max(0, _sv.ScrollableHeight));
 
             if (!_isRunning)
             {
@@ -93,7 +93,7 @@ public static class SmoothScrollBehavior
         private void OnRenderFrame(object? sender, EventArgs e)
         {
             double now = _clock.Elapsed.TotalSeconds;
-            double dt = Math.Clamp(now - _lastFrameTime, 0.001, 0.05);
+            double dt = Net48Compat.Clamp(now - _lastFrameTime, 0.001, 0.05);
             _lastFrameTime = now;
 
             double factor = 1.0 - Math.Exp(-14.5 * dt);

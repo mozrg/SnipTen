@@ -2,10 +2,10 @@
   "use strict";
 
   const REPO = "mozrg/SnipTen";
-  const FALLBACK_VERSION = "1.0.13";
-  const FALLBACK_INSTALLER = `https://github.com/${REPO}/releases/latest/download/SnipTenSetup.exe`;
-  const FALLBACK_STANDALONE = `https://github.com/${REPO}/releases/latest/download/SnipTenSetup-Standalone.exe`;
-  const FALLBACK_PORTABLE = `https://github.com/${REPO}/releases/latest/download/SnipTen.exe`;
+  const FALLBACK_VERSION = "1.0.15";
+  const FALLBACK_INSTALLER = `https://github.com/${REPO}/releases/latest/download/SnipTenSetup-Standalone.exe`;
+  const FALLBACK_COMPACT = `https://github.com/${REPO}/releases/latest/download/SnipTenSetup.exe`;
+  const FALLBACK_PORTABLE = `https://github.com/${REPO}/releases/latest/download/SnipTen-Standalone.exe`;
 
   const LANG_META = {
     ru: { code: "RU", locale: "ru-RU", commaDecimal: true },
@@ -34,8 +34,8 @@
       headerDownload: "Скачать",
       heroTitle: "Скриншоты на Windows 10 без лишнего груза",
       heroLead: "SnipTen запускается по PrintScreen, занимает около 6 МБ в системном трее и объединяет быструю разметку на экране, автоскрытие личных данных, красивый экспорт, линейку в пикселях, зум-лупу, OCR с переводом, чтение QR-кодов и опциональный аддон записи видео (MP4, GIF, WebM + звук).",
-      ctaInstaller: "Скачать SnipTenSetup.exe",
-      ctaPortable: "Портативный .exe",
+      ctaInstaller: "Скачать SnipTen (без .NET)",
+      ctaPortable: "Портативный .exe (без .NET)",
       heroMetaReq: "Бесплатно, открытый код на GitHub, 6 языков интерфейса, установка без прав администратора.",
       tabEditor: "Редактор и PII",
       tabBeautify: "Красивый экспорт",
@@ -122,12 +122,12 @@
       no: "Нет",
       dlHeading: "Скачать SnipTen для Windows",
       dlSub: "Установщик открывается с выбора языка (6 языков) и позволяет сразу задать тему, клавиши, режим работы и форматы сохранения ещё до первого запуска. Есть версия без установки .NET (Standalone). Права администратора не требуются.",
-      dlInstallerLabel: "Скачать установщик SnipTenSetup.exe",
-      dlStandaloneLabel: "Без .NET (Standalone)",
-      dlPortableLabel: "Портативный SnipTen.exe",
+      dlInstallerLabel: "Установщик (всё включено, без .NET)",
+      dlStandaloneLabel: "Компактный установщик",
+      dlPortableLabel: "Портативный .exe (без .NET)",
       dlReqLabel: "Требования:",
-      dlReqText: "Windows 10 (1903+) или Windows 11 (x64). Обычной сборке нужен",
-      dlReqStandalone: "сборка Standalone работает без него.",
+      dlReqText: "Windows 10 (1903+) или Windows 11 (x64). Полная и портативная версии не требуют",
+      dlReqStandalone: "а компактный установщик (~7 МБ) сам установит его при необходимости.",
       stepsTitle: "Установка и первый снимок",
       step1Title: "Откройте SnipTenSetup.exe и выберите язык",
       step1Desc: "6 языков интерфейса сразу на первом шаге. Установка в папку пользователя без прав администратора.",
@@ -153,8 +153,8 @@
       headerDownload: "Download",
       heroTitle: "Windows 10 screenshots without the bloat",
       heroLead: "SnipTen triggers on PrintScreen, sits around 6 MB in the system tray, and combines on-screen markup, one-click OCR privacy redaction, beautify export, a pixel ruler, wheel-zoomable loupe, OCR translation, a QR reader, and an optional video recording addon (MP4, GIF, WebM + audio).",
-      ctaInstaller: "Download SnipTenSetup.exe",
-      ctaPortable: "Portable .exe",
+      ctaInstaller: "Download SnipTen (no .NET)",
+      ctaPortable: "Portable .exe (no .NET)",
       heroMetaReq: "Free, open source on GitHub, 6 UI languages, no admin rights required.",
       tabEditor: "Editor & PII",
       tabBeautify: "Beautify",
@@ -241,12 +241,12 @@
       no: "No",
       dlHeading: "Download SnipTen for Windows",
       dlSub: "The installer starts with a 6-language picker and lets you pre-configure theme, custom hotkeys, capture behavior, and export formats upfront. A Standalone build requiring no .NET runtime is also available. Installs per-user with no UAC prompt.",
-      dlInstallerLabel: "Download SnipTenSetup.exe",
-      dlStandaloneLabel: "No .NET (Standalone)",
-      dlPortableLabel: "Portable SnipTen.exe",
+      dlInstallerLabel: "Installer (all-in-one, no .NET)",
+      dlStandaloneLabel: "Compact installer",
+      dlPortableLabel: "Portable .exe (no .NET)",
       dlReqLabel: "Requirements:",
-      dlReqText: "Windows 10 (1903+) or Windows 11 (x64). Standard build uses",
-      dlReqStandalone: "Standalone needs no .NET install.",
+      dlReqText: "Windows 10 (1903+) or Windows 11 (x64). Standalone & portable builds don't need",
+      dlReqStandalone: "and the compact ~7 MB installer installs it automatically if missing.",
       stepsTitle: "Install and capture",
       step1Title: "Open SnipTenSetup.exe and choose language",
       step1Desc: "6 UI languages right on the first screen. Installs cleanly per-user without admin rights.",
@@ -272,8 +272,8 @@
       headerDownload: "Завантажити",
       heroTitle: "Скриншоти на Windows 10 без зайвого навантаження",
       heroLead: "SnipTen запускається по PrintScreen, займає близько 6 МБ у системному треї та поєднує швидку розмітку на екрані, автоприховування особистих даних, гарний експорт, лінійку в пікселях, зум-лупу, OCR з перекладом, читання QR-кодів та опціональний аддон запису відео (MP4, GIF, WebM + звук).",
-      ctaInstaller: "Завантажити SnipTenSetup.exe",
-      ctaPortable: "Портативний .exe",
+      ctaInstaller: "Завантажити SnipTen (без .NET)",
+      ctaPortable: "Портативний .exe (без .NET)",
       heroMetaReq: "Безкоштовно, відкритий код на GitHub, 6 мов інтерфейсу, встановлення без прав адміністратора.",
       tabEditor: "Редактор і PII",
       tabBeautify: "Гарний експорт",
@@ -360,12 +360,12 @@
       no: "Ні",
       dlHeading: "Завантажити SnipTen для Windows",
       dlSub: "Інсталятор починається з вибору мови (6 мов) і дозволяє одразу задати тему, клавіші, режим роботи та формати збереження. Права адміністратора не потрібні.",
-      dlInstallerLabel: "Завантажити інсталятор SnipTenSetup.exe",
-      dlStandaloneLabel: "Без .NET (Standalone)",
-      dlPortableLabel: "Портативний SnipTen.exe",
+      dlInstallerLabel: "Інсталятор (все включено, без .NET)",
+      dlStandaloneLabel: "Компактний інсталятор",
+      dlPortableLabel: "Портативний .exe (без .NET)",
       dlReqLabel: "Вимоги:",
-      dlReqText: "Windows 10 (1903+) або Windows 11 (x64). Звичайній версії потрібен",
-      dlReqStandalone: "Standalone працює без нього.",
+      dlReqText: "Windows 10 (1903+) або Windows 11 (x64). Повна й портативна версії не потребують",
+      dlReqStandalone: "а компактний інсталятор (~7 МБ) сам встановить його за потреби.",
       stepsTitle: "Встановлення та перший знімок",
       step1Title: "Відкрийте SnipTenSetup.exe і виберіть мову",
       step1Desc: "6 мов інтерфейсу одразу на першому кроці. Встановлення у папку користувача без прав адміністратора.",
@@ -391,8 +391,8 @@
       headerDownload: "Download",
       heroTitle: "Windows 10 Screenshots ohne Ballast",
       heroLead: "SnipTen startet per PrintScreen, braucht ca. 6 MB im Infobereich und vereint Direkt-Markup, automatische OCR-Schwärzung, Beautify-Export, Pixellineal, Zoom-Lupe, OCR-Übersetzung, QR-Scanner und ein optionales Video-Add-on (MP4, GIF, WebM + Ton).",
-      ctaInstaller: "SnipTenSetup.exe laden",
-      ctaPortable: "Portable .exe",
+      ctaInstaller: "SnipTen laden (ohne .NET)",
+      ctaPortable: "Portable .exe (ohne .NET)",
       heroMetaReq: "Kostenlos, Open Source auf GitHub, 6 Sprachen, Installation ohne Admin-Rechte.",
       tabEditor: "Editor & PII",
       tabBeautify: "Beautify-Export",
@@ -479,12 +479,12 @@
       no: "Nein",
       dlHeading: "SnipTen für Windows herunterladen",
       dlSub: "Der Installer startet mit der Sprachauswahl (6 Sprachen) und konfiguriert Design, Tastenkürzel, Modus und Dateiformate vor dem ersten Start. Keine Admin-Rechte nötig.",
-      dlInstallerLabel: "SnipTenSetup.exe herunterladen",
-      dlStandaloneLabel: "Ohne .NET (Standalone)",
-      dlPortableLabel: "Portable SnipTen.exe",
+      dlInstallerLabel: "Installer (All-in-One, ohne .NET)",
+      dlStandaloneLabel: "Kompakt-Installer",
+      dlPortableLabel: "Portable .exe (ohne .NET)",
       dlReqLabel: "Systemanforderungen:",
-      dlReqText: "Windows 10 (1903+) oder Windows 11 (x64). Standard benötigt",
-      dlReqStandalone: "Standalone läuft ohne .NET.",
+      dlReqText: "Windows 10 (1903+) oder Windows 11 (x64). Standalone & Portable brauchen kein",
+      dlReqStandalone: "und der ~7-MB-Installer lädt es bei Bedarf automatisch.",
       stepsTitle: "Installation & erster Screenshot",
       step1Title: "SnipTenSetup.exe starten & Sprache wählen",
       step1Desc: "6 Sprachen direkt im ersten Schritt. Installation im Benutzerordner ohne Admin-Rechte.",
@@ -510,8 +510,8 @@
       headerDownload: "Descargar",
       heroTitle: "Capturas en Windows 10 sin peso extra",
       heroLead: "SnipTen se abre con PrintScreen, ocupa unos 6 MB en la bandeja y reúne anotación en pantalla, ocultación automática por OCR, exportación estilizada, regla en píxeles, lupa con zoom, OCR con traductor, lector QR y complemento opcional de vídeo (MP4, GIF, WebM + audio).",
-      ctaInstaller: "Descargar SnipTenSetup.exe",
-      ctaPortable: ".exe portátil",
+      ctaInstaller: "Descargar SnipTen (sin .NET)",
+      ctaPortable: ".exe portátil (sin .NET)",
       heroMetaReq: "Gratis, código abierto en GitHub, 6 idiomas, instalación sin permisos de administrador.",
       tabEditor: "Editor y PII",
       tabBeautify: "Exportar bonito",
@@ -598,12 +598,12 @@
       no: "No",
       dlHeading: "Descargar SnipTen para Windows",
       dlSub: "El instalador empieza eligiendo idioma (6 idiomas) y permite configurar tema, atajos, modo de captura y formatos antes de abrir la app. Sin permisos de administrador.",
-      dlInstallerLabel: "Descargar instalador SnipTenSetup.exe",
-      dlStandaloneLabel: "Sin .NET (Standalone)",
-      dlPortableLabel: "SnipTen.exe portátil",
+      dlInstallerLabel: "Instalador completo (sin .NET)",
+      dlStandaloneLabel: "Instalador compacto",
+      dlPortableLabel: ".exe portátil (sin .NET)",
       dlReqLabel: "Requisitos:",
-      dlReqText: "Windows 10 (1903+) o Windows 11 (x64). La estándar usa",
-      dlReqStandalone: "Standalone no requiere .NET.",
+      dlReqText: "Windows 10 (1903+) o Windows 11 (x64). Las versiones completas no requieren",
+      dlReqStandalone: "y el instalador compacto (~7 MB) lo instala automáticamente si falta.",
       stepsTitle: "Instalación y primera captura",
       step1Title: "Abre SnipTenSetup.exe y elige idioma",
       step1Desc: "6 idiomas desde el primer paso. Se instala en tu carpeta de usuario sin UAC.",
@@ -629,8 +629,8 @@
       headerDownload: "Télécharger",
       heroTitle: "Captures sur Windows 10 sans surcharge",
       heroLead: "SnipTen se lance avec PrintScreen, n'occupe qu'environ 6 Mo en zone de notification et réunit annotation à l'écran, masquage auto par OCR, export soigné, règle en pixels, loupe zoomable, OCR avec traduction, lecteur QR et module vidéo optionnel (MP4, GIF, WebM + audio).",
-      ctaInstaller: "Télécharger SnipTenSetup.exe",
-      ctaPortable: ".exe portable",
+      ctaInstaller: "Télécharger SnipTen (sans .NET)",
+      ctaPortable: ".exe portable (sans .NET)",
       heroMetaReq: "Gratuit, open source sur GitHub, 6 langues d'interface, installation sans droits administrateur.",
       tabEditor: "Éditeur & PII",
       tabBeautify: "Export soigné",
@@ -717,12 +717,12 @@
       no: "Non",
       dlHeading: "Télécharger SnipTen pour Windows",
       dlSub: "L'installeur s'ouvre sur le choix de langue (6 langues) et permet de régler thème, raccourcis, mode de capture et formats avant le premier lancement. Aucun droit admin requis.",
-      dlInstallerLabel: "Télécharger SnipTenSetup.exe",
-      dlStandaloneLabel: "Sans .NET (Standalone)",
-      dlPortableLabel: "SnipTen.exe portable",
+      dlInstallerLabel: "Installeur complet (sans .NET)",
+      dlStandaloneLabel: "Installeur compact",
+      dlPortableLabel: ".exe portable (sans .NET)",
       dlReqLabel: "Prérequis :",
-      dlReqText: "Windows 10 (1903+) ou Windows 11 (x64). Standard utilise",
-      dlReqStandalone: "Standalone fonctionne sans .NET.",
+      dlReqText: "Windows 10 (1903+) ou Windows 11 (x64). Les versions autonomes n'ont pas besoin de",
+      dlReqStandalone: "et l'installeur compact (~7 Mo) l'installe automatiquement si nécessaire.",
       stepsTitle: "Installation et première capture",
       step1Title: "Ouvrez SnipTenSetup.exe et choisissez la langue",
       step1Desc: "6 langues dès le premier écran. Installation dans votre dossier utilisateur sans UAC.",
@@ -762,7 +762,7 @@
     publishedAt: null,
     installerUrl: FALLBACK_INSTALLER,
     installerBytes: null,
-    standaloneUrl: FALLBACK_STANDALONE,
+    standaloneUrl: FALLBACK_COMPACT,
     standaloneBytes: null,
     portableUrl: FALLBACK_PORTABLE,
     portableBytes: null,
@@ -794,9 +794,9 @@
     const dlBadge = document.getElementById("dlReleaseVersion");
     if (dlBadge) dlBadge.textContent = `SnipTen v${ver}`;
 
-    const instSize = formatMb(releaseMeta.installerBytes) || `~7 ${dict.unitMb}`;
-    const standaloneSize = formatMb(releaseMeta.standaloneBytes) || "Standalone";
-    const portSize = formatMb(releaseMeta.portableBytes) || `~26 ${dict.unitMb}`;
+    const instSize = formatMb(releaseMeta.installerBytes) || `~68 ${dict.unitMb}`;
+    const standaloneSize = formatMb(releaseMeta.standaloneBytes) || `~7 ${dict.unitMb}`;
+    const portSize = formatMb(releaseMeta.portableBytes) || `~70 ${dict.unitMb}`;
 
     const elHeroSize = document.getElementById("installerSizeBadge");
     const elDlSize = document.getElementById("dlInstallerSize");
@@ -896,20 +896,25 @@
       if (data.html_url) releaseMeta.htmlUrl = data.html_url;
 
       if (Array.isArray(data.assets)) {
-        const setupAsset = data.assets.find((a) => /^SnipTenSetup\.exe$/i.test(a.name));
-        const standaloneAsset = data.assets.find((a) => /^SnipTenSetup-Standalone\.exe$/i.test(a.name));
-        const portableAsset = data.assets.find((a) => /^SnipTen\.exe$/i.test(a.name));
-        if (setupAsset) {
-          releaseMeta.installerUrl = setupAsset.browser_download_url;
-          releaseMeta.installerBytes = setupAsset.size;
+        const standaloneSetup = data.assets.find((a) => /^SnipTenSetup-Standalone\.exe$/i.test(a.name));
+        const compactSetup = data.assets.find((a) => /^SnipTenSetup\.exe$/i.test(a.name));
+        const portableStandalone = data.assets.find((a) => /^SnipTen-Standalone\.exe$/i.test(a.name));
+        const portableFallback = data.assets.find((a) => /^SnipTen\.exe$/i.test(a.name));
+        if (standaloneSetup) {
+          releaseMeta.installerUrl = standaloneSetup.browser_download_url;
+          releaseMeta.installerBytes = standaloneSetup.size;
+        } else if (compactSetup) {
+          releaseMeta.installerUrl = compactSetup.browser_download_url;
+          releaseMeta.installerBytes = compactSetup.size;
         }
-        if (standaloneAsset) {
-          releaseMeta.standaloneUrl = standaloneAsset.browser_download_url;
-          releaseMeta.standaloneBytes = standaloneAsset.size;
+        if (compactSetup) {
+          releaseMeta.standaloneUrl = compactSetup.browser_download_url;
+          releaseMeta.standaloneBytes = compactSetup.size;
         }
-        if (portableAsset) {
-          releaseMeta.portableUrl = portableAsset.browser_download_url;
-          releaseMeta.portableBytes = portableAsset.size;
+        const chosenPortable = portableStandalone || portableFallback;
+        if (chosenPortable) {
+          releaseMeta.portableUrl = chosenPortable.browser_download_url;
+          releaseMeta.portableBytes = chosenPortable.size;
         }
       }
       renderReleaseMeta();

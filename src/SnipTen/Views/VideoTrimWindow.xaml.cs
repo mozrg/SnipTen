@@ -28,6 +28,8 @@ public partial class VideoTrimWindow : Window
     private readonly Action<string, TimeSpan>? _onVideoTrimmed;
     private readonly Action<string>? _onOpenCompress;
     private readonly Action<BitmapSource>? _onOpenFrameInEditor;
+    private readonly AppSettings? _settings;
+    private readonly Action? _onSaveSettings;
     private readonly FfmpegVideoPlayer _player;
     private CancellationTokenSource? _trimCts;
     private CancellationTokenSource? _thumbsCts;
@@ -56,19 +58,40 @@ public partial class VideoTrimWindow : Window
         ThemeService theme,
         Action<string, TimeSpan>? onVideoTrimmed = null,
         Action<string>? onOpenCompress = null,
-        Action<BitmapSource>? onOpenFrameInEditor = null)
+        Action<BitmapSource>? onOpenFrameInEditor = null,
+        AppSettings? settings = null,
+        Action? onSaveSettings = null)
     {
         _videoPath = videoPath;
         _loc = loc;
         _onVideoTrimmed = onVideoTrimmed;
         _onOpenCompress = onOpenCompress;
         _onOpenFrameInEditor = onOpenFrameInEditor;
+        _settings = settings;
+        _onSaveSettings = onSaveSettings;
         InitializeComponent();
+
+        if (_settings?.RememberVideoEditorOptions == true)
+        {
+            ChkFastCopy.IsChecked = _settings.VideoTrimFastCopy;
+            ChkMuteExport.IsChecked = _settings.VideoTrimMuteExport;
+            _playbackSpeed = _settings.VideoTrimSpeed is 0.5 or 1.0 or 1.5 or 2.0 ? _settings.VideoTrimSpeed : 1.0;
+            ComboSpeed.SelectedIndex = _playbackSpeed switch
+            {
+                <= 0.6 => 0,
+                >= 1.8 => 3,
+                >= 1.3 => 2,
+                _ => 1
+            };
+        }
 
         Icon = TrayIconService.GetCachedWpfAppIcon(64);
         SourceInitialized += (_, _) => ThemeService.ApplyWindowDarkFrame(this, theme.IsDarkActive);
 
         _player = new FfmpegVideoPlayer(Dispatcher);
+        _player.SetPlaybackSpeed(_playbackSpeed);
+        if (ChkMuteExport.IsChecked == true)
+            _player.SetMuted(true);
         _player.PositionChanged += OnPlayerPositionChanged;
         _player.PlaybackEnded += OnPlayerPlaybackEnded;
 
@@ -575,6 +598,7 @@ public partial class VideoTrimWindow : Window
         {
             _playbackSpeed = Math.Clamp(spd, 0.5, 2.0);
             _player.SetPlaybackSpeed(_playbackSpeed);
+            PersistVideoEditorOptions();
             if (_isPlaying)
             {
                 double cur = Timeline.CurrentTime;
@@ -586,10 +610,25 @@ public partial class VideoTrimWindow : Window
         }
     }
 
+    private void ChkFastCopy_Click(object sender, RoutedEventArgs e)
+    {
+        PersistVideoEditorOptions();
+    }
+
     private void ChkMuteExport_Click(object sender, RoutedEventArgs e)
     {
         _player.SetMuted(_userMuted || ChkMuteExport.IsChecked == true);
+        PersistVideoEditorOptions();
         UpdateReadouts();
+    }
+
+    private void PersistVideoEditorOptions()
+    {
+        if (_settings?.RememberVideoEditorOptions != true) return;
+        _settings.VideoTrimFastCopy = ChkFastCopy.IsChecked == true;
+        _settings.VideoTrimMuteExport = ChkMuteExport.IsChecked == true;
+        _settings.VideoTrimSpeed = _playbackSpeed;
+        _onSaveSettings?.Invoke();
     }
 
     private async void BtnSaveFrame_Click(object sender, RoutedEventArgs e)
