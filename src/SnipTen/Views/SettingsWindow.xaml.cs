@@ -25,6 +25,9 @@ public partial class SettingsWindow : Window
     private readonly Action _onResetLayout;
     private readonly Func<AppSettings> _onResetAllSettings;
     private readonly Action _onRestartAsAdmin;
+    private readonly Action? _onPreviewTrayMenu;
+    private readonly Action<string>? _onExportSettings;
+    private readonly Func<string, (bool Success, AppSettings Settings, string? Error)>? _onImportSettings;
     private readonly DispatcherTimer _boundsSaveTimer;
     private bool _isLoading;
     private bool _boundsReady;
@@ -42,7 +45,10 @@ public partial class SettingsWindow : Window
         Action<UpdateInfo> onUpdateAvailable,
         Action onResetLayout,
         Func<AppSettings> onResetAllSettings,
-        Action onRestartAsAdmin)
+        Action onRestartAsAdmin,
+        Action? onPreviewTrayMenu = null,
+        Action<string>? onExportSettings = null,
+        Func<string, (bool Success, AppSettings Settings, string? Error)>? onImportSettings = null)
     {
         InitializeComponent();
         _settings = settings;
@@ -55,6 +61,9 @@ public partial class SettingsWindow : Window
         _onResetLayout = onResetLayout;
         _onResetAllSettings = onResetAllSettings;
         _onRestartAsAdmin = onRestartAsAdmin;
+        _onPreviewTrayMenu = onPreviewTrayMenu;
+        _onExportSettings = onExportSettings;
+        _onImportSettings = onImportSettings;
 
         var logo = TrayIconService.GetCachedWpfAppIcon(64);
         Icon = logo;
@@ -164,6 +173,7 @@ public partial class SettingsWindow : Window
             "hotkeys" => NavHotkeys,
             "save" => NavSave,
             "video" => NavVideo,
+            "tray" => NavTray,
             "updates" => NavUpdates,
             _ => null
         };
@@ -189,6 +199,7 @@ public partial class SettingsWindow : Window
         PageHotkeys.Visibility = category == "Hotkeys" ? Visibility.Visible : Visibility.Collapsed;
         PageSave.Visibility = category == "Save" ? Visibility.Visible : Visibility.Collapsed;
         PageVideo.Visibility = category == "Video" ? Visibility.Visible : Visibility.Collapsed;
+        PageTray.Visibility = category == "Tray" ? Visibility.Visible : Visibility.Collapsed;
         PageUpdates.Visibility = category == "Updates" ? Visibility.Visible : Visibility.Collapsed;
 
         ContentScrollViewer.ScrollToVerticalOffset(0);
@@ -210,6 +221,9 @@ public partial class SettingsWindow : Window
         PopulateMicrophoneDevices();
         UpdateVideoAddonUi();
         UpdateToastDurationFeedback();
+        UpdateFileNamePreview();
+        UpdateWatermarkCustomCoordsLabel();
+        UpdateLoupeHexSubPanels();
     }
 
     private void UpdateVideoAddonUi()
@@ -527,16 +541,53 @@ public partial class SettingsWindow : Window
             RefreshHotkeyButtons();
             ToggleAutoRedactPii.IsChecked = _settings.AutoRedactPersonalDataEnabled;
             ToggleLoupe.IsChecked = _settings.ShowMagnifierLoupe;
+            SelectComboByTag(ComboLoupeZoom, CaptureOverlayWindow.SnapToValidLoupeGrid(_settings.LoupeGridSize).ToString());
+            ToggleLoupeCrosshair.IsChecked = _settings.LoupeShowCrosshair;
+            ToggleHexPicker.IsChecked = _settings.ShowHexColorPicker;
+            SelectComboByTag(ComboColorFormat, _settings.ColorCopyFormat.ToString());
+            ToggleLoupeCoords.IsChecked = _settings.LoupeShowCoordinates;
+            ToggleLoupeHint.IsChecked = _settings.LoupeShowHint;
+            UpdateLoupeHexSubPanels();
+
+            SelectComboByTag(ComboScrollStep, _settings.ScrollStepNotches.ToString());
+            SelectComboByTag(ComboScrollDelay, _settings.ScrollStepDelayMs.ToString());
+            SelectComboByTag(ComboScrollMaxFrames, _settings.ScrollMaxFrames.ToString());
+            SelectComboByTag(ComboScrollMaxHeight, _settings.ScrollMaxHeightPx.ToString());
+            ToggleScrollAutoStop.IsChecked = _settings.ScrollAutoStopAtEnd;
+            ToggleScrollSkipSticky.IsChecked = _settings.ScrollSkipStickyHeaders;
+
             SelectComboByTag(ComboPostCapture, _settings.PostCaptureBehavior.ToString());
             TxtToastDuration.Text = _settings.ToastDurationSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
             UpdateToastDurationFeedback();
             ToggleHideWindow.IsChecked = _settings.HideWindowDuringCapture;
+            ToggleGameDnd.IsChecked = _settings.GameDndMode;
+            ToggleIncludeCursor.IsChecked = _settings.IncludeCursorInScreenshots;
+            ToggleShutterSound.IsChecked = _settings.PlayShutterSound;
 
             ToggleAutoCopy.IsChecked = _settings.AutoCopyToClipboard;
             ToggleAutoCopyEdits.IsChecked = _settings.AutoCopyAfterEdits;
             ToggleAutoSave.IsChecked = _settings.AutoSaveScreenshots;
             TxtSaveFolder.Text = _settings.AutoSaveFolder;
             UpdateAutoSaveFolderState();
+
+            TxtFileNameTemplate.Text = _settings.FileNameTemplate ?? "";
+            ToggleOrganizeYearMonth.IsChecked = _settings.OrganizeByYearMonth;
+            UpdateFileNamePreview();
+
+            ToggleWatermarkAuto.IsChecked = _settings.WatermarkAutoApply;
+            TxtWatermarkText.Text = _settings.WatermarkText ?? "";
+            TxtWatermarkLogo.Text = string.IsNullOrWhiteSpace(_settings.WatermarkImagePath)
+                ? _loc["WatermarkLogoNone"]
+                : Path.GetFileName(_settings.WatermarkImagePath);
+            SelectComboByTag(ComboWatermarkPos, _settings.WatermarkPosition.ToString());
+            UpdateWatermarkCustomCoordsLabel();
+            SliderWatermarkOpacity.Value = Math.Clamp(_settings.WatermarkOpacity, 10, 100);
+            TxtWatermarkOpacityVal.Text = $"{_settings.WatermarkOpacity}%";
+
+            ToggleAutoCleanup.IsChecked = _settings.AutoCleanupEnabled;
+            SelectComboByTag(ComboAutoCleanupDays, _settings.AutoCleanupDays.ToString());
+            ToggleAutoCleanupRecycle.IsChecked = _settings.AutoCleanupUseRecycleBin;
+            UpdateAutoCleanupState();
 
             var enabledFormats = _settings.GetEffectiveSaveFormats();
             foreach (var chip in FormatsChipsPanel.Children.OfType<ToggleButton>())
@@ -553,6 +604,7 @@ public partial class SettingsWindow : Window
             PopulateWindowTargets();
             SelectComboByTag(ComboVideoBackend, _settings.VideoCaptureBackend.ToString());
             SelectComboByTag(ComboVideoStartDelay, _settings.VideoStartDelaySeconds.ToString());
+            SelectComboByTag(ComboVideoAutoStop, _settings.VideoAutoStopMinutes.ToString());
             TxtVideoSaveFolder.Text = _settings.VideoSaveFolder;
             SelectComboByTag(ComboVideoFormat, _settings.VideoFormat.ToString());
             SelectComboByTag(ComboVideoFps, _settings.VideoFps.ToString());
@@ -573,6 +625,23 @@ public partial class SettingsWindow : Window
             ToggleVideoShowStartToast.IsChecked = _settings.VideoShowStartToast;
             ToggleVideoShowToast.IsChecked = _settings.VideoShowToast;
             UpdateVideoAddonUi();
+
+            // Tray customization
+            SelectComboByTag(ComboTrayLeftClick, _settings.TrayLeftClickAction.ToString());
+            ToggleTrayShowHeader.IsChecked = _settings.TrayShowHeader;
+            ToggleTrayCompact.IsChecked = _settings.TrayCompactMode;
+            ToggleTrayItemNewSnip.IsChecked = _settings.TrayShowNewSnip;
+            ToggleTrayItemScrolling.IsChecked = _settings.TrayShowScrolling;
+            ToggleTrayItemRecordVideo.IsChecked = _settings.TrayShowRecordVideo;
+            ToggleTrayItemRepeatLast.IsChecked = _settings.TrayShowRepeatLast;
+            ToggleTrayItemRuler.IsChecked = _settings.TrayShowRuler;
+            ToggleTrayItemQrScan.IsChecked = _settings.TrayShowQrScan;
+            ToggleTrayItemDelay3.IsChecked = _settings.TrayShowDelay3;
+            ToggleTrayItemDelay5.IsChecked = _settings.TrayShowDelay5;
+            ToggleTrayItemHistory.IsChecked = _settings.TrayShowHistory;
+            ToggleTrayItemOpenApp.IsChecked = _settings.TrayShowOpenApp;
+            ToggleTrayItemOpenFolder.IsChecked = _settings.TrayShowOpenFolder;
+            ToggleTrayItemRestartAdmin.IsChecked = _settings.TrayShowRestartAdmin;
         }
         finally
         {
@@ -590,6 +659,8 @@ public partial class SettingsWindow : Window
         SetHotkeyButtonState(BtnHkRuler, "Ruler", _settings.CustomRulerHotkey, disabled, press);
         SetHotkeyButtonState(BtnHkQr, "Qr", _settings.CustomQrHotkey, disabled, press);
         SetHotkeyButtonState(BtnHkVideo, "Video", _settings.CustomVideoHotkey, disabled, press);
+        SetHotkeyButtonState(BtnHkVideoPause, "VideoPause", _settings.CustomVideoPauseHotkey, disabled, press);
+        SetHotkeyButtonState(BtnHkScrolling, "Scrolling", _settings.CustomScrollingHotkey, disabled, press);
     }
 
     private void SetHotkeyButtonState(WpfButton btn, string tag, HotkeyBinding? binding, string disabled, string pressText)
@@ -606,6 +677,8 @@ public partial class SettingsWindow : Window
         "Ruler" => BtnHkRuler,
         "Qr" => BtnHkQr,
         "Video" => BtnHkVideo,
+        "VideoPause" => BtnHkVideoPause,
+        "Scrolling" => BtnHkScrolling,
         _ => null
     };
 
@@ -662,6 +735,8 @@ public partial class SettingsWindow : Window
             case "Ruler": _settings.CustomRulerHotkey = binding; break;
             case "Qr": _settings.CustomQrHotkey = binding; break;
             case "Video": _settings.CustomVideoHotkey = binding; break;
+            case "VideoPause": _settings.CustomVideoPauseHotkey = binding; break;
+            case "Scrolling": _settings.CustomScrollingHotkey = binding; break;
         }
         _onSettingsChanged();
     }
@@ -729,14 +804,51 @@ public partial class SettingsWindow : Window
         _settings.CaptureOnPrintScreen = TogglePrintScreen.IsChecked == true;
         _settings.AutoRedactPersonalDataEnabled = ToggleAutoRedactPii.IsChecked == true;
         _settings.ShowMagnifierLoupe = ToggleLoupe.IsChecked == true;
+        if (int.TryParse(GetSelectedTag(ComboLoupeZoom), out int gridSz))
+            _settings.LoupeGridSize = gridSz;
+        _settings.LoupeShowCrosshair = ToggleLoupeCrosshair.IsChecked == true;
+        _settings.ShowHexColorPicker = ToggleHexPicker.IsChecked == true;
+        if (Enum.TryParse<ColorPickerFormat>(GetSelectedTag(ComboColorFormat), out var colorFmt))
+            _settings.ColorCopyFormat = colorFmt;
+        _settings.LoupeShowCoordinates = ToggleLoupeCoords.IsChecked == true;
+        _settings.LoupeShowHint = ToggleLoupeHint.IsChecked == true;
+        UpdateLoupeHexSubPanels();
+
+        if (int.TryParse(GetSelectedTag(ComboScrollStep), out int scrollStep))
+            _settings.ScrollStepNotches = scrollStep;
+        if (int.TryParse(GetSelectedTag(ComboScrollDelay), out int scrollDelay))
+            _settings.ScrollStepDelayMs = scrollDelay;
+        if (int.TryParse(GetSelectedTag(ComboScrollMaxFrames), out int scrollFrames))
+            _settings.ScrollMaxFrames = scrollFrames;
+        if (int.TryParse(GetSelectedTag(ComboScrollMaxHeight), out int scrollHeight))
+            _settings.ScrollMaxHeightPx = scrollHeight;
+        _settings.ScrollAutoStopAtEnd = ToggleScrollAutoStop.IsChecked == true;
+        _settings.ScrollSkipStickyHeaders = ToggleScrollSkipSticky.IsChecked == true;
+
         if (Enum.TryParse<PostCaptureBehavior>(GetSelectedTag(ComboPostCapture), out var postCap))
             _settings.PostCaptureBehavior = postCap;
         _settings.HideWindowDuringCapture = ToggleHideWindow.IsChecked == true;
+        _settings.GameDndMode = ToggleGameDnd.IsChecked == true;
+        _settings.IncludeCursorInScreenshots = ToggleIncludeCursor.IsChecked == true;
+        _settings.PlayShutterSound = ToggleShutterSound.IsChecked == true;
 
         _settings.AutoCopyToClipboard = ToggleAutoCopy.IsChecked == true;
         _settings.AutoCopyAfterEdits = ToggleAutoCopyEdits.IsChecked == true;
         _settings.AutoSaveScreenshots = ToggleAutoSave.IsChecked == true;
+        _settings.OrganizeByYearMonth = ToggleOrganizeYearMonth.IsChecked == true;
         UpdateAutoSaveFolderState();
+        UpdateFileNamePreview();
+
+        _settings.WatermarkAutoApply = ToggleWatermarkAuto.IsChecked == true;
+        if (Enum.TryParse<WatermarkPosition>(GetSelectedTag(ComboWatermarkPos), out var wmPos))
+            _settings.WatermarkPosition = wmPos;
+        UpdateWatermarkCustomCoordsLabel();
+
+        _settings.AutoCleanupEnabled = ToggleAutoCleanup.IsChecked == true;
+        if (int.TryParse(GetSelectedTag(ComboAutoCleanupDays), out int cleanDays))
+            _settings.AutoCleanupDays = cleanDays;
+        _settings.AutoCleanupUseRecycleBin = ToggleAutoCleanupRecycle.IsChecked == true;
+        UpdateAutoCleanupState();
 
         _settings.AutoCheckUpdates = ToggleAutoCheckUpdates.IsChecked == true;
 
@@ -754,6 +866,8 @@ public partial class SettingsWindow : Window
             _settings.VideoCaptureBackend = vBackend;
         if (int.TryParse(GetSelectedTag(ComboVideoStartDelay), out int vDelay))
             _settings.VideoStartDelaySeconds = vDelay;
+        if (int.TryParse(GetSelectedTag(ComboVideoAutoStop), out int vAutoStop))
+            _settings.VideoAutoStopMinutes = vAutoStop;
         if (Enum.TryParse<VideoOutputFormat>(GetSelectedTag(ComboVideoFormat), out var vFmt))
             _settings.VideoFormat = vFmt;
         if (int.TryParse(GetSelectedTag(ComboVideoFps), out int vFps))
@@ -781,6 +895,24 @@ public partial class SettingsWindow : Window
         _settings.VideoShowStartToast = ToggleVideoShowStartToast.IsChecked == true;
         _settings.VideoShowToast = ToggleVideoShowToast.IsChecked == true;
         UpdateVideoAudioGroupState();
+
+        // Tray customization
+        if (Enum.TryParse<TrayLeftClickAction>(GetSelectedTag(ComboTrayLeftClick), out var trayClick))
+            _settings.TrayLeftClickAction = trayClick;
+        _settings.TrayShowHeader = ToggleTrayShowHeader.IsChecked == true;
+        _settings.TrayCompactMode = ToggleTrayCompact.IsChecked == true;
+        _settings.TrayShowNewSnip = ToggleTrayItemNewSnip.IsChecked == true;
+        _settings.TrayShowScrolling = ToggleTrayItemScrolling.IsChecked == true;
+        _settings.TrayShowRecordVideo = ToggleTrayItemRecordVideo.IsChecked == true;
+        _settings.TrayShowRepeatLast = ToggleTrayItemRepeatLast.IsChecked == true;
+        _settings.TrayShowRuler = ToggleTrayItemRuler.IsChecked == true;
+        _settings.TrayShowQrScan = ToggleTrayItemQrScan.IsChecked == true;
+        _settings.TrayShowDelay3 = ToggleTrayItemDelay3.IsChecked == true;
+        _settings.TrayShowDelay5 = ToggleTrayItemDelay5.IsChecked == true;
+        _settings.TrayShowHistory = ToggleTrayItemHistory.IsChecked == true;
+        _settings.TrayShowOpenApp = ToggleTrayItemOpenApp.IsChecked == true;
+        _settings.TrayShowOpenFolder = ToggleTrayItemOpenFolder.IsChecked == true;
+        _settings.TrayShowRestartAdmin = ToggleTrayItemRestartAdmin.IsChecked == true;
 
         _onSettingsChanged();
     }
@@ -872,6 +1004,39 @@ public partial class SettingsWindow : Window
         bool enabled = ToggleAutoSave.IsChecked == true;
         AutoSaveFolderCard.IsEnabled = enabled;
         AutoSaveFolderCard.Opacity = enabled ? 1.0 : 0.45;
+    }
+
+    private void UpdateLoupeHexSubPanels()
+    {
+        if (LoupeOnlySubPanel == null || HexOnlySubPanel == null || LoupeHexSharedPanel == null) return;
+        bool loupeOn = ToggleLoupe.IsChecked == true;
+        bool hexOn = ToggleHexPicker.IsChecked == true;
+        bool anyOn = loupeOn || hexOn;
+
+        LoupeOnlySubPanel.IsEnabled = loupeOn;
+        LoupeOnlySubPanel.Opacity = loupeOn ? 1.0 : 0.42;
+
+        HexOnlySubPanel.IsEnabled = hexOn;
+        HexOnlySubPanel.Opacity = hexOn ? 1.0 : 0.42;
+
+        LoupeHexSharedPanel.IsEnabled = anyOn;
+        LoupeHexSharedPanel.Opacity = anyOn ? 1.0 : 0.42;
+
+        if (LoupeModePreviewIcon != null && TxtLoupeModeStatus != null && LoupeModeBothBadge != null)
+        {
+            string iconKey = CaptureOverlayWindow.ResolveLoupeToolbarIconKey(loupeOn, hexOn);
+            if (TryFindResource(iconKey) is System.Windows.Media.Geometry geo)
+                LoupeModePreviewIcon.Data = geo;
+
+            LoupeModeBothBadge.Visibility = (loupeOn && hexOn) ? Visibility.Visible : Visibility.Collapsed;
+            TxtLoupeModeStatus.Text = (loupeOn, hexOn) switch
+            {
+                (true, true) => _loc["LoupeModeBoth"],
+                (true, false) => _loc["LoupeModeLoupeOnly"],
+                (false, true) => _loc["LoupeModeHexOnly"],
+                _ => _loc["LoupeModeOff"]
+            };
+        }
     }
 
     private void FormatChip_Click(object sender, RoutedEventArgs e)
@@ -1086,6 +1251,221 @@ public partial class SettingsWindow : Window
     private void BtnRestartAsAdmin_Click(object sender, RoutedEventArgs e)
     {
         _onRestartAsAdmin();
+    }
+
+    private void BtnPreviewTrayMenu_Click(object sender, RoutedEventArgs e)
+    {
+        _onPreviewTrayMenu?.Invoke();
+    }
+
+    private void BtnResetTray_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.ResetTrayToDefault();
+        LoadFromSettings();
+        _onSettingsChanged();
+    }
+
+    private void UpdateFileNamePreview()
+    {
+        if (TxtFileNamePreview == null) return;
+        string prefix = _settings.Language.Equals("en", StringComparison.OrdinalIgnoreCase) ? "Screenshot" : "Снимок экрана";
+        string sample = FileOrganizationService.FormatFileName(
+            _settings.FileNameTemplate, prefix, DateTime.Now, "Chrome", "Region", 1920, 1080);
+        string sub = _settings.OrganizeByYearMonth ? $"{DateTime.Now:yyyy-MM}\\" : "";
+        TxtFileNamePreview.Text = $"→ {sub}{sample}.png";
+    }
+
+    private void TxtFileNameTemplate_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isLoading) return;
+        _settings.FileNameTemplate = TxtFileNameTemplate.Text;
+        UpdateFileNamePreview();
+        _onSettingsChanged();
+    }
+
+    private void TxtWatermarkText_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isLoading) return;
+        _settings.WatermarkText = TxtWatermarkText.Text;
+        _onSettingsChanged();
+    }
+
+    private void BtnBrowseWatermarkLogo_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = _loc["SettingsWatermarkLogo"],
+            Filter = "PNG / Image (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            _settings.WatermarkImagePath = dlg.FileName;
+            TxtWatermarkLogo.Text = Path.GetFileName(dlg.FileName);
+            _onSettingsChanged();
+        }
+    }
+
+    private void BtnClearWatermarkLogo_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.WatermarkImagePath = "";
+        TxtWatermarkLogo.Text = _loc["WatermarkLogoNone"];
+        _onSettingsChanged();
+    }
+
+    private void SliderWatermarkOpacity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isLoading || !IsLoaded) return;
+        int pct = (int)Math.Round(e.NewValue);
+        _settings.WatermarkOpacity = Math.Clamp(pct, 10, 100);
+        if (TxtWatermarkOpacityVal != null)
+            TxtWatermarkOpacityVal.Text = $"{_settings.WatermarkOpacity}%";
+        _onSettingsChanged();
+    }
+
+    private void UpdateWatermarkCustomCoordsLabel()
+    {
+        if (TxtWatermarkCustomCoords == null) return;
+        if (_settings.WatermarkPosition == WatermarkPosition.Custom)
+        {
+            int px = (int)Math.Round(_settings.WatermarkCustomX * 100);
+            int py = (int)Math.Round(_settings.WatermarkCustomY * 100);
+            TxtWatermarkCustomCoords.Text = $"{_loc["KeyPosCustomSaved"]}: X {px}% • Y {py}%";
+            if (TryFindResource("AccentBrush") is System.Windows.Media.Brush ab)
+                TxtWatermarkCustomCoords.Foreground = ab;
+        }
+        else
+        {
+            TxtWatermarkCustomCoords.Text = _loc["WatermarkPickOnScreenHint"];
+            if (TryFindResource("TextSecondaryBrush") is System.Windows.Media.Brush sb)
+                TxtWatermarkCustomCoords.Foreground = sb;
+        }
+    }
+
+    private void BtnPickWatermarkPos_Click(object sender, RoutedEventArgs e)
+    {
+        Int32Rect targetMon = ScreenCaptureService.GetPrimaryMonitorPhysicalRect();
+        bool wasVisible = IsVisible;
+        Hide();
+        try
+        {
+            var picker = new KeystrokePositionPickerWindow(
+                targetMon,
+                _settings.WatermarkCustomX,
+                _settings.WatermarkCustomY,
+                _loc,
+                previewText: string.IsNullOrWhiteSpace(_settings.WatermarkText) ? "SnipTen" : _settings.WatermarkText.Trim(),
+                hintText: _loc["WatermarkPosPickerHint"],
+                previewOpacity: Math.Clamp(_settings.WatermarkOpacity, 10, 100) / 100.0,
+                previewLogoPath: _settings.WatermarkImagePath);
+
+            if (picker.ShowDialog() == true)
+            {
+                _settings.WatermarkCustomX = picker.SelectedX;
+                _settings.WatermarkCustomY = picker.SelectedY;
+                _settings.WatermarkPosition = WatermarkPosition.Custom;
+
+                _isLoading = true;
+                try
+                {
+                    SelectComboByTag(ComboWatermarkPos, WatermarkPosition.Custom.ToString());
+                }
+                finally
+                {
+                    _isLoading = false;
+                }
+
+                UpdateWatermarkCustomCoordsLabel();
+                _onSettingsChanged();
+            }
+        }
+        finally
+        {
+            if (wasVisible)
+            {
+                Show();
+                Activate();
+            }
+        }
+    }
+
+    private void UpdateAutoCleanupState()
+    {
+        if (AutoCleanupSubPanel == null) return;
+        bool on = ToggleAutoCleanup.IsChecked == true;
+        AutoCleanupSubPanel.IsEnabled = on;
+        AutoCleanupSubPanel.Opacity = on ? 1.0 : 0.45;
+    }
+
+    private async void BtnRunCleanupNow_Click(object sender, RoutedEventArgs e)
+    {
+        BtnRunCleanupNow.IsEnabled = false;
+        try
+        {
+            string shotDir = _settings.AutoSaveFolder;
+            string vidDir = _settings.VideoSaveFolder;
+            int days = _settings.AutoCleanupDays;
+            bool recycle = _settings.AutoCleanupUseRecycleBin;
+            var res = await Task.Run(() => FileOrganizationService.CleanupOldMediaFiles([shotDir, vidDir], days, recycle));
+            double mb = res.FreedBytes / (1024.0 * 1024.0);
+            TxtCleanupFeedback.Text = res.DeletedCount == 0
+                ? _loc["CleanupNothingFound"]
+                : string.Format(_loc["CleanupDeletedSummary"], res.DeletedCount, mb);
+        }
+        finally
+        {
+            BtnRunCleanupNow.IsEnabled = true;
+        }
+    }
+
+    private void BtnExportSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = _loc["SettingsExportBtn"],
+            Filter = "JSON (*.json)|*.json",
+            FileName = $"SnipTen-settings-{DateTime.Now:yyyy-MM-dd}.json",
+            AddExtension = true
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            try
+            {
+                _onExportSettings?.Invoke(dlg.FileName);
+                TxtBackupFeedback.Text = $"✓ {_loc["SettingsExportDone"]}";
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show(this, ex.Message, _loc["AppTitle"], MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+    }
+
+    private void BtnImportSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = _loc["SettingsImportBtn"],
+            Filter = "JSON (*.json)|*.json"
+        };
+        if (dlg.ShowDialog(this) == true && _onImportSettings != null)
+        {
+            var res = _onImportSettings(dlg.FileName);
+            if (res.Success)
+            {
+                _settings = res.Settings;
+                LoadFromSettings();
+                TxtBackupFeedback.Text = $"✓ {_loc["SettingsImportDone"]}";
+            }
+            else
+            {
+                System.Windows.MessageBox.Show(
+                    this,
+                    $"{_loc["SettingsImportError"]}: {res.Error}",
+                    _loc["AppTitle"],
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+        }
     }
 
     private void Window_PreviewKeyDown(object sender, WpfKeyEventArgs e)

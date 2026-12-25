@@ -1,8 +1,10 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using SnipTen.Native;
 using SnipTen.Services;
@@ -40,7 +42,11 @@ internal sealed class KeystrokePositionPickerWindow : Window
         Int32Rect monitorPhysicalBounds,
         double initialX,
         double initialY,
-        LocalizationService loc)
+        LocalizationService loc,
+        string? previewText = null,
+        string? hintText = null,
+        double previewOpacity = 1.0,
+        string? previewLogoPath = null)
     {
         _monitorPhys = monitorPhysicalBounds;
         SelectedX = Math.Clamp(initialX, 0.04, 0.96);
@@ -72,23 +78,54 @@ internal sealed class KeystrokePositionPickerWindow : Window
         _canvas.Children.Add(_guideH);
         _canvas.Children.Add(_guideV);
 
-        // Realistic draggable preview of the burned-in ASS keystroke badge
+        // Realistic draggable preview of the badge (keystroke or actual watermark with optional logo & opacity)
+        var badgeRow = new StackPanel { Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (!string.IsNullOrWhiteSpace(previewLogoPath) && File.Exists(previewLogoPath))
+        {
+            try
+            {
+                var logoBmp = new BitmapImage();
+                logoBmp.BeginInit();
+                logoBmp.CacheOption = BitmapCacheOption.OnLoad;
+                logoBmp.UriSource = new Uri(previewLogoPath, UriKind.Absolute);
+                logoBmp.EndInit();
+                logoBmp.Freeze();
+                badgeRow.Children.Add(new System.Windows.Controls.Image
+                {
+                    Source = logoBmp,
+                    MaxWidth = 28,
+                    MaxHeight = 28,
+                    Stretch = Stretch.Uniform,
+                    Margin = new Thickness(0, 0, string.IsNullOrWhiteSpace(previewText) ? 0 : 8, 0)
+                });
+            }
+            catch { }
+        }
+
+        string labelText = previewText ?? "Ctrl + Shift + V";
+        if (!string.IsNullOrEmpty(labelText) || badgeRow.Children.Count == 0)
+        {
+            badgeRow.Children.Add(new TextBlock
+            {
+                Text = string.IsNullOrEmpty(labelText) ? "SnipTen" : labelText,
+                Foreground = WpfBrushes.White,
+                FontFamily = new System.Windows.Media.FontFamily("Segoe UI"),
+                FontSize = 18,
+                FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+
         _previewPill = new Border
         {
             Background = new SolidColorBrush(MediaColor.FromArgb(0xE2, 0x16, 0x18, 0x20)),
             BorderBrush = new SolidColorBrush(MediaColor.FromRgb(0x60, 0xCD, 0xFF)),
             BorderThickness = new Thickness(1.6),
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(18, 9, 18, 9),
+            Padding = new Thickness(16, 8, 16, 8),
+            Opacity = Math.Clamp(previewOpacity, 0.20, 1.0),
             Cursor = WpfCursors.SizeAll,
-            Child = new TextBlock
-            {
-                Text = "Ctrl + Shift + V",
-                Foreground = WpfBrushes.White,
-                FontFamily = new System.Windows.Media.FontFamily("Segoe UI"),
-                FontSize = 18,
-                FontWeight = FontWeights.Bold
-            }
+            Child = badgeRow
         };
         _canvas.Children.Add(_previewPill);
 
@@ -109,7 +146,7 @@ internal sealed class KeystrokePositionPickerWindow : Window
         var barRow = new StackPanel { Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         barRow.Children.Add(new TextBlock
         {
-            Text = loc["KeyPosPickerHint"],
+            Text = string.IsNullOrWhiteSpace(hintText) ? loc["KeyPosPickerHint"] : hintText,
             Foreground = WpfBrushes.White,
             FontSize = 13,
             VerticalAlignment = VerticalAlignment.Center,

@@ -19,6 +19,7 @@ internal sealed class VirtualScreenSnapshot
     public int VirtualWidth { get; init; }
     public int VirtualHeight { get; init; }
     public NativeMethods.RECT ActiveMonitorBounds { get; init; }
+    public string ForegroundAppName { get; init; } = "Desktop";
 
     public List<WindowCandidate> Windows
     {
@@ -130,12 +131,13 @@ public static class ScreenCaptureService
     /// opens the frozen capture overlay immediately without multi-buffer lag.
     /// Window enumeration is deferred unless needed immediately (Window capture mode).
     /// </summary>
-    internal static VirtualScreenSnapshot CaptureVirtualScreen(bool enumerateWindowsImmediately = false)
+    internal static VirtualScreenSnapshot CaptureVirtualScreen(bool enumerateWindowsImmediately = false, bool includeCursor = false)
     {
         int vLeft = NativeMethods.GetSystemMetrics(NativeMethods.SM_XVIRTUALSCREEN);
         int vTop = NativeMethods.GetSystemMetrics(NativeMethods.SM_YVIRTUALSCREEN);
         int vWidth = NativeMethods.GetSystemMetrics(NativeMethods.SM_CXVIRTUALSCREEN);
         int vHeight = NativeMethods.GetSystemMetrics(NativeMethods.SM_CYVIRTUALSCREEN);
+        string fgApp = NativeMethods.GetForegroundProcessFriendlyName();
 
         var virtualRect = new NativeMethods.RECT
         {
@@ -191,6 +193,9 @@ public static class ScreenCaptureService
                     NativeMethods.BitBlt(memDc, 0, 0, vWidth, vHeight, screenDc, vLeft, vTop, NativeMethods.SRCCOPY);
                 }
 
+                if (includeCursor)
+                    DrawMouseCursorOnDc(memDc, vLeft, vTop);
+
                 // Force opaque alpha channel in-place (GDI leaves alpha byte 0 on some pixels) and wrap in a single copy
                 int stride = vWidth * 4;
                 int byteCount = stride * vHeight;
@@ -214,6 +219,9 @@ public static class ScreenCaptureService
                     NativeMethods.BitBlt(memDc, 0, 0, vWidth, vHeight, screenDc, vLeft, vTop, NativeMethods.SRCCOPY);
                 }
 
+                if (includeCursor)
+                    DrawMouseCursorOnDc(memDc, vLeft, vTop);
+
                 var source = Imaging.CreateBitmapSourceFromHBitmap(
                     hBitmap, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
                 captured = NormalizeTo96DpiBgra32(source);
@@ -227,6 +235,7 @@ public static class ScreenCaptureService
                 VirtualWidth = vWidth,
                 VirtualHeight = vHeight,
                 ActiveMonitorBounds = activeMonitorBounds,
+                ForegroundAppName = fgApp,
                 Windows = windows!
             };
         }
@@ -240,6 +249,101 @@ public static class ScreenCaptureService
                 NativeMethods.DeleteDC(memDc);
             NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
         }
+    }
+
+    public static BitmapSource CapturePhysicalRectBitmap(Int32Rect physRect, bool includeCursor = false)
+    {
+        int w = Math.Max(4, physRect.Width);
+        int h = Math.Max(4, physRect.Height);
+        var screenDc = NativeMethods.GetDC(IntPtr.Zero);
+        if (screenDc == IntPtr.Zero)
+            throw new InvalidOperationException("Failed to acquire screen device context.");
+
+        IntPtr memDc = IntPtr.Zero;
+        IntPtr hBitmap = IntPtr.Zero;
+        IntPtr oldObj = IntPtr.Zero;
+        try
+        {
+            memDc = NativeMethods.CreateCompatibleDC(screenDc);
+            var bmi = new NativeMethods.BITMAPINFO
+            {
+                bmiHeader = new NativeMethods.BITMAPINFOHEADER
+                {
+                    biSize = (uint)Marshal.SizeOf<NativeMethods.BITMAPINFOHEADER>(),
+                    biWidth = w,
+                    biHeight = -h,
+                    biPlanes = 1,
+                    biBitCount = 32,
+                    biCompression = 0
+                }
+            };
+
+            hBitmap = NativeMethods.CreateDIBSection(memDc, ref bmi, NativeMethods.DIB_RGB_COLORS, out IntPtr bitsPtr, IntPtr.Zero, 0);
+            if (hBitmap != IntPtr.Zero && bitsPtr != IntPtr.Zero)
+            {
+                oldObj = NativeMethods.SelectObject(memDc, hBitmap);
+                if (!NativeMethods.BitBlt(memDc, 0, 0, w, h, screenDc, physRect.X, physRect.Y, NativeMethods.SRCCOPY | NativeMethods.CAPTUREBLT))
+                    NativeMethods.BitBlt(memDc, 0, 0, w, h, screenDc, physRect.X, physRect.Y, NativeMethods.SRCCOPY);
+
+                if (includeCursor)
+                    DrawMouseCursorOnDc(memDc, physRect.X, physRect.Y);
+
+                int stride = w * 4;
+                int byteCount = stride * h;
+                unsafe
+                {
+                    byte* p = (byte*)bitsPtr;
+                    for (int i = 3; i < byteCount; i += 4)
+                        p[i] = 255;
+                }
+
+                var bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, bitsPtr, byteCount, stride);
+                bmp.Freeze();
+                return bmp;
+            }
+
+            hBitmap = NativeMethods.CreateCompatibleBitmap(screenDc, w, h);
+            oldObj = NativeMethods.SelectObject(memDc, hBitmap);
+            NativeMethods.BitBlt(memDc, 0, 0, w, h, screenDc, physRect.X, physRect.Y, NativeMethods.SRCCOPY);
+            if (includeCursor)
+                DrawMouseCursorOnDc(memDc, physRect.X, physRect.Y);
+            var src = Imaging.CreateBitmapSourceFromHBitmap(hBitmap, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            return NormalizeTo96DpiBgra32(src);
+        }
+        finally
+        {
+            if (oldObj != IntPtr.Zero && memDc != IntPtr.Zero) NativeMethods.SelectObject(memDc, oldObj);
+            if (hBitmap != IntPtr.Zero) NativeMethods.DeleteObject(hBitmap);
+            if (memDc != IntPtr.Zero) NativeMethods.DeleteDC(memDc);
+            NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
+        }
+    }
+
+    private static void DrawMouseCursorOnDc(IntPtr destDc, int originX, int originY)
+    {
+        try
+        {
+            var ci = new NativeMethods.CURSORINFO { cbSize = Marshal.SizeOf<NativeMethods.CURSORINFO>() };
+            if (!NativeMethods.GetCursorInfo(ref ci) ||
+                (ci.flags & NativeMethods.CURSOR_SHOWING) == 0 ||
+                ci.hCursor == IntPtr.Zero)
+            {
+                return;
+            }
+
+            int drawX = ci.ptScreenPos.X - originX;
+            int drawY = ci.ptScreenPos.Y - originY;
+            if (NativeMethods.GetIconInfo(ci.hCursor, out var ii))
+            {
+                drawX -= ii.xHotspot;
+                drawY -= ii.yHotspot;
+                if (ii.hbmColor != IntPtr.Zero) NativeMethods.DeleteObject(ii.hbmColor);
+                if (ii.hbmMask != IntPtr.Zero) NativeMethods.DeleteObject(ii.hbmMask);
+            }
+
+            NativeMethods.DrawIconEx(destDc, drawX, drawY, ci.hCursor, 0, 0, 0, IntPtr.Zero, NativeMethods.DI_NORMAL);
+        }
+        catch { }
     }
 
     public static BitmapSource NormalizeTo96DpiBgra32(BitmapSource source)

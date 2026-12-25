@@ -14,6 +14,8 @@ public sealed class GlobalKeyboardHook : IDisposable
     private const int HotkeyIdRuler = 0x5104;
     private const int HotkeyIdQr = 0x5105;
     private const int HotkeyIdVideo = 0x5106;
+    private const int HotkeyIdVideoPause = 0x5107;
+    private const int HotkeyIdScrolling = 0x5108;
 
     private readonly Dispatcher _dispatcher;
     private readonly NativeMethods.LowLevelKeyboardProc _proc;
@@ -39,6 +41,8 @@ public sealed class GlobalKeyboardHook : IDisposable
     public HotkeyBinding? CustomRulerHotkey { get; set; }
     public HotkeyBinding? CustomQrHotkey { get; set; }
     public HotkeyBinding? CustomVideoHotkey { get; set; }
+    public HotkeyBinding? CustomVideoPauseHotkey { get; set; }
+    public HotkeyBinding? CustomScrollingHotkey { get; set; }
     public bool IsSuppressed { get; set; }
     /// <summary>
     /// Optional lightweight keystroke label callback active ONLY during video recording when "Show keystrokes" is enabled.
@@ -51,6 +55,8 @@ public sealed class GlobalKeyboardHook : IDisposable
     public event Action? RulerTriggered;
     public event Action? QrScanTriggered;
     public event Action? VideoRecordTriggered;
+    public event Action? VideoPauseResumeTriggered;
+    public event Action? ScrollingCaptureTriggered;
 
     public GlobalKeyboardHook(Dispatcher dispatcher)
     {
@@ -66,6 +72,8 @@ public sealed class GlobalKeyboardHook : IDisposable
         CustomRulerHotkey = settings.CustomRulerHotkey?.Clone();
         CustomQrHotkey = settings.CustomQrHotkey?.Clone();
         CustomVideoHotkey = settings.CustomVideoHotkey?.Clone();
+        CustomVideoPauseHotkey = settings.CustomVideoPauseHotkey?.Clone();
+        CustomScrollingHotkey = settings.CustomScrollingHotkey?.Clone();
         SyncKernelHotkeys();
     }
 
@@ -154,6 +162,8 @@ public sealed class GlobalKeyboardHook : IDisposable
             RegisterBindingIfValid(hwnd, HotkeyIdRuler, CustomRulerHotkey);
             RegisterBindingIfValid(hwnd, HotkeyIdQr, CustomQrHotkey);
             RegisterBindingIfValid(hwnd, HotkeyIdVideo, CustomVideoHotkey);
+            RegisterBindingIfValid(hwnd, HotkeyIdVideoPause, CustomVideoPauseHotkey);
+            RegisterBindingIfValid(hwnd, HotkeyIdScrolling, CustomScrollingHotkey);
         }
 
         if (_dispatcher.CheckAccess()) Sync();
@@ -217,6 +227,8 @@ public sealed class GlobalKeyboardHook : IDisposable
                 HotkeyIdRuler => () => RulerTriggered?.Invoke(),
                 HotkeyIdQr => () => QrScanTriggered?.Invoke(),
                 HotkeyIdVideo => () => VideoRecordTriggered?.Invoke(),
+                HotkeyIdVideoPause => () => VideoPauseResumeTriggered?.Invoke(),
+                HotkeyIdScrolling => () => ScrollingCaptureTriggered?.Invoke(),
                 _ => null
             };
 
@@ -330,6 +342,12 @@ public sealed class GlobalKeyboardHook : IDisposable
 
                     if (CustomVideoHotkey?.Matches(vk, ctrl, shift, alt, win) == true)
                         return TriggerAction(() => VideoRecordTriggered?.Invoke());
+
+                    if (CustomVideoPauseHotkey?.Matches(vk, ctrl, shift, alt, win) == true)
+                        return TriggerAction(() => VideoPauseResumeTriggered?.Invoke());
+
+                    if (CustomScrollingHotkey?.Matches(vk, ctrl, shift, alt, win) == true)
+                        return TriggerAction(() => ScrollingCaptureTriggered?.Invoke());
 
                     if (CustomCaptureHotkey?.Matches(vk, ctrl, shift, alt, win) == true)
                         return TriggerAction(() => HotkeyTriggered?.Invoke());

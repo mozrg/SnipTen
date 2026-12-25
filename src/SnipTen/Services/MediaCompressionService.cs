@@ -12,6 +12,31 @@ public sealed record VideoClipSegment(double Start, double End)
     public double Duration => Math.Max(0, End - Start);
 }
 
+public sealed record VideoCropRect(int X, int Y, int Width, int Height)
+{
+    public static VideoCropRect? ClampToEven(int x, int y, int width, int height, int sourceWidth, int sourceHeight)
+    {
+        if (sourceWidth < 16 || sourceHeight < 16) return null;
+        int cx = Math.Clamp(x & ~1, 0, Math.Max(0, sourceWidth - 16));
+        int cy = Math.Clamp(y & ~1, 0, Math.Max(0, sourceHeight - 16));
+        int maxW = (sourceWidth - cx) & ~1;
+        int maxH = (sourceHeight - cy) & ~1;
+        int cw = Math.Clamp(width & ~1, 16, Math.Max(16, maxW));
+        int ch = Math.Clamp(height & ~1, 16, Math.Max(16, maxH));
+        if (cx == 0 && cy == 0 && cw >= (sourceWidth & ~1) && ch >= (sourceHeight & ~1))
+            return null; // Full frame -> no crop needed
+        return new VideoCropRect(cx, cy, cw, ch);
+    }
+}
+
+public sealed record VideoEditExportOptions(
+    IReadOnlyList<VideoClipSegment> Segments,
+    bool HasAudio,
+    bool FastStreamCopy,
+    VideoCropRect? Crop = null,
+    double Speed = 1.0,
+    bool MuteAudio = false);
+
 public sealed record MediaProcessResult(
     bool Success,
     string? OutputPath,
@@ -461,18 +486,60 @@ public static partial class MediaCompressionService
         bool hasAudio,
         bool isGif)
     {
-        var sb = new System.Text.StringBuilder();
-        var concatInputs = new System.Text.StringBuilder();
+        return BuildEditedFilterComplex(segments, hasAudio, isGif, crop: null, speed: 1.0, muteAudio: false);
+    }
 
+    /// <summary>
+    /// Builds an FFmpeg filter_complex graph supporting multi-segment cuts, spatial crop, playback speed (0.5x..2x),
+    /// and audio mute with frame-accurate sync.
+    /// </summary>
+    public static string BuildEditedFilterComplex(
+        IReadOnlyList<VideoClipSegment> segments,
+        bool hasAudio,
+        bool isGif,
+        VideoCropRect? crop = null,
+        double speed = 1.0,
+        bool muteAudio = false)
+    {
+        double spd = Math.Clamp(speed, 0.5, 2.0);
+        bool hasSpeed = Math.Abs(spd - 1.0) > 0.01;
+        string spdStr = spd.ToString("0.###", CultureInfo.InvariantCulture);
+        bool keepAudio = hasAudio && !isGif && !muteAudio;
+        string cropPart = crop != null
+            ? $",crop={crop.Width}:{crop.Height}:{crop.X}:{crop.Y}"
+            : "";
+        string speedVideoPart = hasSpeed ? $",setpts=PTS/{spdStr}" : "";
+        string speedAudioPart = hasSpeed ? $",atempo={spdStr}" : "";
+
+        var sb = new System.Text.StringBuilder();
+
+        if (segments.Count == 1)
+        {
+            string s = Math.Max(0, segments[0].Start).ToString("0.###", CultureInfo.InvariantCulture);
+            string e = Math.Max(segments[0].Start + 0.1, segments[0].End).ToString("0.###", CultureInfo.InvariantCulture);
+            string vLabel = isGif ? "[vcat]" : "[vout]";
+            sb.Append($"[0:v]trim=start={s}:end={e},setpts=PTS-STARTPTS{cropPart}{speedVideoPart}{vLabel}");
+            if (keepAudio)
+            {
+                sb.Append($";[0:a]atrim=start={s}:end={e},asetpts=PTS-STARTPTS{speedAudioPart}[aout]");
+            }
+            if (isGif)
+            {
+                sb.Append(";[vcat]split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3[vout]");
+            }
+            return sb.ToString();
+        }
+
+        var concatInputs = new System.Text.StringBuilder();
         for (int i = 0; i < segments.Count; i++)
         {
             string s = Math.Max(0, segments[i].Start).ToString("0.###", CultureInfo.InvariantCulture);
             string e = Math.Max(segments[i].Start + 0.1, segments[i].End).ToString("0.###", CultureInfo.InvariantCulture);
 
-            sb.Append($"[0:v]trim=start={s}:end={e},setpts=PTS-STARTPTS[v{i}];");
-            if (hasAudio && !isGif)
+            sb.Append($"[0:v]trim=start={s}:end={e},setpts=PTS-STARTPTS{cropPart}{speedVideoPart}[v{i}];");
+            if (keepAudio)
             {
-                sb.Append($"[0:a]atrim=start={s}:end={e},asetpts=PTS-STARTPTS[a{i}];");
+                sb.Append($"[0:a]atrim=start={s}:end={e},asetpts=PTS-STARTPTS{speedAudioPart}[a{i}];");
                 concatInputs.Append($"[v{i}][a{i}]");
             }
             else
@@ -486,7 +553,7 @@ public static partial class MediaCompressionService
             sb.Append($"{concatInputs}concat=n={segments.Count}:v=1:a=0[vcat];");
             sb.Append("[vcat]split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3[vout]");
         }
-        else if (hasAudio)
+        else if (keepAudio)
         {
             sb.Append($"{concatInputs}concat=n={segments.Count}:v=1:a=1[vout][aout]");
         }
@@ -499,10 +566,69 @@ public static partial class MediaCompressionService
     }
 
     /// <summary>
+    /// Extracts a single full-resolution PNG frame at the exact timestamp (honoring optional crop) for saving or editing.
+    /// </summary>
+    public static async Task<BitmapSource?> ExtractExactFrameAsync(
+        string verifiedFfmpegPath,
+        string videoPath,
+        double seconds,
+        VideoCropRect? crop = null,
+        CancellationToken ct = default)
+    {
+        if (!File.Exists(verifiedFfmpegPath) || !File.Exists(videoPath))
+            return null;
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = verifiedFfmpegPath,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+
+        var args = new List<string>
+        {
+            "-hide_banner", "-loglevel", "error",
+            "-ss", Math.Max(0, seconds).ToString("0.###", CultureInfo.InvariantCulture),
+            "-i", videoPath,
+            "-an", "-sn",
+            "-frames:v", "1"
+        };
+        if (crop != null)
+            args.AddRange(["-vf", $"crop={crop.Width}:{crop.Height}:{crop.X}:{crop.Y}"]);
+        args.AddRange(["-f", "image2pipe", "-vcodec", "png", "pipe:1"]);
+
+        foreach (string a in args)
+            psi.ArgumentList.Add(a);
+
+        using var proc = new Process { StartInfo = psi };
+        proc.Start();
+        using var reg = ct.Register(() => { try { if (!proc.HasExited) proc.Kill(); } catch { } });
+
+        using var ms = new MemoryStream();
+        var copyTask = proc.StandardOutput.BaseStream.CopyToAsync(ms, ct);
+        var errTask = proc.StandardError.ReadToEndAsync(ct);
+        await Task.WhenAll(copyTask, errTask);
+        await proc.WaitForExitAsync(ct);
+
+        if (ms.Length < 64) return null;
+        ms.Position = 0;
+
+        var bmp = new BitmapImage();
+        bmp.BeginInit();
+        bmp.CacheOption = BitmapCacheOption.OnLoad;
+        bmp.StreamSource = ms;
+        bmp.EndInit();
+        bmp.Freeze();
+        return ScreenCaptureService.NormalizeTo96DpiBgra32(bmp);
+    }
+
+    /// <summary>
     /// Exports either a single trimmed segment (fast copy or re-encode) or multiple kept NLE segments
     /// cleanly stitched together (removing deleted middle sections frame-accurately).
     /// </summary>
-    public static async Task<MediaProcessResult> ExportEditedVideoAsync(
+    public static Task<MediaProcessResult> ExportEditedVideoAsync(
         string verifiedFfmpegPath,
         string inputPath,
         IReadOnlyList<VideoClipSegment> segments,
@@ -512,29 +638,52 @@ public static partial class MediaCompressionService
         IProgress<double>? progress = null,
         CancellationToken ct = default)
     {
-        var valid = segments
+        return ExportEditedVideoAsync(
+            verifiedFfmpegPath,
+            inputPath,
+            new VideoEditExportOptions(segments, hasAudio, fastStreamCopy),
+            outputPath,
+            progress,
+            ct);
+    }
+
+    public static async Task<MediaProcessResult> ExportEditedVideoAsync(
+        string verifiedFfmpegPath,
+        string inputPath,
+        VideoEditExportOptions options,
+        string outputPath,
+        IProgress<double>? progress = null,
+        CancellationToken ct = default)
+    {
+        // Preserve exact user-arranged montage clip order (never re-sort by Start!)
+        var valid = options.Segments
             .Where(s => s.End - s.Start >= 0.15)
-            .OrderBy(s => s.Start)
             .ToList();
 
         if (valid.Count == 0)
             return new MediaProcessResult(false, null, 0, 0, "NO_SEGMENTS");
 
-        if (valid.Count == 1)
+        double speed = Math.Clamp(options.Speed, 0.5, 2.0);
+        bool hasSpeed = Math.Abs(speed - 1.0) > 0.01;
+        bool hasCrop = options.Crop != null;
+        string ext = Path.GetExtension(outputPath).ToLowerInvariant();
+        bool isGif = ext == ".gif";
+        bool isWebm = ext == ".webm";
+
+        // Ultra-fast stream copy is safe ONLY for single-segment cuts without spatial crop, speed change, or mute
+        if (valid.Count == 1 && !hasCrop && !hasSpeed && !options.MuteAudio && !isGif && options.FastStreamCopy)
         {
             return await TrimVideoAsync(
                 verifiedFfmpegPath, inputPath, valid[0].Start, valid[0].End,
-                fastStreamCopy, outputPath, progress, ct);
+                fastStreamCopy: true, outputPath, progress, ct);
         }
 
         if (!File.Exists(inputPath))
             return new MediaProcessResult(false, null, 0, 0, "FILE_NOT_FOUND");
 
         long origBytes = new FileInfo(inputPath).Length;
-        double totalDuration = Math.Max(0.2, valid.Sum(s => s.Duration));
-        string ext = Path.GetExtension(outputPath).ToLowerInvariant();
-        bool isGif = ext == ".gif";
-        bool isWebm = ext == ".webm";
+        double totalDuration = Math.Max(0.2, valid.Sum(s => s.Duration) / speed);
+        bool keepAudio = options.HasAudio && !isGif && !options.MuteAudio;
 
         try
         {
@@ -542,7 +691,7 @@ public static partial class MediaCompressionService
             if (!string.IsNullOrEmpty(outDir))
                 Directory.CreateDirectory(outDir);
 
-            string filterComplex = BuildMultiSegmentFilterComplex(valid, hasAudio, isGif);
+            string filterComplex = BuildEditedFilterComplex(valid, options.HasAudio, isGif, options.Crop, speed, options.MuteAudio);
             var args = new List<string>
             {
                 "-y", "-hide_banner", "-loglevel", "info",
@@ -557,16 +706,18 @@ public static partial class MediaCompressionService
             }
             else if (isWebm)
             {
-                if (hasAudio) args.AddRange(["-map", "[aout]"]);
+                if (keepAudio) args.AddRange(["-map", "[aout]"]);
+                else args.Add("-an");
                 args.AddRange(["-c:v", "libvpx", "-b:v", "4M", "-crf", "20", "-deadline", "realtime", "-cpu-used", "5"]);
-                if (hasAudio) args.AddRange(["-c:a", "libopus", "-b:a", "192k"]);
+                if (keepAudio) args.AddRange(["-c:a", "libopus", "-b:a", "192k"]);
                 args.Add(outputPath);
             }
             else
             {
-                if (hasAudio) args.AddRange(["-map", "[aout]"]);
+                if (keepAudio) args.AddRange(["-map", "[aout]"]);
+                else args.Add("-an");
                 args.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]);
-                if (hasAudio) args.AddRange(["-c:a", "aac", "-b:a", "192k"]);
+                if (keepAudio) args.AddRange(["-c:a", "aac", "-b:a", "192k"]);
                 args.AddRange(["-movflags", "+faststart", outputPath]);
             }
 

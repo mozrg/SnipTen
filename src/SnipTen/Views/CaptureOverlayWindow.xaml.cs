@@ -36,7 +36,8 @@ internal enum CaptureOverlayOutcome
     QuickOcr,
     QuickQr,
     StartVideoRecording,
-    InstallVideoAddon
+    InstallVideoAddon,
+    StartScrollingCapture
 }
 
 public partial class CaptureOverlayWindow : Window
@@ -52,6 +53,7 @@ public partial class CaptureOverlayWindow : Window
         Highlighter,
         Text,
         Blur,
+        Spotlight,
         StepMarker
     }
 
@@ -71,7 +73,7 @@ public partial class CaptureOverlayWindow : Window
 
     private sealed record RulerMeasurement(WpfPoint StartPhysical, WpfPoint EndPhysical);
 
-    private static readonly int[] LoupeGridSteps = [5, 7, 9, 11, 15, 19, 25];
+    public static readonly int[] LoupeGridSteps = [5, 7, 9, 11, 15, 19, 25, 33, 45, 65, 89, 111];
 
     private static readonly string[] QuickPaletteHex =
     [
@@ -90,10 +92,13 @@ public partial class CaptureOverlayWindow : Window
 
     private CaptureMode _activeMode;
     private bool _quickMarkupEnabled;
-    private bool _loupeEnabled;
+    private bool _loupeZoomActive;
+    private bool _hexPickerActive;
+    private bool _loupeEnabled; // True when either Loupe Zoom or HEX Picker is active for this session
     private int _loupeGridSize = 11;
     private WriteableBitmap _loupeBitmap;
     private byte[] _loupeBuffer;
+    private byte[] _loupeTempBuffer;
     private string _currentHexColor = "#000000";
     private long _hexCopiedToastUntilTick;
     private string? _loupeCustomToastText;
@@ -124,6 +129,7 @@ public partial class CaptureOverlayWindow : Window
     private StrokeAnnotation? _activeInlineStroke;
     private ShapeAnnotation? _activeInlineShape;
     private RedactionAnnotation? _activeInlineRedaction;
+    private SpotlightAnnotation? _activeInlineSpotlight;
     private SelectionHandle _resizeHandle = SelectionHandle.None;
     private WpfPoint _resizeStartPhysical;
     private Int32Rect _resizeOrigSelection;
@@ -134,6 +140,7 @@ public partial class CaptureOverlayWindow : Window
     public BitmapSource? CapturedImage { get; private set; }
     public SavedRegion? CapturedRegion { get; private set; }
     public Int32Rect VideoPhysicalRect { get; private set; }
+    public Int32Rect ScrollingPhysicalRect { get; private set; }
     public List<AnnotationItem> InlineAnnotations => _inlineAnnotations.Select(a => a.Clone()).ToList();
     public CaptureMode UsedCaptureMode => _activeMode;
     public bool QuickMarkupUsed => _quickMarkupEnabled;
@@ -166,6 +173,7 @@ public partial class CaptureOverlayWindow : Window
         _loupeGridSize = SnapToValidLoupeGrid(settings.LoupeGridSize);
         _loupeBitmap = new WriteableBitmap(_loupeGridSize, _loupeGridSize, 96, 96, PixelFormats.Bgra32, null);
         _loupeBuffer = new byte[_loupeGridSize * _loupeGridSize * 4];
+        _loupeTempBuffer = new byte[_loupeGridSize * _loupeGridSize * 4];
 
         try
         {
@@ -188,7 +196,10 @@ public partial class CaptureOverlayWindow : Window
         UpdateLoupeCrosshairLayout();
 
         LoupeHintText.Text = loc["OverlayLoupeHint"];
-        _loupeEnabled = settings.ShowMagnifierLoupe;
+        _loupeZoomActive = settings.ShowMagnifierLoupe;
+        _hexPickerActive = settings.ShowHexColorPicker;
+        _loupeEnabled = _loupeZoomActive || _hexPickerActive;
+        ApplyLoupeCardVisibilityLayout();
         BtnToggleLoupe.IsChecked = _loupeEnabled;
         BtnToggleQuickMarkup.IsChecked = _quickMarkupEnabled;
         QBtnAutoRedact.Visibility = settings.AutoRedactPersonalDataEnabled ? Visibility.Visible : Visibility.Collapsed;
@@ -230,7 +241,7 @@ public partial class CaptureOverlayWindow : Window
         };
     }
 
-    private static int SnapToValidLoupeGrid(int requested)
+    public static int SnapToValidLoupeGrid(int requested)
     {
         int best = 11;
         int bestDist = int.MaxValue;
@@ -246,28 +257,54 @@ public partial class CaptureOverlayWindow : Window
         return best;
     }
 
+    public static string FormatLoupeZoomLabel(int gridSize)
+    {
+        const double viewSize = 132.0;
+        double ratio = viewSize / Math.Clamp(gridSize, 5, 111);
+        if (ratio < 1.95)
+        {
+            double roundedTenths = Math.Round(ratio, 1, MidpointRounding.AwayFromZero);
+            return $"{roundedTenths.ToString("0.#", CultureInfo.InvariantCulture)}×";
+        }
+        int whole = Math.Max(2, (int)Math.Round(ratio, MidpointRounding.AwayFromZero));
+        return $"{whole}×";
+    }
+
+    public static string ResolveLoupeToolbarIconKey(bool loupeActive, bool hexActive)
+    {
+        if (loupeActive && !hexActive) return "IconLoupe";
+        if (!loupeActive && hexActive) return "IconEyedropper";
+        return "IconLoupeHex";
+    }
+
     private void UpdateLoupeCrosshairLayout()
     {
         const double viewSize = 132.0;
         double cell = viewSize / _loupeGridSize;
         double half = viewSize * 0.5;
-        double inner = cell * 0.5;
+        double boxSize = Math.Max(5.0, cell);
+        double inner = boxSize * 0.5;
 
-        LoupeCenterBox.Width = Math.Max(4, cell);
-        LoupeCenterBox.Height = Math.Max(4, cell);
+        LoupeCenterBox.Width = boxSize;
+        LoupeCenterBox.Height = boxSize;
+        LoupeCenterBox.BorderThickness = new Thickness(cell >= 6.0 ? 1.5 : 1.0);
 
         LoupeLineTop.X1 = half; LoupeLineTop.X2 = half; LoupeLineTop.Y1 = 0; LoupeLineTop.Y2 = Math.Max(0, half - inner);
         LoupeLineBot.X1 = half; LoupeLineBot.X2 = half; LoupeLineBot.Y1 = Math.Min(viewSize, half + inner); LoupeLineBot.Y2 = viewSize;
         LoupeLineLeft.Y1 = half; LoupeLineLeft.Y2 = half; LoupeLineLeft.X1 = 0; LoupeLineLeft.X2 = Math.Max(0, half - inner);
         LoupeLineRight.Y1 = half; LoupeLineRight.Y2 = half; LoupeLineRight.X1 = Math.Min(viewSize, half + inner); LoupeLineRight.X2 = viewSize;
 
-        int zoomFactor = Math.Max(1, (int)Math.Round(viewSize / _loupeGridSize));
-        LoupeZoomBadge.Text = $"{zoomFactor}×";
+        // Smooth sampling at ultra-wide zoom-out (1.2x / 1.5x) avoids jagged text; NearestNeighbor keeps 2x..26x pixel-crisp
+        RenderOptions.SetBitmapScalingMode(
+            LoupeImage,
+            _loupeGridSize >= 89 ? BitmapScalingMode.HighQuality : BitmapScalingMode.NearestNeighbor);
+
+        LoupeZoomBadge.Text = FormatLoupeZoomLabel(_loupeGridSize);
     }
 
     private void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (!_loupeEnabled || _isMarkupStage) return;
+        if (!_loupeEnabled || !_loupeZoomActive || _isMarkupStage) return;
 
         int idx = Array.IndexOf(LoupeGridSteps, _loupeGridSize);
         if (idx < 0) idx = 3;
@@ -283,6 +320,7 @@ public partial class CaptureOverlayWindow : Window
             _settings.LoupeGridSize = _loupeGridSize;
             _loupeBitmap = new WriteableBitmap(_loupeGridSize, _loupeGridSize, 96, 96, PixelFormats.Bgra32, null);
             _loupeBuffer = new byte[_loupeGridSize * _loupeGridSize * 4];
+            _loupeTempBuffer = new byte[_loupeGridSize * _loupeGridSize * 4];
             LoupeImage.Source = _loupeBitmap;
             UpdateLoupeCrosshairLayout();
             UpdateLoupeAtCursor();
@@ -458,6 +496,7 @@ public partial class CaptureOverlayWindow : Window
         BtnModeFullscreen.IsChecked = !_videoSelectMode && mode == CaptureMode.Fullscreen;
         BtnModeFreeform.IsChecked = !_videoSelectMode && mode == CaptureMode.Freeform;
         BtnModeRuler.IsChecked = !_videoSelectMode && mode == CaptureMode.Ruler;
+        BtnModeScrolling.IsChecked = !_videoSelectMode && mode == CaptureMode.Scrolling;
         BtnModeVideo.IsChecked = _videoSelectMode;
 
         HintText.Text = _directQrMode
@@ -471,12 +510,13 @@ public partial class CaptureOverlayWindow : Window
                     CaptureMode.Fullscreen => _loc["OverlayHintFullscreen"],
                     CaptureMode.Freeform => _loc["OverlayHintFreeform"],
                     CaptureMode.Ruler => _loc["OverlayHintRuler"],
+                    CaptureMode.Scrolling => _loc["OverlayHintScrolling"],
                     _ => _loc["OverlayHintRect"]
                 };
         HintPill.Visibility = Visibility.Visible;
         Cursor = mode == CaptureMode.Window ? WpfCursors.Hand : WpfCursors.Cross;
 
-        if (notifyChange && !_directQrMode && mode != CaptureMode.Ruler)
+        if (notifyChange && !_directQrMode && mode is not (CaptureMode.Ruler or CaptureMode.Scrolling))
             ModeOrQuickMarkupChanged?.Invoke(_activeMode, _quickMarkupEnabled);
 
         if (mode == CaptureMode.Fullscreen && triggerFullscreenImmediately && !_directQrMode)
@@ -508,6 +548,7 @@ public partial class CaptureOverlayWindow : Window
         _activeInlineStroke = null;
         _activeInlineShape = null;
         _activeInlineRedaction = null;
+        _activeInlineSpotlight = null;
         _resizeHandle = SelectionHandle.None;
         CancelQuickTextEdit();
 
@@ -533,6 +574,7 @@ public partial class CaptureOverlayWindow : Window
         _activeInlineStroke = null;
         _activeInlineShape = null;
         _activeInlineRedaction = null;
+        _activeInlineSpotlight = null;
         _resizeHandle = SelectionHandle.None;
         QuickDrawBar.Visibility = Visibility.Collapsed;
         QuickActionBar.Visibility = Visibility.Collapsed;
@@ -552,6 +594,7 @@ public partial class CaptureOverlayWindow : Window
         QBtnHighlighter.IsChecked = tool == QuickDrawTool.Highlighter;
         QBtnText.IsChecked = tool == QuickDrawTool.Text;
         QBtnBlur.IsChecked = tool == QuickDrawTool.Blur;
+        QBtnSpotlight.IsChecked = tool == QuickDrawTool.Spotlight;
         QBtnStep.IsChecked = tool == QuickDrawTool.StepMarker;
         QuickColorPanel.Visibility = Visibility.Collapsed;
 
@@ -718,7 +761,7 @@ public partial class CaptureOverlayWindow : Window
 
             ShowBadge($"{_selectionPhysical.Width} × {_selectionPhysical.Height}", cRect);
         }
-        else if (_activeMode == CaptureMode.Rectangle && _isDraggingSelection)
+        else if ((_activeMode == CaptureMode.Rectangle || _activeMode == CaptureMode.Scrolling) && _isDraggingSelection)
         {
             int x1 = (int)Math.Round(Math.Min(_dragStartPhysical.X, _dragCurrentPhysical.X));
             int y1 = (int)Math.Round(Math.Min(_dragStartPhysical.Y, _dragCurrentPhysical.Y));
@@ -732,10 +775,12 @@ public partial class CaptureOverlayWindow : Window
 
                 SelectionBorder.BorderBrush = _videoSelectMode
                     ? new SolidColorBrush(MediaColor.FromRgb(0xEF, 0x44, 0x44))
-                    : _directQrMode
-                        ? new SolidColorBrush(MediaColor.FromRgb(0xFF, 0xC8, 0x3D))
-                        : WpfBrushes.White;
-                SelectionBorder.BorderThickness = new Thickness((_directQrMode || _videoSelectMode) ? 2.0 : 1.5);
+                    : _activeMode == CaptureMode.Scrolling
+                        ? new SolidColorBrush(MediaColor.FromRgb(0x60, 0xCD, 0xFF))
+                        : _directQrMode
+                            ? new SolidColorBrush(MediaColor.FromRgb(0xFF, 0xC8, 0x3D))
+                            : WpfBrushes.White;
+                SelectionBorder.BorderThickness = new Thickness((_directQrMode || _videoSelectMode || _activeMode == CaptureMode.Scrolling) ? 2.0 : 1.5);
                 SelectionBorder.CornerRadius = new CornerRadius(0);
                 Canvas.SetLeft(SelectionBorder, cRect.X);
                 Canvas.SetTop(SelectionBorder, cRect.Y);
@@ -1043,6 +1088,17 @@ public partial class CaptureOverlayWindow : Window
                     };
                     _inlineAnnotations.Add(_activeInlineRedaction);
                 }
+                else if (_quickTool == QuickDrawTool.Spotlight)
+                {
+                    _activeInlineSpotlight = new SpotlightAnnotation
+                    {
+                        Start = localPt,
+                        End = localPt,
+                        DimOpacity = Math.Clamp(_settings.SpotlightDimPercent / 100.0, 0.25, 0.90),
+                        BorderColor = _quickColor
+                    };
+                    _inlineAnnotations.Add(_activeInlineSpotlight);
+                }
                 else if (_quickTool is QuickDrawTool.Pen or QuickDrawTool.Highlighter)
                 {
                     bool isHi = _quickTool == QuickDrawTool.Highlighter;
@@ -1205,6 +1261,13 @@ public partial class CaptureOverlayWindow : Window
             if (_activeInlineRedaction != null && RootGrid.IsMouseCaptured)
             {
                 _activeInlineRedaction.End = PhysicalToCropLocal(physPt);
+                _inlineCanvas.InvalidateVisual();
+                return;
+            }
+
+            if (_activeInlineSpotlight != null && RootGrid.IsMouseCaptured)
+            {
+                _activeInlineSpotlight.End = PhysicalToCropLocal(physPt);
                 _inlineCanvas.InvalidateVisual();
                 return;
             }
@@ -1380,6 +1443,15 @@ public partial class CaptureOverlayWindow : Window
                 QBtnUndo.IsEnabled = _inlineAnnotations.Count > 0;
                 _inlineCanvas.InvalidateVisual();
             }
+            if (_activeInlineSpotlight != null)
+            {
+                var r = _activeInlineSpotlight.NormalizedRect;
+                if (r.Width < 8 || r.Height < 8)
+                    _inlineAnnotations.Remove(_activeInlineSpotlight);
+                _activeInlineSpotlight = null;
+                QBtnUndo.IsEnabled = _inlineAnnotations.Count > 0;
+                _inlineCanvas.InvalidateVisual();
+            }
             return;
         }
 
@@ -1387,7 +1459,24 @@ public partial class CaptureOverlayWindow : Window
         _isDraggingSelection = false;
         RootGrid.ReleaseMouseCapture();
 
-        if (_activeMode == CaptureMode.Rectangle)
+        if (_activeMode == CaptureMode.Scrolling)
+        {
+            int x1 = (int)Math.Round(Math.Min(_dragStartPhysical.X, _dragCurrentPhysical.X));
+            int y1 = (int)Math.Round(Math.Min(_dragStartPhysical.Y, _dragCurrentPhysical.Y));
+            int x2 = (int)Math.Round(Math.Max(_dragStartPhysical.X, _dragCurrentPhysical.X));
+            int y2 = (int)Math.Round(Math.Max(_dragStartPhysical.Y, _dragCurrentPhysical.Y));
+            int w = x2 - x1;
+            int h = y2 - y1;
+            if (w >= 64 && h >= 64)
+            {
+                ScrollingPhysicalRect = new Int32Rect(x1, y1, w, h);
+                Outcome = CaptureOverlayOutcome.StartScrollingCapture;
+                DialogResult = true;
+                Close();
+                return;
+            }
+        }
+        else if (_activeMode == CaptureMode.Rectangle)
         {
             int x1 = (int)Math.Round(Math.Min(_dragStartPhysical.X, _dragCurrentPhysical.X));
             int y1 = (int)Math.Round(Math.Min(_dragStartPhysical.Y, _dragCurrentPhysical.Y));
@@ -1630,7 +1719,7 @@ public partial class CaptureOverlayWindow : Window
 
         switch (e.Key)
         {
-            case Key.C when !ctrl && _loupeEnabled && !_isMarkupStage:
+            case Key.C when !ctrl && _loupeEnabled && _hexPickerActive && !_isMarkupStage:
                 CopyCurrentHexToClipboard();
                 e.Handled = true;
                 break;
@@ -1679,6 +1768,11 @@ public partial class CaptureOverlayWindow : Window
                 e.Handled = true;
                 break;
             case Key.D6 when !_isMarkupStage:
+                _videoSelectMode = false;
+                SetMode(CaptureMode.Scrolling, false);
+                e.Handled = true;
+                break;
+            case Key.D7 when !_isMarkupStage:
                 BtnModeVideo_Click(this, new RoutedEventArgs());
                 e.Handled = true;
                 break;
@@ -1705,71 +1799,138 @@ public partial class CaptureOverlayWindow : Window
         e.Handled = true;
     }
 
+    private void ApplyLoupeCardVisibilityLayout()
+    {
+        LoupeZoomSection.Visibility = _loupeZoomActive ? Visibility.Visible : Visibility.Collapsed;
+        LoupeCrosshairOverlay.Visibility = _settings.LoupeShowCrosshair ? Visibility.Visible : Visibility.Collapsed;
+        LoupeHexSection.Visibility = _hexPickerActive ? Visibility.Visible : Visibility.Collapsed;
+        LoupeHexSection.Margin = _loupeZoomActive ? new Thickness(2, 6, 2, 0) : new Thickness(4, 2, 4, 2);
+
+        bool showCoords = _settings.LoupeShowCoordinates;
+        LoupeCoordsText.Visibility = (_hexPickerActive && showCoords) ? Visibility.Visible : Visibility.Collapsed;
+        LoupeStandaloneCoordsText.Visibility = (!_hexPickerActive && _loupeZoomActive && showCoords)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        LoupeHintText.Visibility = _settings.LoupeShowHint ? Visibility.Visible : Visibility.Collapsed;
+
+        UpdateLoupeToolbarButtonVisual();
+    }
+
+    private void UpdateLoupeToolbarButtonVisual()
+    {
+        string iconKey = ResolveLoupeToolbarIconKey(_loupeZoomActive, _hexPickerActive);
+        if (TryFindResource(iconKey) is Geometry geo)
+            BtnToggleLoupeIcon.Data = geo;
+
+        bool bothActive = _loupeZoomActive && _hexPickerActive;
+        BtnToggleLoupeBothBadge.Visibility = bothActive ? Visibility.Visible : Visibility.Collapsed;
+        BtnToggleLoupeBothBadge.Opacity = _loupeEnabled ? 1.0 : 0.45;
+
+        BtnToggleLoupe.ToolTip = (_loupeZoomActive, _hexPickerActive) switch
+        {
+            (true, false) => _loc["OverlayLoupeOnlyToggle"],
+            (false, true) => _loc["OverlayHexOnlyToggle"],
+            _ => _loc["OverlayLoupeToggle"]
+        };
+    }
+
+    private string GetActiveLoupeHintText()
+    {
+        if (_loupeZoomActive && _hexPickerActive) return _loc["OverlayLoupeHint"];
+        if (_loupeZoomActive) return _loc["OverlayLoupeOnlyHint"];
+        return _loc["OverlayHexOnlyHint"];
+    }
+
     private void UpdateLoupeAtCursor()
     {
-        if (!_loupeEnabled || _isMarkupStage || ActualWidth <= 0 || ActualHeight <= 0)
+        if (!_loupeEnabled || (!_loupeZoomActive && !_hexPickerActive) || _isMarkupStage || ActualWidth <= 0 || ActualHeight <= 0)
         {
             if (LoupeCard.Visibility == Visibility.Visible)
                 LoupeCard.Visibility = Visibility.Collapsed;
             return;
         }
 
-        int grid = _loupeGridSize;
-        int half = grid / 2;
-
         var phys = GetPhysicalCursorPosition();
         int bx = Math.Clamp((int)Math.Round(phys.X) - _snapshot.VirtualLeft, 0, Math.Max(0, _snapshot.VirtualWidth - 1));
         int by = Math.Clamp((int)Math.Round(phys.Y) - _snapshot.VirtualTop, 0, Math.Max(0, _snapshot.VirtualHeight - 1));
 
-        Array.Clear(_loupeBuffer, 0, _loupeBuffer.Length);
-        int srcLeft = Math.Max(0, bx - half);
-        int srcTop = Math.Max(0, by - half);
-        int srcRight = Math.Min(_snapshot.VirtualWidth, bx + half + 1);
-        int srcBottom = Math.Min(_snapshot.VirtualHeight, by + half + 1);
-        int copyW = srcRight - srcLeft;
-        int copyH = srcBottom - srcTop;
-
-        if (copyW > 0 && copyH > 0)
+        byte r, g, b;
+        if (_loupeZoomActive)
         {
-            int srcStride = copyW * 4;
-            byte[] tmp = new byte[srcStride * copyH];
-            _snapshot.FullScreenBitmap.CopyPixels(new Int32Rect(srcLeft, srcTop, copyW, copyH), tmp, srcStride, 0);
+            int grid = _loupeGridSize;
+            int half = grid / 2;
 
-            int dstOffX = srcLeft - (bx - half);
-            int dstOffY = srcTop - (by - half);
-            for (int row = 0; row < copyH; row++)
+            Array.Clear(_loupeBuffer, 0, _loupeBuffer.Length);
+            int srcLeft = Math.Max(0, bx - half);
+            int srcTop = Math.Max(0, by - half);
+            int srcRight = Math.Min(_snapshot.VirtualWidth, bx + half + 1);
+            int srcBottom = Math.Min(_snapshot.VirtualHeight, by + half + 1);
+            int copyW = srcRight - srcLeft;
+            int copyH = srcBottom - srcTop;
+
+            if (copyW > 0 && copyH > 0)
             {
-                Buffer.BlockCopy(tmp, row * srcStride, _loupeBuffer, ((dstOffY + row) * grid + dstOffX) * 4, srcStride);
+                int srcStride = copyW * 4;
+                int needed = srcStride * copyH;
+                if (_loupeTempBuffer.Length < needed)
+                    _loupeTempBuffer = new byte[needed];
+                _snapshot.FullScreenBitmap.CopyPixels(new Int32Rect(srcLeft, srcTop, copyW, copyH), _loupeTempBuffer, srcStride, 0);
+
+                int dstOffX = srcLeft - (bx - half);
+                int dstOffY = srcTop - (by - half);
+                for (int row = 0; row < copyH; row++)
+                {
+                    Buffer.BlockCopy(_loupeTempBuffer, row * srcStride, _loupeBuffer, ((dstOffY + row) * grid + dstOffX) * 4, srcStride);
+                }
             }
+
+            _loupeBitmap.WritePixels(new Int32Rect(0, 0, grid, grid), _loupeBuffer, grid * 4, 0);
+
+            int centerIdx = (half * grid + half) * 4;
+            b = _loupeBuffer[centerIdx];
+            g = _loupeBuffer[centerIdx + 1];
+            r = _loupeBuffer[centerIdx + 2];
+        }
+        else
+        {
+            // HEX-only mode: read just 1 single pixel (0 allocation overhead!)
+            byte[] px = new byte[4];
+            _snapshot.FullScreenBitmap.CopyPixels(new Int32Rect(bx, by, 1, 1), px, 4, 0);
+            b = px[0];
+            g = px[1];
+            r = px[2];
         }
 
-        _loupeBitmap.WritePixels(new Int32Rect(0, 0, grid, grid), _loupeBuffer, grid * 4, 0);
+        if (_hexPickerActive)
+        {
+            var centerColor = MediaColor.FromRgb(r, g, b);
+            _currentHexColor = ColorFormatService.FormatColor(r, g, b, _settings.ColorCopyFormat);
+            LoupeColorSwatch.Background = new SolidColorBrush(centerColor);
+            LoupeHexText.Text = _currentHexColor;
+        }
 
-        int centerIdx = (half * grid + half) * 4;
-        byte b = _loupeBuffer[centerIdx];
-        byte g = _loupeBuffer[centerIdx + 1];
-        byte r = _loupeBuffer[centerIdx + 2];
-        var centerColor = MediaColor.FromRgb(r, g, b);
-        _currentHexColor = $"#{r:X2}{g:X2}{b:X2}";
-
-        LoupeColorSwatch.Background = new SolidColorBrush(centerColor);
-        LoupeHexText.Text = _currentHexColor;
-        LoupeCoordsText.Text = $"X: {bx}  Y: {by}";
+        string coordsLabel = $"X: {bx}  Y: {by}";
+        LoupeCoordsText.Text = coordsLabel;
+        LoupeStandaloneCoordsText.Text = coordsLabel;
 
         if (Environment.TickCount64 < _hexCopiedToastUntilTick)
         {
+            LoupeHintText.Visibility = Visibility.Visible;
             LoupeHintText.Text = _loupeCustomToastText ?? $"✓ {_loc["OverlayHexCopied"]}";
             LoupeHintText.Foreground = new SolidColorBrush(MediaColor.FromRgb(0x6C, 0xCB, 0x5F));
         }
         else
         {
-            LoupeHintText.Text = _loc["OverlayLoupeHint"];
+            LoupeHintText.Visibility = _settings.LoupeShowHint ? Visibility.Visible : Visibility.Collapsed;
+            LoupeHintText.Text = GetActiveLoupeHintText();
             LoupeHintText.Foreground = new SolidColorBrush(MediaColor.FromRgb(0x60, 0xCD, 0xFF));
         }
 
+        LoupeCard.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        double cardW = Math.Max(148, LoupeCard.DesiredSize.Width);
+        double cardH = Math.Max(56, LoupeCard.DesiredSize.Height);
+
         var canvasPt = PhysicalToCanvas(phys.X, phys.Y);
-        const double cardW = 154;
-        const double cardH = 204;
 
         // Clamp loupe inside the monitor under cursor so mixed-height/mixed-DPI multi-monitor layouts never clip it
         var curPt = new NativeMethods.POINT { X = (int)Math.Round(phys.X), Y = (int)Math.Round(phys.Y) };
@@ -1808,12 +1969,19 @@ public partial class CaptureOverlayWindow : Window
 
     private void BtnToggleLoupe_Click(object sender, RoutedEventArgs e)
     {
-        // Toggles loupe for this capture session only — never silently overwrites Settings.ShowMagnifierLoupe!
+        // Toggles overlay helper for this capture session only — never silently overwrites Settings!
         _loupeEnabled = BtnToggleLoupe.IsChecked == true;
+        if (_loupeEnabled && !_loupeZoomActive && !_hexPickerActive)
+        {
+            _loupeZoomActive = true;
+            _hexPickerActive = true;
+            ApplyLoupeCardVisibilityLayout();
+        }
         if (!_loupeEnabled)
             LoupeCard.Visibility = Visibility.Collapsed;
         else
             UpdateLoupeAtCursor();
+        UpdateLoupeToolbarButtonVisual();
     }
 
     private void BtnModeRect_Click(object sender, RoutedEventArgs e) { _videoSelectMode = false; SetMode(CaptureMode.Rectangle, false); }
@@ -1821,6 +1989,7 @@ public partial class CaptureOverlayWindow : Window
     private void BtnModeFullscreen_Click(object sender, RoutedEventArgs e) { _videoSelectMode = false; SetMode(CaptureMode.Fullscreen, true); }
     private void BtnModeFreeform_Click(object sender, RoutedEventArgs e) { _videoSelectMode = false; SetMode(CaptureMode.Freeform, false); }
     private void BtnModeRuler_Click(object sender, RoutedEventArgs e) { _videoSelectMode = false; SetMode(CaptureMode.Ruler, false); }
+    private void BtnModeScrolling_Click(object sender, RoutedEventArgs e) { _videoSelectMode = false; SetMode(CaptureMode.Scrolling, false); }
 
     private void BtnModeVideo_Click(object sender, RoutedEventArgs e)
     {
@@ -1858,6 +2027,7 @@ public partial class CaptureOverlayWindow : Window
     private void QToolHighlighter_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Highlighter);
     private void QToolText_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Text);
     private void QToolBlur_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Blur);
+    private void QToolSpotlight_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.Spotlight);
     private void QToolStep_Click(object sender, RoutedEventArgs e) => ToggleQuickTool(QuickDrawTool.StepMarker);
 
     private void QBtnColor_Click(object sender, RoutedEventArgs e)

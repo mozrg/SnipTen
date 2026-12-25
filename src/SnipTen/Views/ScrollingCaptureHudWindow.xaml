@@ -1,0 +1,50 @@
+<Window x:Class="SnipTen.Views.ScrollingCaptureHudWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Topmost="True"
+        SizeToContent="WidthAndHeight"
+        FontFamily="Segoe UI"
+        FontSize="13">
+
+    <Border Margin="10"
+            Background="#EE1B1D24"
+            BorderBrush="#5560CDFF"
+            BorderThickness="1.2"
+            CornerRadius="10"
+            Padding="14,9">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.55" Color="#000000"/>
+        </Border.Effect>
+
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Path Data="{StaticResource IconScrolling}"
+                  Stroke="#FF60CDFF"
+                  StrokeThickness="1.7"
+                  Width="16" Height="16" Stretch="Uniform"
+                  Margin="0,0,10,0"/>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                <TextBlock x:Name="TitleLabel"
+                           Text="{DynamicResource ScrollCaptureRunning}"
+                           Foreground="#FFFFFFFF"
+                           FontWeight="SemiBold"
+                           FontSize="12.5"/>
+                <TextBlock x:Name="ProgressLabel"
+                           Text="1 • 0 × 0 px"
+                           Foreground="#FFB8C4D4"
+                           FontFamily="Consolas"
+                           FontSize="11.5"
+                           Margin="0,1,0,0"/>
+            </StackPanel>
+            <Button x:Name="BtnStop"
+                    Style="{StaticResource AccentButtonStyle}"
+                    Content="{DynamicResource ScrollCaptureStopBtn}"
+                    Padding="12,5"
+                    Click="BtnStop_Click"/>
+        </StackPanel>
+    </Border>
+</Window>

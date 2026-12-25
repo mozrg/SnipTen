@@ -6,7 +6,8 @@ public enum CaptureMode
     Window = 1,
     Fullscreen = 2,
     Freeform = 3,
-    Ruler = 4
+    Ruler = 4,
+    Scrolling = 5
 }
 
 public enum EditorTool
@@ -21,7 +22,8 @@ public enum EditorTool
     Redact = 7,
     StepMarker = 8,
     Ruler = 9,
-    Magnifier = 10
+    Magnifier = 10,
+    Spotlight = 11
 }
 
 public enum ShapeKind
@@ -78,4 +80,37 @@ public enum RepeatHotkeyOption
     CtrlShiftR = 1,
     AltR = 2,
     ShiftPrintScreen = 3
+}
+
+public enum TrayLeftClickAction
+{
+    NewSnip = 0,
+    OpenMenu = 1,
+    OpenApp = 2,
+    RecordVideo = 3,
+    OpenHistory = 4
+}
+
+public enum WatermarkPosition
+{
+    BottomRight = 0,
+    BottomLeft = 1,
+    TopRight = 2,
+    TopLeft = 3,
+    Center = 4,
+    Custom = 5
+}
+
+public enum StitchDirection
+{
+    Right = 0,
+    Bottom = 1
+}
+
+public enum ColorPickerFormat
+{
+    HexWithHash = 0,
+    HexNoHash = 1,
+    Rgb = 2,
+    Hsl = 3
 }

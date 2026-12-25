@@ -29,9 +29,29 @@ public sealed class AppSettings
     public HotkeyBinding? CustomRulerHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x4D };   // Ctrl+Shift+M
     public HotkeyBinding? CustomQrHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x51 };      // Ctrl+Shift+Q
     public HotkeyBinding? CustomVideoHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x56 };   // Ctrl+Shift+V
+    public HotkeyBinding? CustomVideoPauseHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x50 }; // Ctrl+Shift+P
+    public HotkeyBinding? CustomScrollingHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x4C };  // Ctrl+Shift+L
 
     public bool ShowMagnifierLoupe { get; set; } = true;
-    public int LoupeGridSize { get; set; } = 11; // Odd value 5..25 (5 = max zoom, 25 = widest)
+    public int LoupeGridSize { get; set; } = 11; // Odd value 5..111 (5 = 26x max zoom, 111 = 1.2x widest zoom-out)
+    public bool LoupeShowCrosshair { get; set; } = true;
+    public bool ShowHexColorPicker { get; set; } = true;
+    public ColorPickerFormat ColorCopyFormat { get; set; } = ColorPickerFormat.HexWithHash;
+    public bool LoupeShowCoordinates { get; set; } = true;
+    public bool LoupeShowHint { get; set; } = true;
+
+    // Scrolling capture settings
+    public int ScrollStepNotches { get; set; } = 4; // 2=small, 4=normal, 6=large, 8=extra large
+    public int ScrollStepDelayMs { get; set; } = 300;
+    public int ScrollMaxFrames { get; set; } = 32;
+    public int ScrollMaxHeightPx { get; set; } = 22000;
+    public bool ScrollAutoStopAtEnd { get; set; } = true;
+    public bool ScrollSkipStickyHeaders { get; set; } = true;
+
+    // Capture enhancements (v1.0.14+)
+    public bool GameDndMode { get; set; } = false;
+    public bool IncludeCursorInScreenshots { get; set; } = false;
+    public bool PlayShutterSound { get; set; } = false;
 
     // Personal data auto-redaction button & workflow (enabled by default)
     public bool AutoRedactPersonalDataEnabled { get; set; } = true;
@@ -47,6 +67,23 @@ public sealed class AppSettings
     public string AutoSaveFolder { get; set; } = GetDefaultScreenshotsFolder();
     public SaveImageFormat DefaultSaveFormat { get; set; } = SaveImageFormat.Png;
     public List<SaveImageFormat> EnabledSaveFormats { get; set; } = [SaveImageFormat.Png];
+
+    // File naming template, year-month auto-subfolders, and old-file auto-cleanup
+    public string FileNameTemplate { get; set; } = "";
+    public bool OrganizeByYearMonth { get; set; } = false;
+    public bool AutoCleanupEnabled { get; set; } = false;
+    public int AutoCleanupDays { get; set; } = 30;
+    public bool AutoCleanupUseRecycleBin { get; set; } = true;
+
+    // Quick watermark settings (1-click in editor or optional auto-apply)
+    public bool WatermarkAutoApply { get; set; } = false;
+    public string WatermarkText { get; set; } = "SnipTen";
+    public string WatermarkImagePath { get; set; } = "";
+    public WatermarkPosition WatermarkPosition { get; set; } = WatermarkPosition.BottomRight;
+    public double WatermarkCustomX { get; set; } = 0.88;
+    public double WatermarkCustomY { get; set; } = 0.90;
+    public int WatermarkOpacity { get; set; } = 45;
+    public int WatermarkFontSize { get; set; } = 18;
 
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool HideWindowDuringCapture { get; set; } = true;
@@ -100,6 +137,10 @@ public sealed class AppSettings
     public double MagnifierZoom { get; set; } = 2.5;
     public double MagnifierRadius { get; set; } = 78.0;
 
+    // Spotlight tool preferences
+    public int SpotlightDimPercent { get; set; } = 62;
+    public string SpotlightBorderColor { get; set; } = "#FF60CDFF";
+
     // Quick Markup preferences
     public string QuickMarkupColor { get; set; } = "#FFEF4444";
     public double QuickMarkupThickness { get; set; } = 5.0;
@@ -145,6 +186,24 @@ public sealed class AppSettings
     public bool VideoCopyToClipboard { get; set; } = true;
     public bool VideoShowStartToast { get; set; } = true;
     public bool VideoShowToast { get; set; } = true;
+    public int VideoAutoStopMinutes { get; set; } = 0; // 0 = disabled, 1..240 minutes
+
+    // Tray menu & icon customization
+    public TrayLeftClickAction TrayLeftClickAction { get; set; } = TrayLeftClickAction.NewSnip;
+    public bool TrayShowHeader { get; set; } = true;
+    public bool TrayCompactMode { get; set; } = false;
+    public bool TrayShowNewSnip { get; set; } = true;
+    public bool TrayShowScrolling { get; set; } = true;
+    public bool TrayShowRecordVideo { get; set; } = true;
+    public bool TrayShowRepeatLast { get; set; } = true;
+    public bool TrayShowRuler { get; set; } = true;
+    public bool TrayShowQrScan { get; set; } = true;
+    public bool TrayShowDelay3 { get; set; } = true;
+    public bool TrayShowDelay5 { get; set; } = true;
+    public bool TrayShowHistory { get; set; } = true;
+    public bool TrayShowOpenApp { get; set; } = true;
+    public bool TrayShowOpenFolder { get; set; } = true;
+    public bool TrayShowRestartAdmin { get; set; } = true;
 
     public void EnsureHotkeysInitialized(bool migratedFromLegacy)
     {
@@ -171,6 +230,8 @@ public sealed class AppSettings
         CustomRulerHotkey ??= new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x4D };
         CustomQrHotkey ??= new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x51 };
         CustomVideoHotkey ??= new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x56 };
+        CustomVideoPauseHotkey ??= new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x50 };
+        CustomScrollingHotkey ??= new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x4C };
     }
 
     public List<SaveImageFormat> GetEffectiveSaveFormats()
@@ -217,9 +278,33 @@ public sealed class AppSettings
 
         if (!Enum.IsDefined(VideoKeystrokePosition))
             VideoKeystrokePosition = Services.KeystrokeOverlayPosition.BottomCenter;
+        if (!Enum.IsDefined(TrayLeftClickAction))
+            TrayLeftClickAction = TrayLeftClickAction.NewSnip;
+        if (!Enum.IsDefined(WatermarkPosition))
+            WatermarkPosition = WatermarkPosition.BottomRight;
+        if (!Enum.IsDefined(ColorCopyFormat))
+            ColorCopyFormat = ColorPickerFormat.HexWithHash;
+        if (PostCaptureBehavior == PostCaptureBehavior.QuickMarkup)
+            PostCaptureBehavior = PostCaptureBehavior.OpenEditor;
+        LoupeGridSize = Math.Clamp(LoupeGridSize, 5, 111);
+        if (LoupeGridSize % 2 == 0) LoupeGridSize = Math.Min(111, LoupeGridSize + 1);
+        ScrollStepNotches = Math.Clamp(ScrollStepNotches, 1, 12);
+        ScrollStepDelayMs = Math.Clamp(ScrollStepDelayMs, 100, 1500);
+        ScrollMaxFrames = Math.Clamp(ScrollMaxFrames, 5, 120);
+        ScrollMaxHeightPx = Math.Clamp(ScrollMaxHeightPx, 4000, 45000);
         VideoKeystrokeCustomX = Math.Clamp(double.IsFinite(VideoKeystrokeCustomX) ? VideoKeystrokeCustomX : 0.50, 0.04, 0.96);
         VideoKeystrokeCustomY = Math.Clamp(double.IsFinite(VideoKeystrokeCustomY) ? VideoKeystrokeCustomY : 0.88, 0.04, 0.96);
+        WatermarkCustomX = Math.Clamp(double.IsFinite(WatermarkCustomX) ? WatermarkCustomX : 0.88, 0.04, 0.96);
+        WatermarkCustomY = Math.Clamp(double.IsFinite(WatermarkCustomY) ? WatermarkCustomY : 0.90, 0.04, 0.96);
+        VideoAutoStopMinutes = Math.Clamp(VideoAutoStopMinutes, 0, 240);
+        AutoCleanupDays = Math.Clamp(AutoCleanupDays, 1, 365);
+        WatermarkOpacity = Math.Clamp(WatermarkOpacity, 10, 100);
+        WatermarkFontSize = Math.Clamp(WatermarkFontSize, 10, 72);
+        SpotlightDimPercent = Math.Clamp(SpotlightDimPercent, 25, 90);
 
+        FileNameTemplate ??= "";
+        WatermarkText ??= "";
+        WatermarkImagePath ??= "";
         VideoTargetDisplay ??= "";
         VideoTargetWindowProcess ??= "";
         VideoTargetWindowTitle ??= "";
@@ -234,6 +319,27 @@ public sealed class AppSettings
         CustomRulerHotkey = new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x4D };
         CustomQrHotkey = new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x51 };
         CustomVideoHotkey = new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x56 };
+        CustomVideoPauseHotkey = new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x50 };
+        CustomScrollingHotkey = new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x4C };
+    }
+
+    public void ResetTrayToDefault()
+    {
+        TrayLeftClickAction = TrayLeftClickAction.NewSnip;
+        TrayShowHeader = true;
+        TrayCompactMode = false;
+        TrayShowNewSnip = true;
+        TrayShowScrolling = true;
+        TrayShowRecordVideo = true;
+        TrayShowRepeatLast = true;
+        TrayShowRuler = true;
+        TrayShowQrScan = true;
+        TrayShowDelay3 = true;
+        TrayShowDelay5 = true;
+        TrayShowHistory = true;
+        TrayShowOpenApp = true;
+        TrayShowOpenFolder = true;
+        TrayShowRestartAdmin = true;
     }
 
     public void ResetWindowBoundsToDefault()
@@ -276,6 +382,8 @@ public sealed class AppSettings
         copy.CustomRulerHotkey = CustomRulerHotkey?.Clone();
         copy.CustomQrHotkey = CustomQrHotkey?.Clone();
         copy.CustomVideoHotkey = CustomVideoHotkey?.Clone();
+        copy.CustomVideoPauseHotkey = CustomVideoPauseHotkey?.Clone();
+        copy.CustomScrollingHotkey = CustomScrollingHotkey?.Clone();
         if (LastCaptureRegion != null)
         {
             copy.LastCaptureRegion = new SavedRegion

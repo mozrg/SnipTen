@@ -3,6 +3,9 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using SnipTen.Services;
 using Xunit;
 
@@ -670,5 +673,521 @@ public sealed class VideoRecordingTests
         {
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
+    }
+
+    [Fact]
+    public void TrayCustomizationSettingsPersistAndResetCleanly()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"snipten_tray_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string cfgPath = Path.Combine(tempDir, "settings.json");
+        try
+        {
+            var svc = new SettingsService(cfgPath);
+            var s = svc.Current;
+            s.TrayLeftClickAction = Models.TrayLeftClickAction.OpenMenu;
+            s.TrayShowHeader = false;
+            s.TrayCompactMode = true;
+            s.TrayShowRuler = false;
+            s.TrayShowQrScan = false;
+            s.TrayShowDelay3 = false;
+            s.TrayShowDelay5 = false;
+            s.TrayShowRestartAdmin = false;
+            svc.Save();
+
+            var reloaded = new SettingsService(cfgPath).Current;
+            Assert.Equal(Models.TrayLeftClickAction.OpenMenu, reloaded.TrayLeftClickAction);
+            Assert.False(reloaded.TrayShowHeader);
+            Assert.True(reloaded.TrayCompactMode);
+            Assert.False(reloaded.TrayShowRuler);
+            Assert.False(reloaded.TrayShowQrScan);
+            Assert.False(reloaded.TrayShowDelay3);
+            Assert.False(reloaded.TrayShowDelay5);
+            Assert.False(reloaded.TrayShowRestartAdmin);
+            Assert.True(reloaded.TrayShowNewSnip);
+
+            reloaded.ResetTrayToDefault();
+            Assert.Equal(Models.TrayLeftClickAction.NewSnip, reloaded.TrayLeftClickAction);
+            Assert.True(reloaded.TrayShowHeader);
+            Assert.False(reloaded.TrayCompactMode);
+            Assert.True(reloaded.TrayShowRuler);
+            Assert.True(reloaded.TrayShowDelay5);
+            Assert.True(reloaded.TrayShowScrolling);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void VideoCropAndSpeedAndMuteFilterComplexBuildsAccurately()
+    {
+        var crop = VideoCropRect.ClampToEven(101, 51, 801, 451, 1920, 1080);
+        Assert.NotNull(crop);
+        Assert.Equal(0, crop!.X % 2);
+        Assert.Equal(0, crop.Y % 2);
+        Assert.Equal(0, crop.Width % 2);
+        Assert.Equal(0, crop.Height % 2);
+
+        // Full-frame crop returns null so fast stream-copy remains eligible
+        Assert.Null(VideoCropRect.ClampToEven(0, 0, 1920, 1080, 1920, 1080));
+
+        // Single segment + crop + 2x speed + mute
+        var single = MediaCompressionService.BuildEditedFilterComplex(
+            [new VideoClipSegment(1.0, 5.0)],
+            hasAudio: true, isGif: false, crop: crop, speed: 2.0, muteAudio: true);
+        Assert.Contains($"crop={crop.Width}:{crop.Height}:{crop.X}:{crop.Y}", single);
+        Assert.Contains("setpts=PTS/2", single);
+        Assert.DoesNotContain("[aout]", single);
+        Assert.DoesNotContain("atempo=", single);
+
+        // Multi-segment + 0.5x speed + audio kept
+        var multi = MediaCompressionService.BuildEditedFilterComplex(
+            [new VideoClipSegment(0, 2.0), new VideoClipSegment(4.0, 7.0)],
+            hasAudio: true, isGif: false, crop: crop, speed: 0.5, muteAudio: false);
+        Assert.Contains("concat=n=2:v=1:a=1[vout][aout]", multi);
+        Assert.Contains("atempo=0.5", multi);
+        Assert.Contains("setpts=PTS/0.5", multi);
+    }
+
+    [Fact]
+    public void ScrollingCaptureStitchesOverlappingFramesAndHandlesStickyHeaders()
+    {
+        // Build a synthetic 160x320 scrolling document with unique per-row gradient/stripe texture
+        const int w = 160;
+        const int docH = 320;
+        const int frameH = 160;
+        const int scrollShift = 64;
+        int stride = w * 4;
+
+        byte[] doc = new byte[stride * docH];
+        for (int y = 0; y < docH; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int idx = y * stride + x * 4;
+                doc[idx] = (byte)((y * 7 + x * 3) % 251);
+                doc[idx + 1] = (byte)((y * 13 + (x / 4) * 17) % 241);
+                doc[idx + 2] = (byte)(((y / 5) * 37 + x * 5) % 233);
+                doc[idx + 3] = 255;
+            }
+        }
+
+        static BitmapSource SliceFrame(byte[] fullDoc, int width, int startY, int height, bool stickyHeader)
+        {
+            int st = width * 4;
+            byte[] buf = new byte[st * height];
+            Buffer.BlockCopy(fullDoc, startY * st, buf, 0, st * height);
+            if (stickyHeader)
+            {
+                // Paint fixed 24px sticky top navbar identically on every frame
+                for (int y = 0; y < 24; y++)
+                    for (int x = 0; x < width; x++)
+                    {
+                        int i = y * st + x * 4;
+                        buf[i] = 40; buf[i + 1] = 44; buf[i + 2] = 52; buf[i + 3] = 255;
+                    }
+            }
+            var wb = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgra32, null);
+            wb.WritePixels(new Int32Rect(0, 0, width, height), buf, st, 0);
+            wb.Freeze();
+            return wb;
+        }
+
+        // Plain scrolling document (3 frames shifted by 64px each -> 160 + 64 + 64 = 288px)
+        var f1 = SliceFrame(doc, w, 0, frameH, stickyHeader: false);
+        var f2 = SliceFrame(doc, w, scrollShift, frameH, stickyHeader: false);
+        var f3 = SliceFrame(doc, w, scrollShift * 2, frameH, stickyHeader: false);
+        var f3Dup = SliceFrame(doc, w, scrollShift * 2, frameH, stickyHeader: false);
+
+        var stitched = ScrollingCaptureService.StitchFrames([f1, f2, f3, f3Dup]);
+        Assert.Equal(w, stitched.PixelWidth);
+        Assert.Equal(frameH + scrollShift * 2, stitched.PixelHeight);
+
+        // Sticky-header scrolling document (24px fixed bar at top of both frames)
+        var sh1 = SliceFrame(doc, w, 0, frameH, stickyHeader: true);
+        var sh2 = SliceFrame(doc, w, scrollShift, frameH, stickyHeader: true);
+        var stitchedSticky = ScrollingCaptureService.StitchFrames([sh1, sh2]);
+        Assert.Equal(frameH + scrollShift, stitchedSticky.PixelHeight);
+    }
+
+    [Fact]
+    public void SpotlightDimsOutsideWhilePreservingBrightCutout()
+    {
+        const int w = 120, h = 100;
+        var white = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
+        byte[] fill = new byte[w * h * 4];
+        Array.Fill(fill, (byte)255);
+        white.WritePixels(new Int32Rect(0, 0, w, h), fill, w * 4, 0);
+        white.Freeze();
+
+        var sp = new Models.SpotlightAnnotation
+        {
+            Start = new System.Windows.Point(40, 30),
+            End = new System.Windows.Point(80, 70),
+            DimOpacity = 0.70,
+            BorderColor = Colors.DeepSkyBlue
+        };
+
+        var rendered = ImageExportService.RenderComposite(white, [sp]);
+        byte[] outPx = new byte[w * h * 4];
+        rendered.CopyPixels(outPx, w * 4, 0);
+
+        // Inside spotlight center (60, 50) must stay pure bright white
+        int insideIdx = (50 * w + 60) * 4;
+        Assert.True(outPx[insideIdx] > 245 && outPx[insideIdx + 1] > 245 && outPx[insideIdx + 2] > 245);
+
+        // Outside spotlight (10, 10) must be visibly darkened
+        int outsideIdx = (10 * w + 10) * 4;
+        Assert.True(outPx[outsideIdx] < 110 && outPx[outsideIdx + 1] < 110 && outPx[outsideIdx + 2] < 110);
+    }
+
+    [Fact]
+    public void ImageCollageStitchesRightAndBottomCleanly()
+    {
+        static BitmapSource Solid(int w, int h, byte r, byte g, byte b)
+        {
+            var wb = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
+            byte[] buf = new byte[w * h * 4];
+            for (int i = 0; i < buf.Length; i += 4) { buf[i] = b; buf[i + 1] = g; buf[i + 2] = r; buf[i + 3] = 255; }
+            wb.WritePixels(new Int32Rect(0, 0, w, h), buf, w * 4, 0);
+            wb.Freeze();
+            return wb;
+        }
+
+        var a = Solid(100, 80, 220, 40, 40);
+        var b = Solid(140, 60, 40, 120, 230);
+
+        var right = ImageCollageService.Stitch(a, b, Models.StitchDirection.Right, gapPx: 10);
+        Assert.Equal(250, right.PixelWidth);
+        Assert.Equal(80, right.PixelHeight);
+
+        var bottom = ImageCollageService.Stitch(a, b, Models.StitchDirection.Bottom, gapPx: 10);
+        Assert.Equal(140, bottom.PixelWidth);
+        Assert.Equal(150, bottom.PixelHeight);
+    }
+
+    [Fact]
+    public void WatermarkStampsPixelsInSelectedCorner()
+    {
+        const int w = 240, h = 140;
+        var wb = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
+        byte[] fill = new byte[w * h * 4];
+        Array.Fill(fill, (byte)255);
+        wb.WritePixels(new Int32Rect(0, 0, w, h), fill, w * 4, 0);
+        wb.Freeze();
+
+        var settings = new Models.AppSettings
+        {
+            WatermarkText = "SnipTen Test",
+            WatermarkPosition = Models.WatermarkPosition.BottomRight,
+            WatermarkOpacity = 80,
+            WatermarkFontSize = 18
+        };
+
+        var stamped = WatermarkService.ApplyWatermark(wb, settings);
+        Assert.Equal(w, stamped.PixelWidth);
+        Assert.Equal(h, stamped.PixelHeight);
+
+        byte[] outPx = new byte[w * h * 4];
+        stamped.CopyPixels(outPx, w * 4, 0);
+        // Bottom-right quadrant should contain non-white stamped pixels
+        bool changed = false;
+        for (int y = h / 2; y < h; y++)
+            for (int x = w / 2; x < w; x++)
+                if (outPx[(y * w + x) * 4] < 240) changed = true;
+        Assert.True(changed);
+    }
+
+    [Fact]
+    public void FileOrganizationFormatsTokensSubfoldersAndCleansOldMediaOnly()
+    {
+        var ts = new DateTime(2026, 12, 25, 18, 30, 45);
+        string formatted = FileOrganizationService.FormatFileName(
+            "{date}_{app}_{mode}_{w}x{h}", "Screenshot", ts, "Chrome:Dev?", "Region", 1920, 1080);
+        Assert.Equal("2026-12-25_Chrome_Dev__Region_1920x1080", formatted);
+
+        string fallback = FileOrganizationService.FormatFileName("", "Screenshot", ts);
+        Assert.Equal("Screenshot 2026-12-25 183045", fallback);
+
+        string sub = FileOrganizationService.ResolveTargetDirectory(@"C:\Shots", organizeByYearMonth: true, ts);
+        Assert.EndsWith("2026-12", sub);
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"SnipTen_CleanTest_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string oldPng = Path.Combine(tempDir, "old.png");
+            string newPng = Path.Combine(tempDir, "new.png");
+            string oldTxt = Path.Combine(tempDir, "keep_notes.txt");
+            string monthDir = Path.Combine(tempDir, "2026-10");
+            Directory.CreateDirectory(monthDir);
+            string oldSubMp4 = Path.Combine(monthDir, "clip.mp4");
+
+            File.WriteAllBytes(oldPng, new byte[100]);
+            File.WriteAllBytes(newPng, new byte[100]);
+            File.WriteAllText(oldTxt, "do not delete");
+            File.WriteAllBytes(oldSubMp4, new byte[200]);
+
+            File.SetLastWriteTime(oldPng, ts.AddDays(-45));
+            File.SetLastWriteTime(oldTxt, ts.AddDays(-90));
+            File.SetLastWriteTime(oldSubMp4, ts.AddDays(-40));
+            File.SetLastWriteTime(newPng, ts.AddDays(-2));
+
+            var res = FileOrganizationService.CleanupOldMediaFiles([tempDir], olderThanDays: 30, sendToRecycleBin: false, nowOverride: ts);
+            Assert.Equal(2, res.DeletedCount);
+            Assert.Equal(300, res.FreedBytes);
+            Assert.False(File.Exists(oldPng));
+            Assert.False(File.Exists(oldSubMp4));
+            Assert.False(Directory.Exists(monthDir)); // Empty YYYY-MM subfolder cleaned up
+            Assert.True(File.Exists(newPng));
+            Assert.True(File.Exists(oldTxt)); // Unrelated .txt preserved!
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void SettingsBackupExportImportRoundtripsAllV1014Options()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"SnipTen_BackupTest_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string srcCfg = Path.Combine(tempDir, "src.json");
+            string exportFile = Path.Combine(tempDir, "backup.json");
+            string dstCfg = Path.Combine(tempDir, "dst.json");
+
+            var svc1 = new SettingsService(srcCfg);
+            var s = svc1.Current;
+            s.GameDndMode = true;
+            s.IncludeCursorInScreenshots = true;
+            s.PlayShutterSound = true;
+            s.VideoAutoStopMinutes = 15;
+            s.FileNameTemplate = "{date}_{app}";
+            s.OrganizeByYearMonth = true;
+            s.AutoCleanupEnabled = true;
+            s.AutoCleanupDays = 60;
+            s.AutoCleanupUseRecycleBin = false;
+            s.WatermarkAutoApply = true;
+            s.WatermarkText = "@Miver";
+            s.WatermarkPosition = Models.WatermarkPosition.TopLeft;
+            s.WatermarkOpacity = 70;
+            s.TrayShowScrolling = false;
+            svc1.Save();
+            svc1.ExportToFile(exportFile);
+
+            var svc2 = new SettingsService(dstCfg);
+            bool ok = svc2.TryImportFromFile(exportFile, out string? err);
+            Assert.True(ok, err);
+
+            var r = svc2.Current;
+            Assert.True(r.GameDndMode);
+            Assert.True(r.IncludeCursorInScreenshots);
+            Assert.True(r.PlayShutterSound);
+            Assert.Equal(15, r.VideoAutoStopMinutes);
+            Assert.Equal("{date}_{app}", r.FileNameTemplate);
+            Assert.True(r.OrganizeByYearMonth);
+            Assert.True(r.AutoCleanupEnabled);
+            Assert.Equal(60, r.AutoCleanupDays);
+            Assert.False(r.AutoCleanupUseRecycleBin);
+            Assert.True(r.WatermarkAutoApply);
+            Assert.Equal("@Miver", r.WatermarkText);
+            Assert.Equal(Models.WatermarkPosition.TopLeft, r.WatermarkPosition);
+            Assert.Equal(70, r.WatermarkOpacity);
+            Assert.False(r.TrayShowScrolling);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void ShutterWavSynthesisProducesValidRiffWaveBuffer()
+    {
+        byte[] wav = ShutterSoundService.BuildShutterWav();
+        Assert.True(wav.Length > 500);
+        Assert.Equal((byte)'R', wav[0]);
+        Assert.Equal((byte)'I', wav[1]);
+        Assert.Equal((byte)'F', wav[2]);
+        Assert.Equal((byte)'F', wav[3]);
+        Assert.Equal((byte)'W', wav[8]);
+        Assert.Equal((byte)'A', wav[9]);
+        Assert.Equal((byte)'V', wav[10]);
+        Assert.Equal((byte)'E', wav[11]);
+    }
+
+    [Fact]
+    public void AllSixLanguagesContainNewV1014LocalizationKeys()
+    {
+        var loc = new LocalizationService();
+        string[] langs = ["ru", "en", "uk", "de", "es", "fr"];
+        string[] requiredKeys =
+        [
+            "VideoTrimCropBtn", "VideoTrimMuteExport", "VideoTrimSaveFrameBtn", "VideoTrimFrameToEditorBtn",
+            "SettingsVideoAutoStop", "SettingsVideoPauseHotkey", "ModeScrolling", "TrayScrolling",
+            "SettingsGameDnd", "SettingsIncludeCursor", "SettingsShutterSound",
+            "ToolSpotlight", "ToolStitch", "ToolWatermark",
+            "SettingsFileTemplate", "SettingsOrganizeMonth", "SettingsAutoCleanup",
+            "SettingsBackupTitle", "SettingsExportBtn", "SettingsImportBtn"
+        ];
+
+        foreach (string lang in langs)
+        {
+            loc.ApplyLanguage(lang);
+            foreach (string key in requiredKeys)
+            {
+                string val = loc[key];
+                Assert.False(string.IsNullOrWhiteSpace(val), $"Missing key {key} in {lang}");
+                Assert.NotEqual(key, val);
+            }
+            Assert.False(string.IsNullOrWhiteSpace(loc["VideoTrimOverwriteTooltip"]));
+            Assert.False(string.IsNullOrWhiteSpace(loc["WatermarkPosPickerHint"]));
+            Assert.False(string.IsNullOrWhiteSpace(loc["WatermarkPickOnScreenHint"]));
+        }
+    }
+
+    [Fact]
+    public void ReorderedVideoSegmentsPreserveExactPlaybackOrderInFilterGraph()
+    {
+        // User puts late clip [10..15s] BEFORE early clip [0..4s]
+        var reordered = new List<VideoClipSegment>
+        {
+            new(10.0, 15.0),
+            new(0.0, 4.0)
+        };
+        string filter = MediaCompressionService.BuildEditedFilterComplex(reordered, hasAudio: true, isGif: false);
+        int posFirst = filter.IndexOf("trim=start=10:end=15", StringComparison.Ordinal);
+        int posSecond = filter.IndexOf("trim=start=0:end=4", StringComparison.Ordinal);
+        Assert.True(posFirst >= 0 && posSecond > posFirst, "Reordered clips must keep user-chosen sequence order!");
+    }
+
+    [Fact]
+    public void WatermarkCustomCoordinatesRenderAtTargetPointAndPersist()
+    {
+        const int w = 300, h = 200;
+        var wb = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
+        byte[] fill = new byte[w * h * 4];
+        Array.Fill(fill, (byte)255);
+        wb.WritePixels(new Int32Rect(0, 0, w, h), fill, w * 4, 0);
+        wb.Freeze();
+
+        var settings = new Models.AppSettings
+        {
+            WatermarkText = "CUSTOM",
+            WatermarkPosition = Models.WatermarkPosition.Custom,
+            WatermarkCustomX = 0.20,
+            WatermarkCustomY = 0.25,
+            WatermarkOpacity = 85,
+            WatermarkFontSize = 18
+        };
+        settings.EnsureDefaultsValid();
+
+        var stamped = WatermarkService.ApplyWatermark(wb, settings);
+        byte[] outPx = new byte[w * h * 4];
+        stamped.CopyPixels(outPx, w * 4, 0);
+
+        // Top-left quadrant around (60, 50) must contain watermark pixels, while bottom-right stays untouched white
+        bool topLeftChanged = false;
+        for (int y = 20; y < 80; y++)
+            for (int x = 10; x < 120; x++)
+                if (outPx[(y * w + x) * 4] < 240) topLeftChanged = true;
+
+        bool bottomRightClean = true;
+        for (int y = 140; y < 195; y++)
+            for (int x = 180; x < 295; x++)
+                if (outPx[(y * w + x) * 4] < 250) bottomRightClean = false;
+
+        Assert.True(topLeftChanged);
+        Assert.True(bottomRightClean);
+    }
+
+    [Fact]
+    public void ColorFormatServiceFormatsHexRgbAndHslAccurately()
+    {
+        Assert.Equal("#2F4BE0", ColorFormatService.FormatColor(47, 75, 224, Models.ColorPickerFormat.HexWithHash));
+        Assert.Equal("2F4BE0", ColorFormatService.FormatColor(47, 75, 224, Models.ColorPickerFormat.HexNoHash));
+        Assert.Equal("rgb(47, 75, 224)", ColorFormatService.FormatColor(47, 75, 224, Models.ColorPickerFormat.Rgb));
+        Assert.Equal("hsl(231, 74%, 53%)", ColorFormatService.FormatColor(47, 75, 224, Models.ColorPickerFormat.Hsl));
+    }
+
+    [Fact]
+    public void IndependentLoupeHexScrollingSettingsPersistAndMigrateQuickMarkup()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"SnipTen_CapSet_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string cfg = Path.Combine(tempDir, "settings.json");
+            var svc = new SettingsService(cfg);
+            var s = svc.Current;
+            s.PostCaptureBehavior = Models.PostCaptureBehavior.QuickMarkup;
+            s.ShowMagnifierLoupe = false;
+            s.ShowHexColorPicker = true;
+            s.ColorCopyFormat = Models.ColorPickerFormat.Rgb;
+            s.LoupeShowCrosshair = false;
+            s.LoupeShowCoordinates = false;
+            s.LoupeShowHint = false;
+            s.ScrollStepNotches = 6;
+            s.ScrollStepDelayMs = 450;
+            s.ScrollMaxFrames = 60;
+            s.ScrollMaxHeightPx = 40000;
+            s.ScrollAutoStopAtEnd = false;
+            s.ScrollSkipStickyHeaders = false;
+            svc.Save();
+
+            var loaded = new SettingsService(cfg).Current;
+            // QuickMarkup in PostCaptureBehavior migrates cleanly to OpenEditor
+            Assert.Equal(Models.PostCaptureBehavior.OpenEditor, loaded.PostCaptureBehavior);
+            Assert.False(loaded.ShowMagnifierLoupe);
+            Assert.True(loaded.ShowHexColorPicker);
+            Assert.Equal(Models.ColorPickerFormat.Rgb, loaded.ColorCopyFormat);
+            Assert.False(loaded.LoupeShowCrosshair);
+            Assert.False(loaded.LoupeShowCoordinates);
+            Assert.False(loaded.LoupeShowHint);
+            Assert.Equal(6, loaded.ScrollStepNotches);
+            Assert.Equal(450, loaded.ScrollStepDelayMs);
+            Assert.Equal(60, loaded.ScrollMaxFrames);
+            Assert.Equal(40000, loaded.ScrollMaxHeightPx);
+            Assert.False(loaded.ScrollAutoStopAtEnd);
+            Assert.False(loaded.ScrollSkipStickyHeaders);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void LoupeWiderZoomOutStepsFormattingAndModeIconsWorkAccurately()
+    {
+        // Wider zoom-out labels down to 1.2x plus classic high-zoom levels up to 26x
+        Assert.Equal("1.2×", Views.CaptureOverlayWindow.FormatLoupeZoomLabel(111));
+        Assert.Equal("1.5×", Views.CaptureOverlayWindow.FormatLoupeZoomLabel(89));
+        Assert.Equal("2×", Views.CaptureOverlayWindow.FormatLoupeZoomLabel(65));
+        Assert.Equal("3×", Views.CaptureOverlayWindow.FormatLoupeZoomLabel(45));
+        Assert.Equal("4×", Views.CaptureOverlayWindow.FormatLoupeZoomLabel(33));
+        Assert.Equal("5×", Views.CaptureOverlayWindow.FormatLoupeZoomLabel(25));
+        Assert.Equal("12×", Views.CaptureOverlayWindow.FormatLoupeZoomLabel(11));
+        Assert.Equal("26×", Views.CaptureOverlayWindow.FormatLoupeZoomLabel(5));
+
+        // EnsureDefaultsValid preserves wide zoom-out values up to 111 and enforces odd grid sizes
+        var s = new Models.AppSettings { LoupeGridSize = 88 };
+        s.EnsureDefaultsValid();
+        Assert.Equal(89, s.LoupeGridSize);
+
+        s.LoupeGridSize = 200;
+        s.EnsureDefaultsValid();
+        Assert.Equal(111, s.LoupeGridSize);
+
+        // Distinct icons for Loupe-only, HEX-only, and Both together
+        Assert.Equal("IconLoupe", Views.CaptureOverlayWindow.ResolveLoupeToolbarIconKey(true, false));
+        Assert.Equal("IconEyedropper", Views.CaptureOverlayWindow.ResolveLoupeToolbarIconKey(false, true));
+        Assert.Equal("IconLoupeHex", Views.CaptureOverlayWindow.ResolveLoupeToolbarIconKey(true, true));
+        Assert.Equal("IconLoupeHex", Views.CaptureOverlayWindow.ResolveLoupeToolbarIconKey(false, false));
     }
 }

@@ -1,19 +1,33 @@
+using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using SnipTen.Models;
 using SnipTen.Services;
+using WpfCursors = System.Windows.Input.Cursors;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
 using WpfMouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
+using WpfMouseEventArgs = System.Windows.Input.MouseEventArgs;
+using WpfPoint = System.Windows.Point;
+using WpfRect = System.Windows.Rect;
 
 namespace SnipTen.Views;
 
 public partial class VideoTrimWindow : Window
 {
+    private enum CropDragMode
+    {
+        None, Move, TL, T, TR, R, BR, B, BL, L
+    }
+
     private string _videoPath;
     private readonly LocalizationService _loc;
     private readonly Action<string, TimeSpan>? _onVideoTrimmed;
     private readonly Action<string>? _onOpenCompress;
+    private readonly Action<BitmapSource>? _onOpenFrameInEditor;
     private readonly FfmpegVideoPlayer _player;
     private CancellationTokenSource? _trimCts;
     private CancellationTokenSource? _thumbsCts;
@@ -25,19 +39,30 @@ public partial class VideoTrimWindow : Window
     private bool _isPlaying;
     private int _playingSegmentIndex = -1;
     private bool _userMuted;
+    private double _playbackSpeed = 1.0;
     private bool _busy;
+
+    // Spatial video crop state in normalized [0..1] video coordinates
+    private bool _cropModeActive;
+    private WpfRect _cropNorm = new(0, 0, 1, 1);
+    private CropDragMode _cropDrag = CropDragMode.None;
+    private WpfPoint _cropDragStart;
+    private WpfRect _cropOrigNorm;
+    private bool _dragMovedSignificantly;
 
     public VideoTrimWindow(
         string videoPath,
         LocalizationService loc,
         ThemeService theme,
         Action<string, TimeSpan>? onVideoTrimmed = null,
-        Action<string>? onOpenCompress = null)
+        Action<string>? onOpenCompress = null,
+        Action<BitmapSource>? onOpenFrameInEditor = null)
     {
         _videoPath = videoPath;
         _loc = loc;
         _onVideoTrimmed = onVideoTrimmed;
         _onOpenCompress = onOpenCompress;
+        _onOpenFrameInEditor = onOpenFrameInEditor;
         InitializeComponent();
 
         Icon = TrayIconService.GetCachedWpfAppIcon(64);
@@ -52,10 +77,10 @@ public partial class VideoTrimWindow : Window
             if (_isPlaying) PausePlayback();
         };
         Timeline.SegmentsChanged += UpdateReadouts;
-        Timeline.SeekRequested += sec =>
+        Timeline.SeekRequested += srcSec =>
         {
-            TxtCurrentTime.Text = FormatSec(sec);
-            _player.RequestSeekFrame(sec);
+            TxtCurrentTime.Text = FormatSec(Timeline.CurrentTime);
+            _player.RequestSeekFrame(srcSec);
             UpdateToolbarButtonStates();
         };
 
@@ -98,13 +123,15 @@ public partial class VideoTrimWindow : Window
         _videoWidth = info.Width > 0 ? info.Width : 1280;
         _videoHeight = info.Height > 0 ? info.Height : 720;
         _hasAudio = info.HasAudio;
+        ResetCropState();
         UpdateFileBadge();
 
         double dur = info.DurationSeconds > 0.2 ? info.DurationSeconds : 5.0;
         InitializeDuration(dur);
 
         var frameBmp = _player.Initialize(ffmpegPath, _videoPath, _videoWidth, _videoHeight, _durationSeconds, _hasAudio);
-        _player.SetMuted(_userMuted);
+        _player.SetMuted(_userMuted || ChkMuteExport.IsChecked == true);
+        _player.SetPlaybackSpeed(_playbackSpeed);
         VideoPreviewImage.Source = frameBmp;
 
         double firstFrameSec = Math.Min(0.1, _durationSeconds * 0.1);
@@ -123,6 +150,27 @@ public partial class VideoTrimWindow : Window
         }, ct);
     }
 
+    private VideoCropRect? GetEffectiveCropRect()
+    {
+        if (!_cropModeActive || _videoWidth < 16 || _videoHeight < 16)
+            return null;
+
+        int x = (int)Math.Round(_cropNorm.X * _videoWidth);
+        int y = (int)Math.Round(_cropNorm.Y * _videoHeight);
+        int w = (int)Math.Round(_cropNorm.Width * _videoWidth);
+        int h = (int)Math.Round(_cropNorm.Height * _videoHeight);
+        return VideoCropRect.ClampToEven(x, y, w, h, _videoWidth, _videoHeight);
+    }
+
+    private void ResetCropState()
+    {
+        _cropModeActive = false;
+        _cropNorm = new WpfRect(0, 0, 1, 1);
+        if (BtnVideoCrop != null) BtnVideoCrop.IsChecked = false;
+        if (CropOverlayCanvas != null) CropOverlayCanvas.Visibility = Visibility.Collapsed;
+        if (CenterPlayOverlay != null && !_isPlaying) CenterPlayOverlay.Visibility = Visibility.Visible;
+    }
+
     private void UpdateFileBadge()
     {
         long bytes = File.Exists(_videoPath) ? new FileInfo(_videoPath).Length : 0;
@@ -131,9 +179,17 @@ public partial class VideoTrimWindow : Window
             : $"{bytes / (1024.0 * 1024.0):0.00} MB";
         string name = Path.GetFileName(_videoPath);
         TitleFileMeta.Text = name;
-        FileInfoBadge.Text = _videoWidth > 0 && _videoHeight > 0
-            ? $"{_videoWidth}×{_videoHeight} • {sizeStr}"
-            : $"{name} • {sizeStr}";
+        var crop = GetEffectiveCropRect();
+        if (_videoWidth > 0 && _videoHeight > 0)
+        {
+            FileInfoBadge.Text = crop != null
+                ? $"{_videoWidth}×{_videoHeight} → {crop.Width}×{crop.Height} • {sizeStr}"
+                : $"{_videoWidth}×{_videoHeight} • {sizeStr}";
+        }
+        else
+        {
+            FileInfoBadge.Text = $"{name} • {sizeStr}";
+        }
     }
 
     private void InitializeDuration(double seconds)
@@ -144,16 +200,17 @@ public partial class VideoTrimWindow : Window
         UpdateReadouts();
     }
 
-    private void OnPlayerPositionChanged(double currentSec)
+    private void OnPlayerPositionChanged(double currentSrcSec)
     {
         if (!_isPlaying) return;
-        Timeline.CurrentTime = Math.Clamp(currentSec, 0, _durationSeconds);
-        TxtCurrentTime.Text = FormatSec(currentSec);
+        int segIdx = Math.Clamp(_playingSegmentIndex, 0, Math.Max(0, Timeline.Segments.Count - 1));
+        Timeline.SetPlayheadFromSource(segIdx, currentSrcSec);
+        TxtCurrentTime.Text = FormatSec(Timeline.CurrentTime);
 
         if (_playingSegmentIndex >= 0 && _playingSegmentIndex < Timeline.Segments.Count)
         {
             var curSeg = Timeline.Segments[_playingSegmentIndex];
-            if (currentSec >= curSeg.End - 0.03)
+            if (currentSrcSec >= curSeg.End - 0.03)
             {
                 AdvanceToNextKeptSegmentOrStop();
             }
@@ -171,12 +228,12 @@ public partial class VideoTrimWindow : Window
         int nextIdx = _playingSegmentIndex + 1;
         if (nextIdx >= 0 && nextIdx < Timeline.Segments.Count)
         {
-            // Seamlessly jump over deleted cut-out gaps straight into the next kept segment!
             _playingSegmentIndex = nextIdx;
             var seg = Timeline.Segments[nextIdx];
-            Timeline.CurrentTime = seg.Start;
-            TxtCurrentTime.Text = FormatSec(seg.Start);
-            _player.SetMuted(_userMuted);
+            Timeline.SetPlayheadFromSource(nextIdx, seg.Start);
+            TxtCurrentTime.Text = FormatSec(Timeline.CurrentTime);
+            _player.SetMuted(_userMuted || ChkMuteExport.IsChecked == true);
+            _player.SetPlaybackSpeed(_playbackSpeed);
             _player.Play(seg.Start, seg.End);
             return;
         }
@@ -184,15 +241,16 @@ public partial class VideoTrimWindow : Window
         _playingSegmentIndex = -1;
         PausePlayback();
         if (Timeline.Segments.Count > 0)
-            SeekTo(Timeline.Segments[0].Start);
+            SeekToVisibleTime(Timeline.IsMultiClipSequence ? 0 : Timeline.Segments[0].Start);
     }
 
-    private void SeekTo(double seconds)
+    private void SeekToVisibleTime(double visibleSeconds)
     {
-        double clamped = Math.Clamp(seconds, 0, _durationSeconds);
+        double clamped = Math.Clamp(visibleSeconds, 0, Timeline.VisibleTimelineDuration);
         Timeline.CurrentTime = clamped;
         TxtCurrentTime.Text = FormatSec(clamped);
-        _player.RequestSeekFrame(clamped);
+        var (_, srcSec) = Timeline.GetPlayheadSourcePosition();
+        _player.RequestSeekFrame(srcSec);
         UpdateToolbarButtonStates();
     }
 
@@ -205,20 +263,33 @@ public partial class VideoTrimWindow : Window
         }
         else
         {
-            int segIdx = Timeline.FindPlaybackSegmentIndex(Timeline.CurrentTime);
-            if (segIdx < 0)
-                segIdx = 0;
-
+            var (segIdx, srcPos) = Timeline.GetPlayheadSourcePosition();
+            segIdx = Math.Clamp(segIdx, 0, Timeline.Segments.Count - 1);
             var seg = Timeline.Segments[segIdx];
-            double startFrom = Math.Clamp(Timeline.CurrentTime, seg.Start, seg.End);
+            double startFrom = Math.Clamp(srcPos, seg.Start, seg.End);
             if (startFrom >= seg.End - 0.08)
-                startFrom = seg.Start;
+            {
+                // If sitting at the very end of the montage, restart cleanly from clip #1
+                if (segIdx == Timeline.Segments.Count - 1)
+                {
+                    segIdx = 0;
+                    seg = Timeline.Segments[0];
+                    startFrom = seg.Start;
+                }
+                else
+                {
+                    segIdx++;
+                    seg = Timeline.Segments[segIdx];
+                    startFrom = seg.Start;
+                }
+            }
 
             _playingSegmentIndex = segIdx;
-            Timeline.CurrentTime = startFrom;
-            TxtCurrentTime.Text = FormatSec(startFrom);
+            Timeline.SetPlayheadFromSource(segIdx, startFrom);
+            TxtCurrentTime.Text = FormatSec(Timeline.CurrentTime);
             SetPlayingVisual(true);
-            _player.SetMuted(_userMuted);
+            _player.SetMuted(_userMuted || ChkMuteExport.IsChecked == true);
+            _player.SetPlaybackSpeed(_playbackSpeed);
             _player.Play(startFrom, seg.End);
         }
     }
@@ -233,25 +304,371 @@ public partial class VideoTrimWindow : Window
     private void SetPlayingVisual(bool playing)
     {
         _isPlaying = playing;
-        CenterPlayOverlay.Visibility = playing ? Visibility.Collapsed : Visibility.Visible;
+        CenterPlayOverlay.Visibility = (playing || _cropModeActive) ? Visibility.Collapsed : Visibility.Visible;
         string iconKey = playing ? "IconPause" : "IconPlay";
         if (TryFindResource(iconKey) is Geometry pGeo)
             PlayPauseIcon.Data = pGeo;
     }
 
     private void BtnPlayPause_Click(object sender, RoutedEventArgs e) => TogglePlayPause();
-    private void VideoSurface_MouseLeftButtonUp(object sender, WpfMouseButtonEventArgs e) => TogglePlayPause();
+
+    // ==================== INTERACTIVE VIDEO CROP OVERLAY ====================
+
+    private WpfRect GetRenderedVideoRect()
+    {
+        double gw = VideoTheaterGrid.ActualWidth;
+        double gh = VideoTheaterGrid.ActualHeight;
+        if (gw <= 2 || gh <= 2 || _videoWidth <= 0 || _videoHeight <= 0)
+            return new WpfRect(0, 0, Math.Max(1, gw), Math.Max(1, gh));
+
+        double videoAspect = (double)_videoWidth / _videoHeight;
+        double gridAspect = gw / gh;
+        double rw, rh, rx, ry;
+        if (videoAspect > gridAspect)
+        {
+            rw = gw;
+            rh = gw / videoAspect;
+            rx = 0;
+            ry = (gh - rh) * 0.5;
+        }
+        else
+        {
+            rh = gh;
+            rw = gh * videoAspect;
+            rx = (gw - rw) * 0.5;
+            ry = 0;
+        }
+        return new WpfRect(rx, ry, rw, rh);
+    }
+
+    private void BtnVideoCrop_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        _cropModeActive = BtnVideoCrop.IsChecked == true;
+        if (_cropModeActive)
+        {
+            if (_cropNorm.Width >= 0.99 && _cropNorm.Height >= 0.99)
+                _cropNorm = new WpfRect(0.10, 0.10, 0.80, 0.80);
+            CropOverlayCanvas.Visibility = Visibility.Visible;
+            CenterPlayOverlay.Visibility = Visibility.Collapsed;
+            UpdateCropVisuals();
+        }
+        else
+        {
+            _cropNorm = new WpfRect(0, 0, 1, 1);
+            CropOverlayCanvas.Visibility = Visibility.Collapsed;
+            VideoTheaterBorder.Cursor = WpfCursors.Hand;
+            if (!_isPlaying) CenterPlayOverlay.Visibility = Visibility.Visible;
+        }
+
+        UpdateFileBadge();
+        UpdateReadouts();
+    }
+
+    private void VideoTheater_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_cropModeActive)
+            UpdateCropVisuals();
+    }
+
+    private void UpdateCropVisuals()
+    {
+        if (!_cropModeActive || VideoTheaterGrid.ActualWidth <= 2) return;
+
+        var vidRect = GetRenderedVideoRect();
+        double cx = vidRect.X + _cropNorm.X * vidRect.Width;
+        double cy = vidRect.Y + _cropNorm.Y * vidRect.Height;
+        double cw = Math.Max(16, _cropNorm.Width * vidRect.Width);
+        double ch = Math.Max(16, _cropNorm.Height * vidRect.Height);
+        var box = new WpfRect(cx, cy, cw, ch);
+
+        var full = new RectangleGeometry(new WpfRect(0, 0, VideoTheaterGrid.ActualWidth, VideoTheaterGrid.ActualHeight));
+        var hole = new RectangleGeometry(box);
+        var combined = new CombinedGeometry(GeometryCombineMode.Exclude, full, hole);
+        combined.Freeze();
+        CropDimPath.Data = combined;
+
+        Canvas.SetLeft(CropBoxBorder, box.X);
+        Canvas.SetTop(CropBoxBorder, box.Y);
+        CropBoxBorder.Width = box.Width;
+        CropBoxBorder.Height = box.Height;
+
+        PlaceHandle(HandleTL, box.Left, box.Top);
+        PlaceHandle(HandleT, box.Left + box.Width * 0.5, box.Top);
+        PlaceHandle(HandleTR, box.Right, box.Top);
+        PlaceHandle(HandleR, box.Right, box.Top + box.Height * 0.5);
+        PlaceHandle(HandleBR, box.Right, box.Bottom);
+        PlaceHandle(HandleB, box.Left + box.Width * 0.5, box.Bottom);
+        PlaceHandle(HandleBL, box.Left, box.Bottom);
+        PlaceHandle(HandleL, box.Left, box.Top + box.Height * 0.5);
+
+        var cropPx = GetEffectiveCropRect();
+        int pxW = cropPx?.Width ?? _videoWidth;
+        int pxH = cropPx?.Height ?? _videoHeight;
+        CropSizeText.Text = $"{pxW} × {pxH}";
+        CropSizeBadge.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        double bw = CropSizeBadge.DesiredSize.Width;
+        double bh = CropSizeBadge.DesiredSize.Height;
+        double badgeX = Math.Clamp(box.Left + 8, 6, Math.Max(6, VideoTheaterGrid.ActualWidth - bw - 6));
+        double badgeY = box.Top >= bh + 10 ? box.Top - bh - 6 : box.Top + 8;
+        Canvas.SetLeft(CropSizeBadge, badgeX);
+        Canvas.SetTop(CropSizeBadge, badgeY);
+    }
+
+    private static void PlaceHandle(FrameworkElement el, double cx, double cy)
+    {
+        Canvas.SetLeft(el, cx - el.Width * 0.5);
+        Canvas.SetTop(el, cy - el.Height * 0.5);
+    }
+
+    private CropDragMode HitTestCropHandle(WpfPoint pt)
+    {
+        var vidRect = GetRenderedVideoRect();
+        var box = new WpfRect(
+            vidRect.X + _cropNorm.X * vidRect.Width,
+            vidRect.Y + _cropNorm.Y * vidRect.Height,
+            _cropNorm.Width * vidRect.Width,
+            _cropNorm.Height * vidRect.Height);
+
+        const double tol = 11.0;
+        bool nearL = Math.Abs(pt.X - box.Left) <= tol;
+        bool nearR = Math.Abs(pt.X - box.Right) <= tol;
+        bool nearT = Math.Abs(pt.Y - box.Top) <= tol;
+        bool nearB = Math.Abs(pt.Y - box.Bottom) <= tol;
+
+        if (nearL && nearT) return CropDragMode.TL;
+        if (nearR && nearT) return CropDragMode.TR;
+        if (nearR && nearB) return CropDragMode.BR;
+        if (nearL && nearB) return CropDragMode.BL;
+        if (nearT && pt.X >= box.Left && pt.X <= box.Right) return CropDragMode.T;
+        if (nearB && pt.X >= box.Left && pt.X <= box.Right) return CropDragMode.B;
+        if (nearL && pt.Y >= box.Top && pt.Y <= box.Bottom) return CropDragMode.L;
+        if (nearR && pt.Y >= box.Top && pt.Y <= box.Bottom) return CropDragMode.R;
+        if (box.Contains(pt)) return CropDragMode.Move;
+        return CropDragMode.None;
+    }
+
+    private void VideoSurface_MouseLeftButtonDown(object sender, WpfMouseButtonEventArgs e)
+    {
+        if (_busy) return;
+        _dragMovedSignificantly = false;
+        if (!_cropModeActive) return;
+
+        var pt = e.GetPosition(VideoTheaterGrid);
+        var mode = HitTestCropHandle(pt);
+        if (mode != CropDragMode.None)
+        {
+            _cropDrag = mode;
+            _cropDragStart = pt;
+            _cropOrigNorm = _cropNorm;
+            VideoTheaterBorder.CaptureMouse();
+            e.Handled = true;
+        }
+    }
+
+    private void VideoSurface_MouseMove(object sender, WpfMouseEventArgs e)
+    {
+        if (!_cropModeActive) return;
+        var pt = e.GetPosition(VideoTheaterGrid);
+
+        if (_cropDrag == CropDragMode.None)
+        {
+            VideoTheaterBorder.Cursor = HitTestCropHandle(pt) switch
+            {
+                CropDragMode.TL or CropDragMode.BR => WpfCursors.SizeNWSE,
+                CropDragMode.TR or CropDragMode.BL => WpfCursors.SizeNESW,
+                CropDragMode.T or CropDragMode.B => WpfCursors.SizeNS,
+                CropDragMode.L or CropDragMode.R => WpfCursors.SizeWE,
+                CropDragMode.Move => WpfCursors.SizeAll,
+                _ => WpfCursors.Arrow
+            };
+            return;
+        }
+
+        var vidRect = GetRenderedVideoRect();
+        if (vidRect.Width <= 4 || vidRect.Height <= 4) return;
+
+        double dx = (pt.X - _cropDragStart.X) / vidRect.Width;
+        double dy = (pt.Y - _cropDragStart.Y) / vidRect.Height;
+        if (Math.Abs(pt.X - _cropDragStart.X) > 3 || Math.Abs(pt.Y - _cropDragStart.Y) > 3)
+            _dragMovedSignificantly = true;
+
+        const double minNorm = 0.08;
+        double l = _cropOrigNorm.Left;
+        double t = _cropOrigNorm.Top;
+        double r = _cropOrigNorm.Right;
+        double b = _cropOrigNorm.Bottom;
+
+        switch (_cropDrag)
+        {
+            case CropDragMode.Move:
+            {
+                double w = _cropOrigNorm.Width;
+                double h = _cropOrigNorm.Height;
+                l = Math.Clamp(_cropOrigNorm.X + dx, 0, 1 - w);
+                t = Math.Clamp(_cropOrigNorm.Y + dy, 0, 1 - h);
+                r = l + w;
+                b = t + h;
+                break;
+            }
+            case CropDragMode.TL:
+                l = Math.Clamp(l + dx, 0, r - minNorm);
+                t = Math.Clamp(t + dy, 0, b - minNorm);
+                break;
+            case CropDragMode.T:
+                t = Math.Clamp(t + dy, 0, b - minNorm);
+                break;
+            case CropDragMode.TR:
+                r = Math.Clamp(r + dx, l + minNorm, 1);
+                t = Math.Clamp(t + dy, 0, b - minNorm);
+                break;
+            case CropDragMode.R:
+                r = Math.Clamp(r + dx, l + minNorm, 1);
+                break;
+            case CropDragMode.BR:
+                r = Math.Clamp(r + dx, l + minNorm, 1);
+                b = Math.Clamp(b + dy, t + minNorm, 1);
+                break;
+            case CropDragMode.B:
+                b = Math.Clamp(b + dy, t + minNorm, 1);
+                break;
+            case CropDragMode.BL:
+                l = Math.Clamp(l + dx, 0, r - minNorm);
+                b = Math.Clamp(b + dy, t + minNorm, 1);
+                break;
+            case CropDragMode.L:
+                l = Math.Clamp(l + dx, 0, r - minNorm);
+                break;
+        }
+
+        _cropNorm = new WpfRect(l, t, Math.Max(minNorm, r - l), Math.Max(minNorm, b - t));
+        UpdateCropVisuals();
+        UpdateFileBadge();
+        UpdateReadouts();
+    }
+
+    private void VideoSurface_MouseLeftButtonUp(object sender, WpfMouseButtonEventArgs e)
+    {
+        if (_cropDrag != CropDragMode.None)
+        {
+            _cropDrag = CropDragMode.None;
+            if (VideoTheaterBorder.IsMouseCaptured)
+                VideoTheaterBorder.ReleaseMouseCapture();
+            e.Handled = true;
+            return;
+        }
+
+        if (!_cropModeActive && !_dragMovedSignificantly)
+        {
+            TogglePlayPause();
+        }
+    }
+
+    // ==================== SPEED, MUTE & FRAME EXTRACTION ====================
+
+    private void ComboSpeed_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (ComboSpeed.SelectedItem is ComboBoxItem item &&
+            item.Tag is string tag &&
+            double.TryParse(tag, NumberStyles.Float, CultureInfo.InvariantCulture, out double spd))
+        {
+            _playbackSpeed = Math.Clamp(spd, 0.5, 2.0);
+            _player.SetPlaybackSpeed(_playbackSpeed);
+            if (_isPlaying)
+            {
+                double cur = Timeline.CurrentTime;
+                PausePlayback();
+                Timeline.CurrentTime = cur;
+                TogglePlayPause();
+            }
+            UpdateReadouts();
+        }
+    }
+
+    private void ChkMuteExport_Click(object sender, RoutedEventArgs e)
+    {
+        _player.SetMuted(_userMuted || ChkMuteExport.IsChecked == true);
+        UpdateReadouts();
+    }
+
+    private async void BtnSaveFrame_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        if (!VideoAddonService.VerifyInstalledBinaryIntegrity(out string ffmpegPath))
+            return;
+
+        PausePlayback();
+        var (_, ts) = Timeline.GetPlayheadSourcePosition();
+        var crop = GetEffectiveCropRect();
+
+        BtnSaveFrame.IsEnabled = false;
+        try
+        {
+            var bmp = await MediaCompressionService.ExtractExactFrameAsync(ffmpegPath, _videoPath, ts, crop);
+            if (bmp == null) return;
+
+            ImageExportService.CopyToClipboard(bmp);
+
+            string baseName = $"{Path.GetFileNameWithoutExtension(_videoPath)}_frame_{ts:0.0}s".Replace('.', '_');
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = _loc["VideoTrimSaveFrameBtn"],
+                Filter = "PNG (*.png)|*.png|JPEG (*.jpg)|*.jpg",
+                FileName = baseName + ".png",
+                InitialDirectory = Path.GetDirectoryName(_videoPath) ?? AppSettings.GetDefaultScreenshotsFolder(),
+                AddExtension = true
+            };
+
+            if (dlg.ShowDialog(this) == true)
+            {
+                var fmt = ImageExportService.FormatFromExtension(dlg.FileName);
+                ImageExportService.SaveToFile(bmp, dlg.FileName, fmt);
+                ProgressPanel.Visibility = Visibility.Visible;
+                ProgressFill.Width = ProgressTrack.ActualWidth > 0 ? ProgressTrack.ActualWidth : 760;
+                StatusText.Text = $"✓ {_loc["VideoTrimFrameSaved"]}: {Path.GetFileName(dlg.FileName)}";
+            }
+        }
+        finally
+        {
+            BtnSaveFrame.IsEnabled = true;
+        }
+    }
+
+    private async void BtnFrameToEditor_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        if (!VideoAddonService.VerifyInstalledBinaryIntegrity(out string ffmpegPath))
+            return;
+
+        PausePlayback();
+        BtnFrameToEditor.IsEnabled = false;
+        try
+        {
+            var (_, srcTs) = Timeline.GetPlayheadSourcePosition();
+            var bmp = await MediaCompressionService.ExtractExactFrameAsync(
+                ffmpegPath, _videoPath, srcTs, GetEffectiveCropRect());
+            if (bmp != null)
+            {
+                _onOpenFrameInEditor?.Invoke(bmp);
+            }
+        }
+        finally
+        {
+            BtnFrameToEditor.IsEnabled = true;
+        }
+    }
 
     private void BtnStepBack_Click(object sender, RoutedEventArgs e)
     {
         if (_isPlaying) PausePlayback();
-        SeekTo(Timeline.CurrentTime - 0.1);
+        SeekToVisibleTime(Timeline.CurrentTime - 0.1);
     }
 
     private void BtnStepForward_Click(object sender, RoutedEventArgs e)
     {
         if (_isPlaying) PausePlayback();
-        SeekTo(Timeline.CurrentTime + 0.1);
+        SeekToVisibleTime(Timeline.CurrentTime + 0.1);
     }
 
     private void BtnSplit_Click(object sender, RoutedEventArgs e)
@@ -294,12 +711,20 @@ public partial class VideoTrimWindow : Window
         if (_busy) return;
         if (_isPlaying) PausePlayback();
         Timeline.ResetAllCuts();
+        ResetCropState();
+        _playbackSpeed = 1.0;
+        ComboSpeed.SelectedIndex = 1;
+        ChkMuteExport.IsChecked = false;
+        _player.SetMuted(_userMuted);
+        _player.SetPlaybackSpeed(1.0);
+        UpdateFileBadge();
+        UpdateReadouts();
     }
 
     private void BtnMute_Click(object sender, RoutedEventArgs e)
     {
         _userMuted = !_userMuted;
-        _player.SetMuted(_userMuted);
+        _player.SetMuted(_userMuted || ChkMuteExport.IsChecked == true);
         string key = _userMuted ? "IconVolumeOff" : "IconVolumeOn";
         if (TryFindResource(key) is Geometry geo)
             MuteIcon.Data = geo;
@@ -308,6 +733,9 @@ public partial class VideoTrimWindow : Window
     private void UpdateReadouts()
     {
         if (TxtTrimRange == null || TxtClipDuration == null) return;
+
+        TxtTotalTime.Text = FormatSec(Timeline.VisibleTimelineDuration);
+        TxtCurrentTime.Text = FormatSec(Timeline.CurrentTime);
 
         int segCount = Timeline.Segments.Count;
         if (segCount == 1)
@@ -320,15 +748,20 @@ public partial class VideoTrimWindow : Window
             TxtTrimRange.Text = string.Format(_loc["VideoTrimClipsCount"], segCount);
         }
 
-        double totalKept = Math.Max(0.2, Timeline.TotalKeptDuration);
-        TxtClipDuration.Text = FormatSec(totalKept);
+        double totalKept = Math.Max(0.2, Timeline.TotalKeptDuration / _playbackSpeed);
+        TxtClipDuration.Text = Math.Abs(_playbackSpeed - 1.0) > 0.01
+            ? $"{FormatSec(totalKept)} ({_playbackSpeed:0.#}×)"
+            : FormatSec(totalKept);
 
-        // Multi-segment stitch always uses frame-accurate filter_complex so there are zero keyframe glitches
+        bool canFastCopy = segCount == 1
+            && GetEffectiveCropRect() == null
+            && Math.Abs(_playbackSpeed - 1.0) < 0.01
+            && ChkMuteExport?.IsChecked != true;
+
         if (ChkFastCopy != null)
         {
-            bool singleSeg = segCount == 1;
-            ChkFastCopy.IsEnabled = singleSeg;
-            ChkFastCopy.Opacity = singleSeg ? 1.0 : 0.45;
+            ChkFastCopy.IsEnabled = canFastCopy;
+            ChkFastCopy.Opacity = canFastCopy ? 1.0 : 0.45;
         }
 
         UpdateToolbarButtonStates();
@@ -337,10 +770,14 @@ public partial class VideoTrimWindow : Window
     private void UpdateToolbarButtonStates()
     {
         if (BtnSplit == null) return;
+        bool hasAnyEdit = Timeline.HasCustomEdits
+            || GetEffectiveCropRect() != null
+            || Math.Abs(_playbackSpeed - 1.0) > 0.01
+            || ChkMuteExport?.IsChecked == true;
         BtnSplit.IsEnabled = !_busy && Timeline.CanSplitAtCurrentTime();
         BtnDeleteSegment.IsEnabled = !_busy && Timeline.CanDeleteSelected;
         BtnUndoCut.IsEnabled = !_busy && Timeline.CanUndo;
-        BtnResetCuts.IsEnabled = !_busy && Timeline.HasCustomEdits;
+        BtnResetCuts.IsEnabled = !_busy && hasAnyEdit;
     }
 
     private async void BtnTrimSave_Click(object sender, RoutedEventArgs e)
@@ -357,6 +794,8 @@ public partial class VideoTrimWindow : Window
         _busy = true;
         BtnTrimSave.IsEnabled = false;
         BtnCompress.IsEnabled = false;
+        BtnSaveFrame.IsEnabled = false;
+        BtnFrameToEditor.IsEnabled = false;
         UpdateToolbarButtonStates();
         ProgressPanel.Visibility = Visibility.Visible;
         StatusText.Text = _loc["VideoTrimWorking"];
@@ -364,8 +803,11 @@ public partial class VideoTrimWindow : Window
 
         bool overwrite = ChkOverwrite.IsChecked == true;
         bool fastCopy = ChkFastCopy.IsChecked == true;
+        bool muteExport = ChkMuteExport.IsChecked == true;
+        var crop = GetEffectiveCropRect();
+        double speed = _playbackSpeed;
         var segmentsSnapshot = Timeline.Segments.ToList();
-        double finalDur = Math.Max(0.2, segmentsSnapshot.Sum(s => s.Duration));
+        double finalDur = Math.Max(0.2, segmentsSnapshot.Sum(s => s.Duration) / speed);
 
         string targetOut = overwrite
             ? Path.Combine(Path.GetDirectoryName(_videoPath)!, $".trim_tmp_{Guid.NewGuid():N}{Path.GetExtension(_videoPath)}")
@@ -381,8 +823,16 @@ public partial class VideoTrimWindow : Window
                 ProgressFill.Width = trackW * (pct / 100.0);
             });
 
+            var exportOpts = new VideoEditExportOptions(
+                Segments: segmentsSnapshot,
+                HasAudio: _hasAudio,
+                FastStreamCopy: fastCopy,
+                Crop: crop,
+                Speed: speed,
+                MuteAudio: muteExport);
+
             var res = await MediaCompressionService.ExportEditedVideoAsync(
-                ffmpegPath, _videoPath, segmentsSnapshot, _hasAudio, fastCopy, targetOut, progress, _trimCts.Token);
+                ffmpegPath, _videoPath, exportOpts, targetOut, progress, _trimCts.Token);
 
             if (res.Success && !string.IsNullOrWhiteSpace(res.OutputPath))
             {
@@ -419,6 +869,8 @@ public partial class VideoTrimWindow : Window
             _busy = false;
             BtnTrimSave.IsEnabled = true;
             BtnCompress.IsEnabled = true;
+            BtnSaveFrame.IsEnabled = true;
+            BtnFrameToEditor.IsEnabled = true;
             UpdateToolbarButtonStates();
         }
     }
@@ -482,12 +934,18 @@ public partial class VideoTrimWindow : Window
                 break;
             case Key.Left:
                 if (_isPlaying) PausePlayback();
-                SeekTo(Timeline.CurrentTime - (shift ? 1.0 : 0.1));
+                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt) && Timeline.IsMultiClipSequence)
+                    Timeline.MoveSegment(Timeline.SelectedSegmentIndex, Timeline.SelectedSegmentIndex - 1);
+                else
+                    SeekToVisibleTime(Timeline.CurrentTime - (shift ? 1.0 : 0.1));
                 e.Handled = true;
                 break;
             case Key.Right:
                 if (_isPlaying) PausePlayback();
-                SeekTo(Timeline.CurrentTime + (shift ? 1.0 : 0.1));
+                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt) && Timeline.IsMultiClipSequence)
+                    Timeline.MoveSegment(Timeline.SelectedSegmentIndex, Timeline.SelectedSegmentIndex + 1);
+                else
+                    SeekToVisibleTime(Timeline.CurrentTime + (shift ? 1.0 : 0.1));
                 e.Handled = true;
                 break;
             case Key.Escape:

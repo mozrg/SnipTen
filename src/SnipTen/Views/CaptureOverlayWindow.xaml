@@ -162,7 +162,7 @@
                            FontFamily="Segoe UI"/>
             </Border>
 
-            <!-- Pixel Magnifier Loupe & HEX Eyedropper Card (shadow on separate background layer for razor-sharp pixels/text!) -->
+            <!-- Pixel Magnifier Loupe & HEX Eyedropper Card (independently configurable: Loupe only, HEX only, or Both!) -->
             <Grid x:Name="LoupeCard" Visibility="Collapsed">
                 <Border Background="#EE1D1D1D" CornerRadius="10" IsHitTestVisible="False">
                     <Border.Effect>
@@ -174,8 +174,10 @@
                         BorderThickness="1"
                         CornerRadius="10"
                         Padding="6">
-                    <StackPanel Width="138">
-                        <Border Width="132" Height="132"
+                    <StackPanel x:Name="LoupeCardContent" MinWidth="138">
+                        <!-- Zoomed Pixel Grid (hidden when Loupe is disabled & only HEX picker is active) -->
+                        <Border x:Name="LoupeZoomSection"
+                                Width="132" Height="132"
                                 CornerRadius="6"
                                 BorderBrush="#40FFFFFF"
                                 BorderThickness="1"
@@ -187,18 +189,20 @@
                                        Stretch="Fill"
                                        SnapsToDevicePixels="True"
                                        RenderOptions.BitmapScalingMode="NearestNeighbor"/>
-                                <!-- Dynamic crosshair targeting exact center pixel -->
-                                <Line x:Name="LoupeLineTop" X1="66" Y1="0" X2="66" Y2="60" Stroke="#88FFFFFF" StrokeThickness="1"/>
-                                <Line x:Name="LoupeLineBot" X1="66" Y1="72" X2="66" Y2="132" Stroke="#88FFFFFF" StrokeThickness="1"/>
-                                <Line x:Name="LoupeLineLeft" X1="0" Y1="66" X2="60" Y2="66" Stroke="#88FFFFFF" StrokeThickness="1"/>
-                                <Line x:Name="LoupeLineRight" X1="72" Y1="66" X2="132" Y2="66" Stroke="#88FFFFFF" StrokeThickness="1"/>
-                                <Border x:Name="LoupeCenterBox"
-                                        Width="12" Height="12"
-                                        HorizontalAlignment="Center"
-                                        VerticalAlignment="Center"
-                                        BorderBrush="#FFFFC83D"
-                                        BorderThickness="1.5"
-                                        Background="Transparent"/>
+                                <!-- Dynamic crosshair targeting exact center pixel (optional) -->
+                                <Grid x:Name="LoupeCrosshairOverlay">
+                                    <Line x:Name="LoupeLineTop" X1="66" Y1="0" X2="66" Y2="60" Stroke="#88FFFFFF" StrokeThickness="1"/>
+                                    <Line x:Name="LoupeLineBot" X1="66" Y1="72" X2="66" Y2="132" Stroke="#88FFFFFF" StrokeThickness="1"/>
+                                    <Line x:Name="LoupeLineLeft" X1="0" Y1="66" X2="60" Y2="66" Stroke="#88FFFFFF" StrokeThickness="1"/>
+                                    <Line x:Name="LoupeLineRight" X1="72" Y1="66" X2="132" Y2="66" Stroke="#88FFFFFF" StrokeThickness="1"/>
+                                    <Border x:Name="LoupeCenterBox"
+                                            Width="12" Height="12"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            BorderBrush="#FFFFC83D"
+                                            BorderThickness="1.5"
+                                            Background="Transparent"/>
+                                </Grid>
                                 <!-- Live Zoom Badge -->
                                 <Border Background="#CC141414" CornerRadius="4" Padding="4,1"
                                         HorizontalAlignment="Right" VerticalAlignment="Top" Margin="4">
@@ -207,8 +211,8 @@
                             </Grid>
                         </Border>
 
-                        <!-- Color swatch + HEX + Coordinates -->
-                        <Grid Margin="2,6,2,0">
+                        <!-- Color swatch + HEX/RGB/HSL (hidden when HEX picker is disabled & only Loupe is active) -->
+                        <Grid x:Name="LoupeHexSection" Margin="2,6,2,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
@@ -226,7 +230,7 @@
                                            Text="#2F4BE0"
                                            Foreground="#FFFFFFFF"
                                            FontFamily="Consolas"
-                                           FontSize="12.5"
+                                           FontSize="12"
                                            FontWeight="Bold"/>
                                 <TextBlock x:Name="LoupeCoordsText"
                                            Text="0, 0"
@@ -234,6 +238,16 @@
                                            FontSize="10.5"/>
                             </StackPanel>
                         </Grid>
+
+                        <!-- Standalone Coordinates Row (shown when Loupe is ON, HEX is OFF, and Coords is ON) -->
+                        <TextBlock x:Name="LoupeStandaloneCoordsText"
+                                   Visibility="Collapsed"
+                                   Text="X: 0  Y: 0"
+                                   Foreground="#FFCCCCCC"
+                                   FontFamily="Consolas"
+                                   FontSize="11"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,5,0,0"/>
 
                         <TextBlock x:Name="LoupeHintText"
                                    Text="Колесо — зум • C — HEX"
@@ -331,6 +345,18 @@
                                       Width="18" Height="18" Stretch="Uniform"/>
                             </ToggleButton>
 
+                            <!-- Scrolling Capture Mode -->
+                            <ToggleButton x:Name="BtnModeScrolling"
+                                          Style="{StaticResource OverlayPillToggleStyle}"
+                                          ToolTip="{DynamicResource ModeScrolling}"
+                                          Margin="2,0,0,0"
+                                          Click="BtnModeScrolling_Click">
+                                <Path Data="{StaticResource IconScrolling}"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                      StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="18" Height="18" Stretch="Uniform"/>
+                            </ToggleButton>
+
                             <!-- Video Recording Mode (Optional Addon) -->
                             <ToggleButton x:Name="BtnModeVideo"
                                           Style="{StaticResource OverlayPillToggleStyle}"
@@ -356,16 +382,29 @@
                                       Width="17" Height="17" Stretch="Uniform"/>
                             </ToggleButton>
 
-                            <!-- Magnifier Loupe & HEX Eyedropper Toggle -->
+                            <!-- Magnifier Loupe / HEX Eyedropper Toggle (icon & tooltip adapt to Loupe-only / HEX-only / Both) -->
                             <ToggleButton x:Name="BtnToggleLoupe"
                                           Style="{StaticResource OverlayPillToggleStyle}"
                                           ToolTip="{DynamicResource OverlayLoupeToggle}"
                                           Margin="2,0,0,0"
                                           Click="BtnToggleLoupe_Click">
-                                <Path Data="{StaticResource IconLoupe}"
-                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
-                                      StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                      Width="17" Height="17" Stretch="Uniform"/>
+                                <Grid Width="18" Height="18">
+                                    <Path x:Name="BtnToggleLoupeIcon"
+                                          Data="{StaticResource IconLoupeHex}"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                          StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Width="17" Height="17" Stretch="Uniform"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    <Ellipse x:Name="BtnToggleLoupeBothBadge"
+                                             Width="6" Height="6"
+                                             Fill="#FFFFC83D"
+                                             Stroke="#FF242424"
+                                             StrokeThickness="1"
+                                             HorizontalAlignment="Right"
+                                             VerticalAlignment="Top"
+                                             Margin="0,-1,-1,0"
+                                             Visibility="Collapsed"/>
+                                </Grid>
                             </ToggleButton>
 
                             <Border Width="1" Height="22" Background="#30FFFFFF" Margin="7,0"/>
@@ -458,6 +497,9 @@
                         </ToggleButton>
                         <ToggleButton x:Name="QBtnBlur" Style="{StaticResource QuickToolToggleStyle}" ToolTip="{DynamicResource ToolBlur}" Margin="0,2,0,0" Click="QToolBlur_Click">
                             <Path Data="{StaticResource IconBlur}" Fill="#FFFFFFFF" Width="15" Height="15" Stretch="Uniform"/>
+                        </ToggleButton>
+                        <ToggleButton x:Name="QBtnSpotlight" Style="{StaticResource QuickToolToggleStyle}" ToolTip="{DynamicResource ToolSpotlight}" Margin="0,2,0,0" Click="QToolSpotlight_Click">
+                            <Path Data="{StaticResource IconSpotlight}" Stroke="#FFFFFFFF" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform"/>
                         </ToggleButton>
                         <ToggleButton x:Name="QBtnStep" Style="{StaticResource QuickToolToggleStyle}" ToolTip="{DynamicResource ToolStepMarker}" Margin="0,2,0,0" Click="QToolStep_Click">
                             <Path Data="{StaticResource IconStepMarker}" Stroke="#FFFFFFFF" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="16" Height="16" Stretch="Uniform"/>

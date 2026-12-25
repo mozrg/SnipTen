@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:SnipTen.Controls"
         Title="{DynamicResource VideoTrimTitle}"
-        Width="900"
-        Height="660"
-        MinWidth="740"
-        MinHeight="540"
+        Width="960"
+        Height="685"
+        MinWidth="820"
+        MinHeight="560"
         WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI"
         FontSize="13"
@@ -38,15 +38,16 @@
                                VerticalAlignment="Center"
                                Margin="12,0,0,0"
                                TextTrimming="CharacterEllipsis"
-                               MaxWidth="480"/>
+                               MaxWidth="500"/>
                 </StackPanel>
                 <Button Style="{StaticResource CaptionCloseButtonStyle}" HorizontalAlignment="Right" Click="BtnClose_Click">
                     <Path Data="{StaticResource IconClose}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.3" Width="11" Height="11" Stretch="Uniform"/>
                 </Button>
             </Grid>
 
-            <!-- Video Preview Theater -->
-            <Border Grid.Row="1"
+            <!-- Video Preview Theater + Interactive Video Crop Overlay -->
+            <Border x:Name="VideoTheaterBorder"
+                    Grid.Row="1"
                     Background="#FF0B0C10"
                     Margin="16,12,16,10"
                     CornerRadius="8"
@@ -54,13 +55,44 @@
                     BorderBrush="{DynamicResource BorderSubtleBrush}"
                     BorderThickness="1"
                     Cursor="Hand"
+                    SizeChanged="VideoTheater_SizeChanged"
+                    MouseLeftButtonDown="VideoSurface_MouseLeftButtonDown"
+                    MouseMove="VideoSurface_MouseMove"
                     MouseLeftButtonUp="VideoSurface_MouseLeftButtonUp">
-                <Grid>
+                <Grid x:Name="VideoTheaterGrid">
                     <Image x:Name="VideoPreviewImage"
                            Stretch="Uniform"
                            RenderOptions.BitmapScalingMode="HighQuality"/>
 
-                    <!-- Subtle center play badge shown while paused -->
+                    <!-- Interactive Spatial Crop Layer -->
+                    <Canvas x:Name="CropOverlayCanvas" Visibility="Collapsed">
+                        <Path x:Name="CropDimPath" Fill="#96000000" IsHitTestVisible="False"/>
+                        <Border x:Name="CropBoxBorder"
+                                BorderBrush="#FF60CDFF"
+                                BorderThickness="2"
+                                Background="Transparent"
+                                IsHitTestVisible="False"/>
+                        <Border x:Name="CropSizeBadge"
+                                Background="#DD12141C"
+                                BorderBrush="#6660CDFF"
+                                BorderThickness="1"
+                                CornerRadius="5"
+                                Padding="8,3"
+                                IsHitTestVisible="False">
+                            <TextBlock x:Name="CropSizeText" Foreground="#FF60CDFF" FontFamily="Consolas" FontSize="11.5" FontWeight="Bold"/>
+                        </Border>
+                        <!-- 8 Crisp Drag Handles (TL, T, TR, R, BR, B, BL, L) -->
+                        <Ellipse x:Name="HandleTL" Width="11" Height="11" Fill="#FFFFFFFF" Stroke="#FF60CDFF" StrokeThickness="2" IsHitTestVisible="False"/>
+                        <Ellipse x:Name="HandleT"  Width="10" Height="10" Fill="#FFFFFFFF" Stroke="#FF60CDFF" StrokeThickness="2" IsHitTestVisible="False"/>
+                        <Ellipse x:Name="HandleTR" Width="11" Height="11" Fill="#FFFFFFFF" Stroke="#FF60CDFF" StrokeThickness="2" IsHitTestVisible="False"/>
+                        <Ellipse x:Name="HandleR"  Width="10" Height="10" Fill="#FFFFFFFF" Stroke="#FF60CDFF" StrokeThickness="2" IsHitTestVisible="False"/>
+                        <Ellipse x:Name="HandleBR" Width="11" Height="11" Fill="#FFFFFFFF" Stroke="#FF60CDFF" StrokeThickness="2" IsHitTestVisible="False"/>
+                        <Ellipse x:Name="HandleB"  Width="10" Height="10" Fill="#FFFFFFFF" Stroke="#FF60CDFF" StrokeThickness="2" IsHitTestVisible="False"/>
+                        <Ellipse x:Name="HandleBL" Width="11" Height="11" Fill="#FFFFFFFF" Stroke="#FF60CDFF" StrokeThickness="2" IsHitTestVisible="False"/>
+                        <Ellipse x:Name="HandleL"  Width="10" Height="10" Fill="#FFFFFFFF" Stroke="#FF60CDFF" StrokeThickness="2" IsHitTestVisible="False"/>
+                    </Canvas>
+
+                    <!-- Subtle center play badge shown while paused (hidden while cropping) -->
                     <Border x:Name="CenterPlayOverlay"
                             Width="54" Height="54"
                             CornerRadius="27"
@@ -91,6 +123,23 @@
                             IsHitTestVisible="False">
                         <TextBlock x:Name="FileInfoBadge" Foreground="#FFE8ECF4" FontSize="11.5" FontFamily="Consolas"/>
                     </Border>
+
+                    <!-- Top-right Live Timecode Pill (zero collision with toolbar controls at any width!) -->
+                    <Border Background="#CC12141C"
+                            BorderBrush="#26FFFFFF"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10,4"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            Margin="12"
+                            IsHitTestVisible="False">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="TxtCurrentTime" Text="00:00.0" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#FFFFFFFF"/>
+                            <TextBlock Text=" / " FontFamily="Consolas" FontSize="11.5" Foreground="#88FFFFFF" Margin="2,0"/>
+                            <TextBlock x:Name="TxtTotalTime" Text="00:00.0" FontFamily="Consolas" FontSize="11.5" Foreground="#CCB8C4D4" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
                 </Grid>
             </Border>
 
@@ -111,7 +160,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
 
-                        <!-- Left: Playback + Razor Split + Delete Segment + In/Out + Undo -->
+                        <!-- Left: Playback + Split + Delete + Crop + Speed + In/Out + Undo -->
                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button x:Name="BtnPlayPause"
                                     Style="{StaticResource FluentButtonStyle}"
@@ -162,17 +211,41 @@
                                 </StackPanel>
                             </Button>
 
+                            <!-- Spatial Video Crop Toggle -->
+                            <ToggleButton x:Name="BtnVideoCrop"
+                                          Style="{StaticResource ToolToggleButtonStyle}"
+                                          Height="30" Padding="9,0" Margin="5,0,0,0"
+                                          ToolTip="{DynamicResource VideoTrimCropTooltip}"
+                                          Click="BtnVideoCrop_Click">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path Data="{StaticResource IconCrop}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0"/>
+                                    <TextBlock Text="{DynamicResource VideoTrimCropBtn}" FontSize="12"/>
+                                </StackPanel>
+                            </ToggleButton>
+
+                            <!-- Playback & Export Speed Selector -->
+                            <ComboBox x:Name="ComboSpeed"
+                                      Style="{StaticResource FluentComboBoxStyle}"
+                                      Width="68" Height="30" Padding="7,0,4,0" Margin="5,0,0,0"
+                                      ToolTip="{DynamicResource VideoTrimSpeedTooltip}"
+                                      SelectionChanged="ComboSpeed_SelectionChanged">
+                                <ComboBoxItem Content="0.5×" Tag="0.5"/>
+                                <ComboBoxItem Content="1×" Tag="1.0" IsSelected="True"/>
+                                <ComboBoxItem Content="1.5×" Tag="1.5"/>
+                                <ComboBoxItem Content="2×" Tag="2.0"/>
+                            </ComboBox>
+
                             <Border Width="1" Height="18" Background="{DynamicResource DividerBrush}" Margin="7,0"/>
 
                             <Button Style="{StaticResource ToolIconButtonStyle}"
-                                    Width="30" Height="30" MinWidth="30" Padding="0"
+                                    Width="28" Height="30" MinWidth="28" Padding="0"
                                     ToolTip="{DynamicResource VideoTrimSetStartTooltip}"
                                     Click="BtnSetStartHere_Click">
                                 <Path Data="{StaticResource IconTrimIn}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.7" Width="14" Height="14" Stretch="Uniform"/>
                             </Button>
 
                             <Button Style="{StaticResource ToolIconButtonStyle}"
-                                    Width="30" Height="30" MinWidth="30" Padding="0" Margin="2,0,0,0"
+                                    Width="28" Height="30" MinWidth="28" Padding="0" Margin="2,0,0,0"
                                     ToolTip="{DynamicResource VideoTrimSetEndTooltip}"
                                     Click="BtnSetEndHere_Click">
                                 <Path Data="{StaticResource IconTrimOut}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.7" Width="14" Height="14" Stretch="Uniform"/>
@@ -180,7 +253,7 @@
 
                             <Button x:Name="BtnUndoCut"
                                     Style="{StaticResource ToolIconButtonStyle}"
-                                    Width="30" Height="30" MinWidth="30" Padding="0" Margin="2,0,0,0"
+                                    Width="28" Height="30" MinWidth="28" Padding="0" Margin="2,0,0,0"
                                     IsEnabled="False"
                                     ToolTip="{DynamicResource ToolUndo}"
                                     Click="BtnUndoCut_Click">
@@ -189,7 +262,7 @@
 
                             <Button x:Name="BtnResetCuts"
                                     Style="{StaticResource ToolIconButtonStyle}"
-                                    Width="30" Height="30" MinWidth="30" Padding="0" Margin="2,0,0,0"
+                                    Width="28" Height="30" MinWidth="28" Padding="0" Margin="2,0,0,0"
                                     IsEnabled="False"
                                     ToolTip="{DynamicResource VideoTrimResetTooltip}"
                                     Click="BtnResetCuts_Click">
@@ -198,17 +271,11 @@
 
                             <Button x:Name="BtnMute"
                                     Style="{StaticResource ToolIconButtonStyle}"
-                                    Width="30" Height="30" MinWidth="30" Padding="0" Margin="4,0,0,0"
+                                    Width="28" Height="30" MinWidth="28" Padding="0" Margin="3,0,0,0"
+                                    ToolTip="{DynamicResource VideoTrimPreviewMuteTooltip}"
                                     Click="BtnMute_Click">
                                 <Path x:Name="MuteIcon" Data="{StaticResource IconVolumeOn}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform"/>
                             </Button>
-                        </StackPanel>
-
-                        <!-- Center: Tabular Timecode Readout -->
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock x:Name="TxtCurrentTime" Text="00:00.0" FontFamily="Consolas" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                            <TextBlock Text=" / " FontFamily="Consolas" FontSize="12.5" Foreground="{DynamicResource TextDisabledBrush}" Margin="2,0"/>
-                            <TextBlock x:Name="TxtTotalTime" Text="00:00.0" FontFamily="Consolas" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                         </StackPanel>
 
                         <!-- Right: Kept Clips & Final Length Pill -->
@@ -230,17 +297,24 @@
                     <!-- Interactive NLE Multi-Segment Filmstrip Timeline -->
                     <controls:VideoTimelineControl x:Name="Timeline" Margin="0,2,0,4"/>
 
-                    <!-- Trim Options Row (Custom Fluent Rounded Checkboxes!) -->
+                    <!-- Export Options Row (Custom Fluent Rounded Checkboxes!) -->
                     <StackPanel Margin="0,6,0,0">
                         <WrapPanel VerticalAlignment="Center">
                             <CheckBox x:Name="ChkFastCopy"
                                       Style="{StaticResource FluentCheckBoxStyle}"
                                       Content="{DynamicResource VideoTrimFastCopy}"
                                       IsChecked="True"
-                                      Margin="0,0,20,2"/>
+                                      Margin="0,0,18,2"/>
+                            <CheckBox x:Name="ChkMuteExport"
+                                      Style="{StaticResource FluentCheckBoxStyle}"
+                                      Content="{DynamicResource VideoTrimMuteExport}"
+                                      IsChecked="False"
+                                      Margin="0,0,18,2"
+                                      Click="ChkMuteExport_Click"/>
                             <CheckBox x:Name="ChkOverwrite"
                                       Style="{StaticResource FluentCheckBoxStyle}"
                                       Content="{DynamicResource VideoTrimOverwrite}"
+                                      ToolTip="{DynamicResource VideoTrimOverwriteTooltip}"
                                       IsChecked="False"
                                       Margin="0,0,0,2"/>
                         </WrapPanel>
@@ -264,7 +338,29 @@
             <!-- Footer Actions -->
             <Border Grid.Row="3" Background="{DynamicResource ToolbarBgBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="16,12">
                 <Grid>
-                    <Button x:Name="BtnCompress" Style="{StaticResource FluentButtonStyle}" Content="{DynamicResource CompressTitle}" HorizontalAlignment="Left" Click="BtnCompress_Click"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                        <Button x:Name="BtnCompress" Style="{StaticResource FluentButtonStyle}" Content="{DynamicResource CompressTitle}" Click="BtnCompress_Click"/>
+                        <Button x:Name="BtnSaveFrame"
+                                Style="{StaticResource FluentButtonStyle}"
+                                Margin="8,0,0,0"
+                                ToolTip="{DynamicResource VideoTrimSaveFrameTooltip}"
+                                Click="BtnSaveFrame_Click">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="{StaticResource IconFrameSave}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0"/>
+                                <TextBlock Text="{DynamicResource VideoTrimSaveFrameBtn}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnFrameToEditor"
+                                Style="{StaticResource FluentButtonStyle}"
+                                Margin="6,0,0,0"
+                                ToolTip="{DynamicResource VideoTrimFrameToEditorTooltip}"
+                                Click="BtnFrameToEditor_Click">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="{StaticResource IconPen}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0"/>
+                                <TextBlock Text="{DynamicResource VideoTrimFrameToEditorBtn}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Style="{StaticResource FluentButtonStyle}" Content="{DynamicResource SettingsCancel}" MinWidth="92" Margin="0,0,8,0" Click="BtnClose_Click"/>
                         <Button x:Name="BtnTrimSave" Style="{StaticResource AccentButtonStyle}" Content="{DynamicResource VideoTrimApplyBtn}" MinWidth="168" Click="BtnTrimSave_Click"/>

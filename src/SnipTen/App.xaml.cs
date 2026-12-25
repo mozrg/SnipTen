@@ -40,6 +40,7 @@ public partial class App : WpfApplication
     private RecordingControlBarWindow? _activeRecordingBar;
     private RecordingRegionFrameWindow? _activeRecordingFrame;
     private RecordingInputOverlayWindow? _activeInputOverlay;
+    private DispatcherTimer? _recordingAutoStopTimer;
     private bool _isStoppingRecording;
     private readonly List<PinnedImageWindow> _pinnedWindows = [];
 
@@ -105,9 +106,10 @@ public partial class App : WpfApplication
         _localization.ApplyLanguage(_settingsService.Current.Language);
         _theme.ApplyTheme(_settingsService.Current.Theme);
 
-        _trayIcon = new TrayIconService(Dispatcher);
+        _trayIcon = new TrayIconService(Dispatcher, () => _settingsService.Current);
         _trayIcon.UpdateLocalization(_localization);
         _trayIcon.CaptureRequested += delay => _ = BeginCaptureAsync(_settingsService.Current.LastCaptureMode, delay, instantFullscreen: false);
+        _trayIcon.ScrollingCaptureRequested += () => _ = BeginCaptureAsync(CaptureMode.Scrolling, 0, instantFullscreen: false);
         _trayIcon.VideoRecordRequested += () => _ = BeginVideoRecordingFlowAsync();
         _trayIcon.RepeatLastRegionRequested += () => _ = RepeatLastRegionAsync();
         _trayIcon.RulerRequested += () => _ = BeginCaptureAsync(CaptureMode.Ruler, 0, instantFullscreen: false);
@@ -154,6 +156,8 @@ public partial class App : WpfApplication
         _keyboardHook.RulerTriggered += () => _ = BeginCaptureAsync(CaptureMode.Ruler, delaySeconds: 0, instantFullscreen: false);
         _keyboardHook.QrScanTriggered += () => _ = BeginCaptureAsync(CaptureMode.Rectangle, delaySeconds: 0, instantFullscreen: false, directQrMode: true);
         _keyboardHook.VideoRecordTriggered += () => _ = BeginVideoRecordingFlowAsync();
+        _keyboardHook.VideoPauseResumeTriggered += ToggleActiveRecordingPauseResume;
+        _keyboardHook.ScrollingCaptureTriggered += () => _ = BeginCaptureAsync(CaptureMode.Scrolling, delaySeconds: 0, instantFullscreen: false);
         _keyboardHook.Install();
 
         // Fallback for non-elevated mode: if an elevated game blocks WH_KEYBOARD_LL on PrintScreen and Windows copies
@@ -206,8 +210,10 @@ public partial class App : WpfApplication
                 () => { },
                 () => { },
                 () => { },
+                () => { },
                 ExitApplication,
-                mockRec);
+                mockRec,
+                _settingsService.Current);
             menu.Show();
         }
         else if (previewHistory)
@@ -262,7 +268,45 @@ public partial class App : WpfApplication
         if (!isPreviewMode)
         {
             StartBackgroundUpdateScheduler();
+            StartStartupAutoCleanupIfEnabled();
         }
+    }
+
+    private void StartStartupAutoCleanupIfEnabled()
+    {
+        var s = _settingsService.Current;
+        if (!s.AutoCleanupEnabled) return;
+        string shotFolder = s.AutoSaveFolder;
+        string vidFolder = s.VideoSaveFolder;
+        int days = s.AutoCleanupDays;
+        bool recycle = s.AutoCleanupUseRecycleBin;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(6000);
+                if (_isExiting) return;
+                FileOrganizationService.CleanupOldMediaFiles([shotFolder, vidFolder], days, recycle);
+            }
+            catch { }
+        });
+    }
+
+    private bool ShouldSuppressToastNotification()
+    {
+        var s = _settingsService.Current;
+        if (s.ToastDurationSeconds <= 0) return true;
+        if (s.GameDndMode && NativeMethods.IsForegroundFullscreenApp()) return true;
+        return false;
+    }
+
+    private BitmapSource ApplyAutoWatermarkIfEnabled(BitmapSource image)
+    {
+        var s = _settingsService.Current;
+        if (!s.WatermarkAutoApply || !WatermarkService.HasContent(s))
+            return image;
+        return WatermarkService.ApplyWatermark(image, s);
     }
 
     private bool TryAcquireSingleInstanceMutex()
@@ -382,13 +426,17 @@ public partial class App : WpfApplication
                 await Task.Delay(45);
             }
 
-            var snapshot = ScreenCaptureService.CaptureVirtualScreen(enumerateWindowsImmediately: false);
+            var snapshot = ScreenCaptureService.CaptureVirtualScreen(
+                enumerateWindowsImmediately: false,
+                includeCursor: _settingsService.Current.IncludeCursorInScreenshots);
             int x = Math.Clamp(saved.X, 0, Math.Max(0, snapshot.VirtualWidth - 8));
             int y = Math.Clamp(saved.Y, 0, Math.Max(0, snapshot.VirtualHeight - 8));
             int w = Math.Clamp(saved.Width, 8, snapshot.VirtualWidth - x);
             int h = Math.Clamp(saved.Height, 8, snapshot.VirtualHeight - y);
 
-            var cropped = ScreenCaptureService.CropBitmap(snapshot.FullScreenBitmap, new Int32Rect(x, y, w, h));
+            var cropped = ApplyAutoWatermarkIfEnabled(
+                ScreenCaptureService.CropBitmap(snapshot.FullScreenBitmap, new Int32Rect(x, y, w, h)));
+            ShutterSoundService.PlayIfEnabled(_settingsService.Current.PlayShutterSound);
 
             var result = new CaptureResult
             {
@@ -402,7 +450,7 @@ public partial class App : WpfApplication
 
             if (_settingsService.Current.AutoSaveScreenshots)
             {
-                result.AutoSavedPaths = ImageExportService.AutoSaveAll(cropped, _settingsService.Current);
+                result.AutoSavedPaths = ImageExportService.AutoSaveAll(cropped, _settingsService.Current, snapshot.ForegroundAppName, CaptureMode.Rectangle);
                 if (!string.IsNullOrEmpty(result.AutoSavedPath))
                     _historyService.RecordImage(result.AutoSavedPath, cropped.PixelWidth, cropped.PixelHeight);
             }
@@ -461,36 +509,29 @@ public partial class App : WpfApplication
                 }
             }
 
-            var snapshot = ScreenCaptureService.CaptureVirtualScreen(enumerateWindowsImmediately: initialMode == CaptureMode.Window);
+            var snapshot = ScreenCaptureService.CaptureVirtualScreen(
+                enumerateWindowsImmediately: initialMode == CaptureMode.Window,
+                includeCursor: _settingsService.Current.IncludeCursorInScreenshots);
 
             BitmapSource? capturedBitmap = null;
             List<AnnotationItem>? inlineAnnotations = null;
             CaptureMode usedMode = initialMode;
             CaptureOverlayOutcome outcome = CaptureOverlayOutcome.StandardCapture;
             Int32Rect videoPhysicalRect = Int32Rect.Empty;
+            Int32Rect scrollingPhysicalRect = Int32Rect.Empty;
 
-            bool useQuickMarkup = _settingsService.Current.PostCaptureBehavior == PostCaptureBehavior.QuickMarkup;
+            bool useQuickMarkup = false;
 
-            if (instantFullscreen && initialMode == CaptureMode.Fullscreen && !useQuickMarkup && !directQrMode)
+            if (instantFullscreen && initialMode == CaptureMode.Fullscreen && !directQrMode)
             {
                 capturedBitmap = snapshot.FullScreenBitmap;
             }
             else
             {
                 var overlay = new CaptureOverlayWindow(snapshot, _settingsService.Current, initialMode, useQuickMarkup, _localization, directQrMode);
-                overlay.ModeOrQuickMarkupChanged += (newMode, quickEnabled) =>
+                overlay.ModeOrQuickMarkupChanged += (newMode, _) =>
                 {
                     _settingsService.Current.LastCaptureMode = newMode;
-                    if (quickEnabled)
-                    {
-                        if (_settingsService.Current.PostCaptureBehavior != PostCaptureBehavior.QuickMarkup)
-                            _lastNonQuickBehavior = _settingsService.Current.PostCaptureBehavior;
-                        _settingsService.Current.PostCaptureBehavior = PostCaptureBehavior.QuickMarkup;
-                    }
-                    else if (_settingsService.Current.PostCaptureBehavior == PostCaptureBehavior.QuickMarkup)
-                    {
-                        _settingsService.Current.PostCaptureBehavior = _lastNonQuickBehavior;
-                    }
                     _settingsService.Save();
                     _mainWindow?.RefreshAfterSettingsChange();
                 };
@@ -502,12 +543,13 @@ public partial class App : WpfApplication
                 {
                     outcome = overlay.Outcome;
                     videoPhysicalRect = overlay.VideoPhysicalRect;
+                    scrollingPhysicalRect = overlay.ScrollingPhysicalRect;
                     if (overlay.CapturedImage != null)
                     {
                         capturedBitmap = overlay.CapturedImage;
                         inlineAnnotations = overlay.InlineAnnotations;
                         usedMode = overlay.UsedCaptureMode;
-                        if (!directQrMode && usedMode != CaptureMode.Ruler)
+                        if (!directQrMode && usedMode is not (CaptureMode.Ruler or CaptureMode.Scrolling))
                             _settingsService.Current.LastCaptureMode = usedMode;
                         if (overlay.CapturedRegion != null && overlay.CapturedRegion.IsValid)
                             _settingsService.Current.LastCaptureRegion = overlay.CapturedRegion;
@@ -515,6 +557,14 @@ public partial class App : WpfApplication
                         _mainWindow?.RefreshAfterSettingsChange();
                     }
                 }
+            }
+
+            if (outcome == CaptureOverlayOutcome.StartScrollingCapture &&
+                scrollingPhysicalRect.Width >= 64 && scrollingPhysicalRect.Height >= 64)
+            {
+                capturedBitmap = await RunScrollingCaptureAsync(scrollingPhysicalRect);
+                usedMode = CaptureMode.Scrolling;
+                outcome = capturedBitmap != null ? CaptureOverlayOutcome.StandardCapture : CaptureOverlayOutcome.Cancelled;
             }
 
             if (outcome == CaptureOverlayOutcome.InstallVideoAddon)
@@ -541,12 +591,16 @@ public partial class App : WpfApplication
                 return;
             }
 
+            ShutterSoundService.PlayIfEnabled(_settingsService.Current.PlayShutterSound);
+            if (outcome is not (CaptureOverlayOutcome.QuickOcr or CaptureOverlayOutcome.QuickQr))
+                capturedBitmap = ApplyAutoWatermarkIfEnabled(capturedBitmap);
+
             if (outcome == CaptureOverlayOutcome.QuickPin)
             {
                 if (_settingsService.Current.AutoCopyToClipboard)
                     ImageExportService.CopyToClipboard(capturedBitmap);
                 if (_settingsService.Current.AutoSaveScreenshots)
-                    ImageExportService.AutoSave(capturedBitmap, _settingsService.Current);
+                    ImageExportService.AutoSave(capturedBitmap, _settingsService.Current, snapshot.ForegroundAppName, usedMode);
                 PinFloatingImage(capturedBitmap);
                 return;
             }
@@ -575,7 +629,7 @@ public partial class App : WpfApplication
             {
                 bool copied = ImageExportService.CopyToClipboard(capturedBitmap);
                 var autoSavedPaths = _settingsService.Current.AutoSaveScreenshots
-                    ? ImageExportService.AutoSaveAll(capturedBitmap, _settingsService.Current)
+                    ? ImageExportService.AutoSaveAll(capturedBitmap, _settingsService.Current, snapshot.ForegroundAppName, usedMode)
                     : [];
                 if (autoSavedPaths.Count > 0)
                     _historyService.RecordImage(autoSavedPaths[0], capturedBitmap.PixelWidth, capturedBitmap.PixelHeight);
@@ -610,7 +664,7 @@ public partial class App : WpfApplication
 
             if (_settingsService.Current.AutoSaveScreenshots)
             {
-                result.AutoSavedPaths = ImageExportService.AutoSaveAll(clipboardSource, _settingsService.Current);
+                result.AutoSavedPaths = ImageExportService.AutoSaveAll(clipboardSource, _settingsService.Current, snapshot.ForegroundAppName, usedMode);
                 if (!string.IsNullOrEmpty(result.AutoSavedPath))
                     _historyService.RecordImage(result.AutoSavedPath, clipboardSource.PixelWidth, clipboardSource.PixelHeight);
             }
@@ -637,6 +691,96 @@ public partial class App : WpfApplication
             _keyboardHook.IsSuppressed = false;
             _isCapturing = false;
             MemoryOptimizer.TrimMemoryDelayed(500, aggressive: true);
+        }
+    }
+
+    private async Task<BitmapSource?> RunScrollingCaptureAsync(Int32Rect physRect)
+    {
+        var s = _settingsService.Current;
+        int wheelDelta = -120 * Math.Clamp(s.ScrollStepNotches, 1, 12);
+        int delayMs = Math.Clamp(s.ScrollStepDelayMs, 100, 1500);
+        int maxFrames = Math.Clamp(s.ScrollMaxFrames, 5, 120);
+        int maxHeight = Math.Clamp(s.ScrollMaxHeightPx, 4000, 45000);
+        bool autoStop = s.ScrollAutoStopAtEnd;
+        bool skipSticky = s.ScrollSkipStickyHeaders;
+        int delaySlices = Math.Max(2, (int)Math.Ceiling(delayMs / 50.0));
+
+        bool stopRequested = false;
+        var frames = new List<BitmapSource>();
+        var hud = new ScrollingCaptureHudWindow(physRect, () => stopRequested = true);
+        hud.Show();
+
+        try
+        {
+            await Task.Delay(140);
+            int centerX = physRect.X + physRect.Width / 2;
+            int centerY = physRect.Y + physRect.Height / 2;
+            NativeMethods.SetCursorPos(centerX, centerY);
+
+            var first = ScreenCaptureService.CapturePhysicalRectBitmap(physRect, includeCursor: false);
+            frames.Add(first);
+            int estimatedHeight = first.PixelHeight;
+            hud.UpdateProgress(frames.Count, first.PixelWidth, estimatedHeight);
+
+            byte[] prevPixels = new byte[first.PixelWidth * 4 * first.PixelHeight];
+            first.CopyPixels(prevPixels, first.PixelWidth * 4, 0);
+
+            int identicalStreak = 0;
+
+            for (int step = 1; step < maxFrames; step++)
+            {
+                if (stopRequested || _isExiting || NativeMethods.IsKeyDown(NativeMethods.VK_ESCAPE))
+                    break;
+
+                NativeMethods.SetCursorPos(centerX, centerY);
+                NativeMethods.mouse_event(NativeMethods.MOUSEEVENTF_WHEEL, 0, 0, wheelDelta, UIntPtr.Zero);
+
+                // Wait for smooth scrolling / web rendering to settle while polling Esc
+                for (int w = 0; w < delaySlices; w++)
+                {
+                    if (stopRequested || _isExiting || NativeMethods.IsKeyDown(NativeMethods.VK_ESCAPE))
+                        break;
+                    await Task.Delay(50);
+                }
+                if (stopRequested || _isExiting || NativeMethods.IsKeyDown(NativeMethods.VK_ESCAPE))
+                    break;
+
+                var next = ScreenCaptureService.CapturePhysicalRectBitmap(physRect, includeCursor: false);
+                byte[] nextPixels = new byte[next.PixelWidth * 4 * next.PixelHeight];
+                next.CopyPixels(nextPixels, next.PixelWidth * 4, 0);
+
+                var analysis = ScrollingCaptureService.AnalyzeConsecutiveFrames(
+                    prevPixels, nextPixels, next.PixelWidth, next.PixelHeight, skipStickyBars: skipSticky);
+                if (analysis.IsIdenticalFrame)
+                {
+                    identicalStreak++;
+                    if (autoStop && identicalStreak >= 2)
+                        break;
+                    continue;
+                }
+
+                identicalStreak = 0;
+                frames.Add(next);
+                prevPixels = nextPixels;
+                estimatedHeight += analysis.Matched && analysis.NewRowsToAppend > 0
+                    ? analysis.NewRowsToAppend
+                    : (next.PixelHeight - analysis.StickyHeaderRows);
+                hud.UpdateProgress(frames.Count, next.PixelWidth, Math.Min(estimatedHeight, maxHeight));
+
+                if (estimatedHeight >= maxHeight)
+                    break;
+            }
+
+            return frames.Count > 0 ? ScrollingCaptureService.StitchFrames(frames, maxHeight, skipSticky) : null;
+        }
+        catch (Exception ex)
+        {
+            LogError("ScrollingCapture failed", ex);
+            return frames.Count > 0 ? ScrollingCaptureService.StitchFrames(frames, maxHeight, skipSticky) : null;
+        }
+        finally
+        {
+            try { hud.Close(); } catch { }
         }
     }
 
@@ -800,7 +944,10 @@ public partial class App : WpfApplication
             MicrophoneDeviceId: string.IsNullOrWhiteSpace(s.VideoMicrophoneDeviceId) ? null : s.VideoMicrophoneDeviceId,
             KeystrokePosition: s.VideoKeystrokePosition,
             KeystrokeCustomX: s.VideoKeystrokeCustomX,
-            KeystrokeCustomY: s.VideoKeystrokeCustomY);
+            KeystrokeCustomY: s.VideoKeystrokeCustomY,
+            FileNameTemplate: s.FileNameTemplate,
+            OrganizeByYearMonth: s.OrganizeByYearMonth,
+            ForegroundAppName: NativeMethods.GetForegroundProcessFriendlyName());
 
         var recorder = new VideoRecordingService(opts, ffmpegPath);
         if (!recorder.Start(out string? err))
@@ -841,7 +988,7 @@ public partial class App : WpfApplication
             ? $"GIF • {Math.Clamp(opts.Fps, 10, 20)}"
             : $"{opts.Format.ToString().ToUpperInvariant()} • {opts.Fps}";
 
-        if (s.VideoShowStartToast && s.ToastDurationSeconds > 0)
+        if (s.VideoShowStartToast && !ShouldSuppressToastNotification())
         {
             try { _activeToast?.Close(); } catch { }
             string stopHintKey = s.CustomVideoHotkey?.FormatDisplay(_localization["HotkeyNone"]) ?? "Ctrl + Shift + V";
@@ -867,6 +1014,29 @@ public partial class App : WpfApplication
 
         // Update tray icon with red REC indicator & live tray menu controls!
         _trayIcon.SetActiveRecording(sessionView);
+
+        // Optional Auto-Stop recording safety timer (0 = disabled)
+        _recordingAutoStopTimer?.Stop();
+        _recordingAutoStopTimer = null;
+        if (s.VideoAutoStopMinutes > 0)
+        {
+            var limit = TimeSpan.FromMinutes(s.VideoAutoStopMinutes);
+            _recordingAutoStopTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _recordingAutoStopTimer.Tick += (_, _) =>
+            {
+                if (_activeRecorder == null || _isStoppingRecording)
+                {
+                    _recordingAutoStopTimer?.Stop();
+                    return;
+                }
+                if (_activeRecorder.Elapsed >= limit)
+                {
+                    _recordingAutoStopTimer?.Stop();
+                    _ = StopAndSaveActiveRecordingAsync();
+                }
+            };
+            _recordingAutoStopTimer.Start();
+        }
 
         // Floating control bar is OFF by default so nothing gets in the way — only shown if explicitly enabled in Video Settings
         if (s.VideoShowFloatingBar)
@@ -935,7 +1105,7 @@ public partial class App : WpfApplication
                 {
                     OpenVideoTrimWindow(result.OutputPath);
                 }
-                else if (_settingsService.Current.VideoShowToast && _settingsService.Current.ToastDurationSeconds > 0)
+                else if (_settingsService.Current.VideoShowToast && !ShouldSuppressToastNotification())
                 {
                     try { _activeToast?.Close(); } catch { }
                     _activeToast = new ToastNotificationWindow(
@@ -989,6 +1159,8 @@ public partial class App : WpfApplication
 
     private void CleanupRecordingOverlaysOnly()
     {
+        try { _recordingAutoStopTimer?.Stop(); } catch { }
+        _recordingAutoStopTimer = null;
         if (_keyboardHook != null)
             _keyboardHook.KeystrokeMonitor = null;
         try { _activeRecordingFrame?.Close(); } catch { }
@@ -1044,7 +1216,16 @@ public partial class App : WpfApplication
             _localization,
             _theme,
             onVideoTrimmed: (path, dur) => _historyService.RecordVideo(path, dur),
-            onOpenCompress: path => OpenCompressFileWindow(path, isVideo: true));
+            onOpenCompress: path => OpenCompressFileWindow(path, isVideo: true),
+            onOpenFrameInEditor: frameBmp =>
+            {
+                OpenResultInEditor(new CaptureResult
+                {
+                    Image = frameBmp,
+                    Mode = CaptureMode.Rectangle,
+                    Timestamp = DateTime.Now
+                });
+            });
         if (_mainWindow?.IsVisible == true)
             win.Owner = _mainWindow;
         win.Show();
@@ -1226,16 +1407,11 @@ public partial class App : WpfApplication
 
     private void ShowToastNotification(CaptureResult result)
     {
-        try { CleanupRecordingOverlaysOnly(); } catch { }
-        try { _activeRecorder?.Cancel(); _activeRecorder?.Dispose(); } catch { }
-        _activeRecorder = null;
-        try { _activeRecordingBar?.Close(); } catch { }
-        _activeRecordingBar = null;
-        try { _historyWindow?.Close(); } catch { }
         try { _activeToast?.Close(); } catch { }
+        _activeToast = null;
 
-        // 0 seconds disables floating toast notifications completely
-        if (_settingsService.Current.ToastDurationSeconds <= 0)
+        // 0 seconds or Game DND mode in fullscreen suppresses floating toast notifications
+        if (ShouldSuppressToastNotification())
             return;
 
         _activeToast = new ToastNotificationWindow(
@@ -1460,7 +1636,10 @@ public partial class App : WpfApplication
             ShowUpdateWindow,
             OnResetLayoutRequested,
             OnResetAllSettingsRequested,
-            RestartAsAdminInteractive);
+            RestartAsAdminInteractive,
+            () => _trayIcon.ShowFluentTrayMenu(),
+            path => _settingsService.ExportToFile(path),
+            OnImportSettingsFromFile);
 
         if (_mainWindow?.IsVisible == true)
             _settingsWindow.Owner = _mainWindow;
@@ -1499,6 +1678,17 @@ public partial class App : WpfApplication
         _mainWindow?.ReloadAllFromSettings();
         _mainWindow?.ResetLayoutAndZoom();
         return _settingsService.Current;
+    }
+
+    private (bool Success, AppSettings Settings, string? Error) OnImportSettingsFromFile(string path)
+    {
+        bool ok = _settingsService.TryImportFromFile(path, out string? err);
+        if (ok)
+        {
+            OnSettingsLiveChanged();
+            _mainWindow?.ReloadAllFromSettings();
+        }
+        return (ok, _settingsService.Current, err);
     }
 
     private void OnSettingsLiveChanged()

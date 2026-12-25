@@ -86,7 +86,7 @@ internal sealed class PreConfigSettings
 {
     public string Language { get; set; } = "ru";
     public int Theme { get; set; } = 0; // 0=System, 1=Dark, 2=Light
-    public int PostCaptureBehavior { get; set; } = 0; // 0=OpenEditor, 1=QuietToast, 2=QuickMarkup
+    public int PostCaptureBehavior { get; set; } = 0; // 0=OpenEditor, 1=QuietToast
     public bool CaptureOnPrintScreen { get; set; } = true;
     public PreConfigHotkey CustomCaptureHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x53 };
     public PreConfigHotkey CustomRepeatHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x52 };
@@ -191,7 +191,7 @@ internal static class InstallEngine
             if (root["Theme"] is JsonValue tv && tv.TryGetValue<int>(out int theme))
                 cfg.Theme = Math.Clamp(theme, 0, 2);
             if (root["PostCaptureBehavior"] is JsonValue pv && pv.TryGetValue<int>(out int post))
-                cfg.PostCaptureBehavior = Math.Clamp(post, 0, 2);
+                cfg.PostCaptureBehavior = post == 1 ? 1 : 0;
             if (root["CaptureOnPrintScreen"] is JsonValue ps && ps.TryGetValue<bool>(out bool printSc))
                 cfg.CaptureOnPrintScreen = printSc;
             if (PreConfigHotkey.FromJson(root["CustomCaptureHotkey"]) is PreConfigHotkey ch)

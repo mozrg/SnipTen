@@ -25,8 +25,35 @@ public static class AnnotationRenderer
 
     public static void RenderAll(DrawingContext dc, IEnumerable<AnnotationItem> annotations, BitmapSource? baseImage = null)
     {
-        foreach (var item in annotations)
+        var list = annotations as IList<AnnotationItem> ?? annotations.ToList();
+
+        // 1. Redactions first (blur/pixelate underlying pixels)
+        foreach (var item in list)
         {
+            if (item is RedactionAnnotation redaction)
+                RenderRedaction(dc, redaction, baseImage);
+        }
+
+        // 2. Unified Spotlight dim overlay with clean cutouts for all spotlight regions
+        List<SpotlightAnnotation>? spotlights = null;
+        foreach (var item in list)
+        {
+            if (item is SpotlightAnnotation sp && sp.NormalizedRect.Width >= 2 && sp.NormalizedRect.Height >= 2)
+            {
+                spotlights ??= [];
+                spotlights.Add(sp);
+            }
+        }
+        if (spotlights != null && spotlights.Count > 0)
+        {
+            RenderSpotlights(dc, spotlights, baseImage);
+        }
+
+        // 3. All other foreground annotations (strokes, shapes, text, step markers, magnifiers) pop crisply on top
+        foreach (var item in list)
+        {
+            if (item is RedactionAnnotation or SpotlightAnnotation)
+                continue;
             RenderItem(dc, item, baseImage);
         }
     }
@@ -37,6 +64,9 @@ public static class AnnotationRenderer
         {
             case RedactionAnnotation redaction:
                 RenderRedaction(dc, redaction, baseImage);
+                break;
+            case SpotlightAnnotation spotlight:
+                RenderSpotlights(dc, [spotlight], baseImage);
                 break;
             case StrokeAnnotation stroke:
                 RenderStroke(dc, stroke);
@@ -53,6 +83,40 @@ public static class AnnotationRenderer
             case MagnifierCalloutAnnotation magnifier:
                 RenderMagnifierCallout(dc, magnifier, baseImage);
                 break;
+        }
+    }
+
+    private static void RenderSpotlights(DrawingContext dc, IReadOnlyList<SpotlightAnnotation> spotlights, BitmapSource? baseImage)
+    {
+        double canvasW = baseImage != null ? baseImage.PixelWidth : 4096;
+        double canvasH = baseImage != null ? baseImage.PixelHeight : 4096;
+
+        Geometry scrim = new RectangleGeometry(new WpfRect(0, 0, canvasW, canvasH));
+        foreach (var sp in spotlights)
+        {
+            var r = sp.NormalizedRect;
+            double rad = Math.Clamp(sp.CornerRadius, 0, Math.Min(r.Width, r.Height) * 0.25);
+            var hole = new RectangleGeometry(r, rad, rad);
+            scrim = new CombinedGeometry(GeometryCombineMode.Exclude, scrim, hole);
+        }
+        scrim.Freeze();
+
+        double dim = Math.Clamp(spotlights[^1].DimOpacity, 0.20, 0.92);
+        byte alpha = (byte)Math.Clamp((int)Math.Round(dim * 255.0), 30, 235);
+        var scrimBrush = new SolidColorBrush(MediaColor.FromArgb(alpha, 0x06, 0x08, 0x0E));
+        scrimBrush.Freeze();
+        dc.DrawGeometry(scrimBrush, null, scrim);
+
+        // Crisp subtle frame around every highlighted cutout
+        foreach (var sp in spotlights)
+        {
+            var r = sp.NormalizedRect;
+            double rad = Math.Clamp(sp.CornerRadius, 0, Math.Min(r.Width, r.Height) * 0.25);
+            var borderBrush = new SolidColorBrush(sp.BorderColor);
+            borderBrush.Freeze();
+            var borderPen = new MediaPen(borderBrush, 2.0);
+            borderPen.Freeze();
+            dc.DrawRoundedRectangle(null, borderPen, r, rad, rad);
         }
     }
 

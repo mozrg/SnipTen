@@ -122,6 +122,61 @@ public sealed class SettingsService
     public void Save(AppSettings? updated = null) => SaveInternal(updated, syncAutostartRegistry: true);
 
     /// <summary>
+    /// Exports current settings to a clean portable UTF-8 JSON backup file.
+    /// </summary>
+    public void ExportToFile(string filePath)
+    {
+        string? dir = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        var json = JsonSerializer.Serialize(Current, JsonOptions);
+        File.WriteAllText(filePath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+    }
+
+    /// <summary>
+    /// Imports settings from a JSON backup file, validates all fields/hotkeys, and saves atomically.
+    /// </summary>
+    public bool TryImportFromFile(string filePath, out string? errorMessage)
+    {
+        errorMessage = null;
+        try
+        {
+            if (!File.Exists(filePath))
+            {
+                errorMessage = "FILE_NOT_FOUND";
+                return false;
+            }
+
+            string json = File.ReadAllText(filePath, Encoding.UTF8);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                errorMessage = "EMPTY_FILE";
+                return false;
+            }
+
+            bool hasCustomHotkeys = json.Contains("\"CustomCaptureHotkey\"", StringComparison.OrdinalIgnoreCase);
+            var imported = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
+            if (imported == null)
+            {
+                errorMessage = "INVALID_JSON";
+                return false;
+            }
+
+            imported.EnsureHotkeysInitialized(migratedFromLegacy: !hasCustomHotkeys);
+            imported.EnsureDefaultsValid();
+            imported.RunAsAdminForGames = false;
+            Save(imported);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Persists settings atomically without touching the registry (ideal for window drag/resize bounds).
     /// </summary>
     public void SaveBoundsOnly() => SaveInternal(null, syncAutostartRegistry: false);

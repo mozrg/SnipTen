@@ -142,7 +142,6 @@ public partial class MainWindow : Window
         LblSecCapture.Text = T("SecCapture");
         LblPostCapture.Text = T("PostCapture");
         ItemPostEditor.Content = T("PostEditor");
-        ItemPostQuick.Content = T("PostQuick");
         ItemPostQuiet.Content = T("PostQuiet");
         LblPrintScreen.Text = T("PrintScreen");
         LblHkCapture.Text = T("HkCapture");

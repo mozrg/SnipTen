@@ -1,4 +1,54 @@
 {
+  "v1.0.14": {
+    "ru": [
+      "Добавлен раздел «Трей» в Параметрах: можно скрыть лишние пункты меню трея, включить компактный режим и выбрать действие на ЛКМ по иконке.",
+      "Добавлен прокручиваемый скриншот (Ctrl+Shift+L) для длинных страниц и чатов с настройками шага, паузы, лимитов, автостопа и пропуска закреплённой шапки.",
+      "Лупа и пипетка HEX разделены на независимые и общие настройки (только лупа, только HEX или вместе), выбор формата цвета (HEX/RGB/HSL), отдаление лупы до 1.2× и отдельные иконки под каждый режим.",
+      "Из настроек захвата экрана и установщика убран пункт «Быстрая разметка сразу на экране».",
+      "Обновлён редактор видео: кадрирование кадра, скорость 0.5×–2×, экспорт без звука, сохранение кадра в PNG или редактор, сдвиг и перестановка клипов перетаскиванием.",
+      "Добавлены пауза записи по горячей клавише (Ctrl+Shift+P), автостоп записи по таймеру, инструмент «Акцент / затемнение» (F), склейка 2 снимков, водяной знак с ручным выбором позиции, игровой режим, захват курсора, звук затвора, шаблон имён файлов, папки Год-Месяц, автоочистка и экспорт/импорт настроек (.json)."
+    ],
+    "en": [
+      "Added Tray settings category: customize visible tray menu items, compact mode, header visibility, and left-click tray action.",
+      "Added Scrolling Screenshot (Ctrl+Shift+L) for long pages and chats with configurable step size, delay, limits, auto-stop, and sticky header skipping.",
+      "Split Loupe and HEX color picker into independent and shared settings (Loupe only, HEX only, or Both), added HEX/RGB/HSL formats, wider loupe zoom-out down to 1.2×, and distinct icons per mode.",
+      "Removed the on-screen quick markup option from Capture settings and the installer.",
+      "Upgraded Video Editor: video frame crop, 0.5×–2× speed control, mute audio on export, extract frame to PNG or SnipTen editor, clip sliding and drag-to-reorder.",
+      "Added Pause/Resume recording hotkey (Ctrl+Shift+P), auto-stop recording timer, Spotlight dim tool (F), 2-image Stitch/Collage, customizable text/PNG watermark with on-screen position picker, Game DND mode, cursor capture, shutter sound, filename templates, Year-Month folders, auto-cleanup, and JSON settings backup."
+    ],
+    "uk": [
+      "Додано розділ «Трей» у Параметрах: налаштування пунктів меню, компактний режим і дія на ЛКМ по значку.",
+      "Додано знімок із прокруткою (Ctrl+Shift+L) для довгих сторінок і чатів з налаштуваннями кроку, паузи, лімітів і пропуску шапки.",
+      "Лупу та піпетку HEX розділено на незалежні й спільні налаштування, додано формати HEX/RGB/HSL, віддалення лупи до 1.2× та окремі іконки для кожного режиму.",
+      "Із налаштувань захоплення екрана та інсталятора прибрано «Швидку розмітку на екрані».",
+      "Оновлено редактор відео: кадрування, швидкість 0.5×–2×, експорт без звуку, збереження кадру, переміщення та зміна порядку кліпів.",
+      "Додано паузу запису (Ctrl+Shift+P), автостоп за таймером, «Акцент» (F), склеювання 2 знімків, водяний знак із ручною позицією, ігровий режим, захоплення курсора, звук затвора, шаблони імен, папки Рік-Місяць, автоочищення та експорт/імпорт налаштувань."
+    ],
+    "de": [
+      "Neuer Bereich „Tray“ in den Einstellungen: Menüeinträge ausblenden, Kompaktmodus und Linksklick-Aktion festlegen.",
+      "Scroll-Screenshot (Strg+Umschalt+L) für lange Seiten und Chats inklusive Einstellungen für Schrittweite, Pause, Limits und Auto-Stopp.",
+      "Lupe und HEX-Pipette getrennt konfigurierbar (nur Lupe, nur HEX oder zusammen), HEX/RGB/HSL-Formate, größerer Zoom-Out bis 1.2× und eigene Symbole je Modus.",
+      "Option „Schnelle Markierung direkt auf dem Bildschirm“ aus Aufnahme-Einstellungen und Installer entfernt.",
+      "Video-Editor erweitert: Bildausschnitt (Crop), Geschwindigkeit 0.5×–2×, stummer Export, Frame speichern, Clips verschieben und neu anordnen.",
+      "Aufnahme-Pause-Hotkey (Strg+Umschalt+P), Auto-Stopp-Timer, Spotlight (F), Collage aus 2 Bildern, Wasserzeichen mit freier Position, Spielmodus, Mauszeiger, Auslöserton, Dateinamen-Vorlagen, Jahr-Monat-Ordner, Auto-Bereinigung und JSON-Backup."
+    ],
+    "es": [
+      "Nueva sección «Bandeja» en Ajustes: personaliza los elementos del menú, modo compacto y acción al hacer clic izquierdo.",
+      "Captura con desplazamiento (Ctrl+Shift+L) para páginas largas y chats, con ajustes de paso, pausa, límites y parada automática.",
+      "Lupa y cuentagotas HEX separados en ajustes independientes y comunes, formatos HEX/RGB/HSL, mayor alejamiento hasta 1.2× e iconos distintos para cada modo.",
+      "Eliminada la opción de marcado rápido en pantalla en Ajustes de captura y en el instalador.",
+      "Editor de vídeo mejorado: recorte espacial del encuadre, velocidad 0.5×–2×, exportar sin audio, extraer fotograma, mover y reordenar clips.",
+      "Pausa de grabación por atajo (Ctrl+Shift+P), parada automática por tiempo, Foco/Spotlight (F), collage de 2 imágenes, marca de agua con posición manual, modo juego, captura de cursor, sonido de obturador, plantillas de nombre, carpetas Año-Mes, limpieza automática y respaldo JSON."
+    ],
+    "fr": [
+      "Nouvelle section « Zone de notification » : personnalisation des éléments du menu, mode compact et action au clic gauche.",
+      "Capture défilante (Ctrl+Maj+L) pour les longues pages et discussions, avec réglages du pas, du délai, des limites et de l'arrêt automatique.",
+      "Loupe et pipette HEX séparées en options indépendantes et communes, formats HEX/RGB/HSL, dézoom jusqu'à 1.2× et icônes distinctes par mode.",
+      "Option de marquage rapide sur l'écran retirée des paramètres de capture et de l'installateur.",
+      "Éditeur vidéo amélioré : recadrage de l'image, vitesse 0.5×–2×, export muet, extraction d'image, déplacement et réorganisation des clips.",
+      "Pause d'enregistrement (Ctrl+Maj+P), arrêt automatique, projecteur (F), collage de 2 images, filigrane avec position manuelle, mode jeu, curseur, son d'obturateur, modèles de nom, dossiers Année-Mois, nettoyage auto et sauvegarde JSON."
+    ]
+  },
   "v1.0.13": {
     "ru": [
       "Добавлена полноценная нарезка видео в редакторе: можно разрезать дорожку в любом месте (S / Ctrl+B), удалять ненужные куски из середины (Del или ПКМ), отменять действия (Ctrl+Z), просматривать с автопропуском вырезанных фрагментов и склеивать оставшиеся клипы в один ролик.",

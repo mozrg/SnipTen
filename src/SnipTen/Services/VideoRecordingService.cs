@@ -78,7 +78,10 @@ public sealed record VideoRecordingOptions(
     string? MicrophoneDeviceId = null,
     KeystrokeOverlayPosition KeystrokePosition = KeystrokeOverlayPosition.BottomCenter,
     double KeystrokeCustomX = 0.50,
-    double KeystrokeCustomY = 0.88);
+    double KeystrokeCustomY = 0.88,
+    string? FileNameTemplate = null,
+    bool OrganizeByYearMonth = false,
+    string? ForegroundAppName = null);
 
 public sealed record VideoRecordingResult(
     bool Success,
@@ -722,11 +725,21 @@ public sealed class VideoRecordingService : IDisposable
 
     private string GenerateUniqueOutputPath()
     {
-        string folder = string.IsNullOrWhiteSpace(_options.OutputFolder)
+        DateTime now = DateTime.Now;
+        string baseFolder = string.IsNullOrWhiteSpace(_options.OutputFolder)
             ? AppSettings.GetDefaultVideosFolder()
             : _options.OutputFolder;
+        string folder = FileOrganizationService.ResolveTargetDirectory(baseFolder, _options.OrganizeByYearMonth, now);
         string ext = GetExtension(_options.Format);
-        string baseName = $"{_options.FilePrefix} {DateTime.Now:yyyy-MM-dd HHmmss}";
+        string baseName = FileOrganizationService.FormatFileName(
+            _options.FileNameTemplate,
+            _options.FilePrefix,
+            now,
+            _options.ForegroundAppName,
+            "Video",
+            _options.PhysicalWidth,
+            _options.PhysicalHeight);
+
         int counter = 0;
         while (true)
         {

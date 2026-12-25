@@ -111,7 +111,7 @@
 
         <StackPanel>
             <!-- Brand Header -->
-            <Grid Margin="10,6,10,8">
+            <Grid x:Name="HeaderRow" Margin="10,6,10,8">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Image x:Name="LogoImage" Width="18" Height="18" Margin="0,0,8,0"/>
                     <TextBlock FontSize="13.5" FontWeight="Bold" VerticalAlignment="Center">
@@ -199,10 +199,10 @@
                 </StackPanel>
             </Border>
 
-            <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="6,0,6,5"/>
+            <Border x:Name="DividerAfterHeader" Height="1" Background="{DynamicResource DividerBrush}" Margin="6,0,6,5"/>
 
             <!-- New Snip -->
-            <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnNewSnip_Click">
+            <Button x:Name="BtnNewSnip" Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnNewSnip_Click">
                 <Grid>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Path Data="{StaticResource IconRectSnip}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
@@ -210,6 +210,14 @@
                     </StackPanel>
                     <TextBlock Text="PrtSc" HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11.5" VerticalAlignment="Center"/>
                 </Grid>
+            </Button>
+
+            <!-- Scrolling Capture -->
+            <Button x:Name="BtnScrolling" Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnScrolling_Click">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Path Data="{StaticResource IconScrolling}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                    <TextBlock Text="{DynamicResource TrayScrolling}" VerticalAlignment="Center"/>
+                </StackPanel>
             </Button>
 
             <!-- Record Video (hidden while recording is already active — replaced by ActiveRecordingCard above!) -->
@@ -221,7 +229,7 @@
             </Button>
 
             <!-- Repeat Last Region -->
-            <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnRepeatLast_Click">
+            <Button x:Name="BtnRepeatLast" Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnRepeatLast_Click">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="{StaticResource IconRepeat}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
                     <TextBlock Text="{DynamicResource TrayRepeatLast}" VerticalAlignment="Center"/>
@@ -229,7 +237,7 @@
             </Button>
 
             <!-- Pixel Ruler -->
-            <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnRuler_Click">
+            <Button x:Name="BtnRuler" Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnRuler_Click">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="{StaticResource IconRuler}" Stroke="#FFFFC83D" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
                     <TextBlock Text="{DynamicResource TrayRuler}" VerticalAlignment="Center"/>
@@ -237,7 +245,7 @@
             </Button>
 
             <!-- Read QR Code -->
-            <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnQrScan_Click">
+            <Button x:Name="BtnQrScan" Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnQrScan_Click">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="{StaticResource IconQrCode}" Fill="{DynamicResource TextPrimaryBrush}" Width="14" Height="14" Stretch="Uniform" Margin="0,0,10,0"/>
                     <TextBlock Text="{DynamicResource TrayQrScan}" VerticalAlignment="Center"/>
@@ -245,7 +253,7 @@
             </Button>
 
             <!-- Delay 3s -->
-            <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnDelay3_Click">
+            <Button x:Name="BtnDelay3" Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnDelay3_Click">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="{StaticResource IconTimer}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
                     <TextBlock Text="{DynamicResource TrayDelay3}" VerticalAlignment="Center"/>
@@ -253,17 +261,17 @@
             </Button>
 
             <!-- Delay 5s -->
-            <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnDelay5_Click">
+            <Button x:Name="BtnDelay5" Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnDelay5_Click">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="{StaticResource IconTimer}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
                     <TextBlock Text="{DynamicResource TrayDelay5}" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
 
-            <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="6,5"/>
+            <Border x:Name="DividerAfterCapture" Height="1" Background="{DynamicResource DividerBrush}" Margin="6,5"/>
 
             <!-- Recent Captures & Videos History -->
-            <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnHistory_Click">
+            <Button x:Name="BtnHistory" Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnHistory_Click">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="{StaticResource IconHistory}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
                     <TextBlock Text="{DynamicResource TrayHistory}" VerticalAlignment="Center"/>
@@ -271,7 +279,7 @@
             </Button>
 
             <!-- Open SnipTen -->
-            <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnOpenApp_Click">
+            <Button x:Name="BtnOpenApp" Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnOpenApp_Click">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="{StaticResource IconWindowSnip}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
                     <TextBlock Text="{DynamicResource TrayOpenApp}" VerticalAlignment="Center"/>
@@ -279,7 +287,7 @@
             </Button>
 
             <!-- Open Screenshots Folder -->
-            <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnOpenFolder_Click">
+            <Button x:Name="BtnOpenFolder" Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnOpenFolder_Click">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="{StaticResource IconFolder}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
                     <TextBlock Text="{DynamicResource TrayOpenFolder}" VerticalAlignment="Center"/>
@@ -295,17 +303,17 @@
             </Button>
 
             <!-- Settings -->
-            <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnSettings_Click">
+            <Button x:Name="BtnSettings" Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnSettings_Click">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="{StaticResource IconSettings}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
                     <TextBlock Text="{DynamicResource TraySettings}" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
 
-            <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="6,5"/>
+            <Border x:Name="DividerBeforeExit" Height="1" Background="{DynamicResource DividerBrush}" Margin="6,5"/>
 
             <!-- Exit -->
-            <Button Style="{StaticResource TrayExitItemButtonStyle}" Click="BtnExit_Click">
+            <Button x:Name="BtnExit" Style="{StaticResource TrayExitItemButtonStyle}" Click="BtnExit_Click">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="{StaticResource IconClose}" Stroke="#FFFF6B6B" StrokeThickness="1.7" Width="13" Height="13" Stretch="Uniform" Margin="1,0,11,0"/>
                     <TextBlock Text="{DynamicResource TrayExit}" Foreground="#FFFF6B6B" FontWeight="Medium" VerticalAlignment="Center"/>

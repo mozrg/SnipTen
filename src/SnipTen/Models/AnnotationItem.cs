@@ -415,6 +415,55 @@ public sealed class MagnifierCalloutAnnotation : AnnotationItem
     }
 }
 
+public sealed class SpotlightAnnotation : AnnotationItem
+{
+    public WpfPoint Start { get; set; }
+    public WpfPoint End { get; set; }
+    public double DimOpacity { get; set; } = 0.62;
+    public MediaColor BorderColor { get; set; } = MediaColor.FromRgb(0x60, 0xCD, 0xFF);
+    public double CornerRadius { get; set; } = 6.0;
+
+    public WpfRect NormalizedRect
+    {
+        get
+        {
+            double x = Math.Min(Start.X, End.X);
+            double y = Math.Min(Start.Y, End.Y);
+            double w = Math.Abs(End.X - Start.X);
+            double h = Math.Abs(End.Y - Start.Y);
+            return new WpfRect(x, y, w, h);
+        }
+    }
+
+    public override AnnotationItem Clone()
+    {
+        return new SpotlightAnnotation
+        {
+            Id = Id,
+            Start = Start,
+            End = End,
+            DimOpacity = DimOpacity,
+            BorderColor = BorderColor,
+            CornerRadius = CornerRadius
+        };
+    }
+
+    public override void Translate(double dx, double dy)
+    {
+        Start = new WpfPoint(Start.X + dx, Start.Y + dy);
+        End = new WpfPoint(End.X + dx, End.Y + dy);
+    }
+
+    public override WpfRect GetBounds() => NormalizedRect;
+
+    public override bool HitTest(WpfPoint point, double tolerance)
+    {
+        var r = NormalizedRect;
+        var expanded = new WpfRect(r.X - tolerance, r.Y - tolerance, r.Width + tolerance * 2, r.Height + tolerance * 2);
+        return expanded.Contains(point);
+    }
+}
+
 public sealed class EditorSnapshot
 {
     public required BitmapSource BaseImage { get; init; }

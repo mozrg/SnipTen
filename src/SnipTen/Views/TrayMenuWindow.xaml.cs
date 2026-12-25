@@ -4,6 +4,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using SnipTen.Controls;
+using SnipTen.Models;
 using SnipTen.Native;
 using SnipTen.Services;
 using MediaColor = System.Windows.Media.Color;
@@ -14,6 +15,7 @@ namespace SnipTen.Views;
 public partial class TrayMenuWindow : Window
 {
     private readonly Action<int> _onCapture;
+    private readonly Action _onScrollingCapture;
     private readonly Action _onRecordVideo;
     private readonly Action _onRepeatLast;
     private readonly Action _onRuler;
@@ -31,6 +33,7 @@ public partial class TrayMenuWindow : Window
 
     public TrayMenuWindow(
         Action<int> onCapture,
+        Action onScrollingCapture,
         Action onRecordVideo,
         Action onRepeatLast,
         Action onRuler,
@@ -41,10 +44,12 @@ public partial class TrayMenuWindow : Window
         Action onOpenSettings,
         Action onRestartAsAdmin,
         Action onExit,
-        ActiveRecordingSessionView? activeRecording = null)
+        ActiveRecordingSessionView? activeRecording = null,
+        AppSettings? settings = null)
     {
         InitializeComponent();
         _onCapture = onCapture;
+        _onScrollingCapture = onScrollingCapture;
         _onRecordVideo = onRecordVideo;
         _onRepeatLast = onRepeatLast;
         _onRuler = onRuler;
@@ -61,12 +66,14 @@ public partial class TrayMenuWindow : Window
         VersionText.Text = $"v{UpdateService.CurrentVersionString}";
         bool isAdmin = ElevationService.IsRunningAsAdmin;
         AdminBadge.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
-        BtnRestartAdmin.Visibility = isAdmin ? Visibility.Collapsed : Visibility.Visible;
+
+        ApplyTrayCustomization(settings, isAdmin);
 
         if (_activeRecording != null)
         {
             ActiveRecordingCard.Visibility = Visibility.Visible;
             BtnRecordVideo.Visibility = Visibility.Collapsed;
+            DividerAfterHeader.Visibility = Visibility.Visible;
             RecFormatBadge.Text = _activeRecording.FormatBadge;
             RefreshRecordingCard();
             _recTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -76,6 +83,64 @@ public partial class TrayMenuWindow : Window
 
         Loaded += OnLoaded;
         Closed += (_, _) => _recTimer?.Stop();
+    }
+
+    private void ApplyTrayCustomization(AppSettings? s, bool isAdmin)
+    {
+        bool showHeader = s?.TrayShowHeader ?? true;
+        bool compact = s?.TrayCompactMode ?? false;
+
+        HeaderRow.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
+
+        bool showNew = s?.TrayShowNewSnip ?? true;
+        bool showScroll = s?.TrayShowScrolling ?? true;
+        bool showRec = _activeRecording == null && (s?.TrayShowRecordVideo ?? true);
+        bool showRepeat = s?.TrayShowRepeatLast ?? true;
+        bool showRuler = s?.TrayShowRuler ?? true;
+        bool showQr = s?.TrayShowQrScan ?? true;
+        bool showD3 = s?.TrayShowDelay3 ?? true;
+        bool showD5 = s?.TrayShowDelay5 ?? true;
+
+        bool showHist = s?.TrayShowHistory ?? true;
+        bool showApp = s?.TrayShowOpenApp ?? true;
+        bool showFolder = s?.TrayShowOpenFolder ?? true;
+        bool showAdmin = !isAdmin && (s?.TrayShowRestartAdmin ?? true);
+
+        BtnNewSnip.Visibility = showNew ? Visibility.Visible : Visibility.Collapsed;
+        BtnScrolling.Visibility = showScroll ? Visibility.Visible : Visibility.Collapsed;
+        BtnRecordVideo.Visibility = showRec ? Visibility.Visible : Visibility.Collapsed;
+        BtnRepeatLast.Visibility = showRepeat ? Visibility.Visible : Visibility.Collapsed;
+        BtnRuler.Visibility = showRuler ? Visibility.Visible : Visibility.Collapsed;
+        BtnQrScan.Visibility = showQr ? Visibility.Visible : Visibility.Collapsed;
+        BtnDelay3.Visibility = showD3 ? Visibility.Visible : Visibility.Collapsed;
+        BtnDelay5.Visibility = showD5 ? Visibility.Visible : Visibility.Collapsed;
+
+        BtnHistory.Visibility = showHist ? Visibility.Visible : Visibility.Collapsed;
+        BtnOpenApp.Visibility = showApp ? Visibility.Visible : Visibility.Collapsed;
+        BtnOpenFolder.Visibility = showFolder ? Visibility.Visible : Visibility.Collapsed;
+        BtnRestartAdmin.Visibility = showAdmin ? Visibility.Visible : Visibility.Collapsed;
+
+        // Automatically collapse section dividers when a group is empty so there are never double rules
+        bool anyCaptureItem = showNew || showScroll || showRec || showRepeat || showRuler || showQr || showD3 || showD5;
+        bool hasTopBlock = showHeader || _activeRecording != null;
+        DividerAfterHeader.Visibility = hasTopBlock ? Visibility.Visible : Visibility.Collapsed;
+        DividerAfterCapture.Visibility = anyCaptureItem ? Visibility.Visible : Visibility.Collapsed;
+
+        if (compact)
+        {
+            MenuCard.MinWidth = 236;
+            MenuCard.Padding = new Thickness(5);
+            var pad = new Thickness(9, 5, 9, 5);
+            foreach (var btn in new[]
+            {
+                BtnNewSnip, BtnScrolling, BtnRecordVideo, BtnRepeatLast, BtnRuler, BtnQrScan,
+                BtnDelay3, BtnDelay5, BtnHistory, BtnOpenApp, BtnOpenFolder,
+                BtnRestartAdmin, BtnSettings, BtnExit
+            })
+            {
+                btn.Padding = pad;
+            }
+        }
     }
 
     private void RefreshRecordingCard()
@@ -192,6 +257,7 @@ public partial class TrayMenuWindow : Window
     }
 
     private void BtnNewSnip_Click(object sender, RoutedEventArgs e) => CloseAndRun(() => _onCapture(0));
+    private void BtnScrolling_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onScrollingCapture);
     private void BtnRecordVideo_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onRecordVideo);
     private void BtnRepeatLast_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onRepeatLast);
     private void BtnRuler_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onRuler);

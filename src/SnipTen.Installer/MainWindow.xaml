@@ -311,7 +311,6 @@
                                 <TextBlock x:Name="LblPostCapture" Text="Действие после выделения области" Margin="0,0,0,6"/>
                                 <ComboBox x:Name="ComboPostCapture" Style="{StaticResource InstallerComboBox}" Margin="0,0,0,2">
                                     <ComboBoxItem x:Name="ItemPostEditor" Content="Открывать окно редактора" Tag="0"/>
-                                    <ComboBoxItem x:Name="ItemPostQuick" Content="Быстрая разметка сразу на экране" Tag="2"/>
                                     <ComboBoxItem x:Name="ItemPostQuiet" Content="Тихий режим (уведомление с таймером)" Tag="1"/>
                                 </ComboBox>
                                 <Border Height="1" Background="#16FFFFFF" Margin="0,8"/>

@@ -224,6 +224,13 @@
                             </Grid>
                         </RadioButton>
 
+                        <RadioButton x:Name="NavTray" Style="{StaticResource NavCategoryStyle}" Tag="Tray" Checked="NavCategory_Checked">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="{StaticResource IconTray}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                                <TextBlock Text="{DynamicResource SettingsNavTray}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+
                         <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="6,8"/>
 
                         <RadioButton x:Name="NavUpdates" Style="{StaticResource NavCategoryStyle}" Tag="Updates" Checked="NavCategory_Checked">
@@ -416,6 +423,33 @@
                                             Click="BtnRestartAsAdmin_Click"/>
                                 </Grid>
                             </Border>
+
+                            <!-- Backup / Transfer Settings (.json Export & Import) -->
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <StackPanel>
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <TextBlock Text="{DynamicResource SettingsBackupTitle}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsBackupDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="TxtBackupFeedback" HorizontalAlignment="Right" VerticalAlignment="Top" Foreground="{DynamicResource SuccessBrush}" FontSize="12"/>
+                                    </Grid>
+                                    <WrapPanel Margin="0,10,0,0">
+                                        <Button Style="{StaticResource FluentButtonStyle}" Margin="0,0,8,4" Click="BtnExportSettings_Click">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Path Data="{StaticResource IconExport}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" Width="14" Height="14" Stretch="Uniform" Margin="0,0,7,0"/>
+                                                <TextBlock Text="{DynamicResource SettingsExportBtn}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Style="{StaticResource FluentButtonStyle}" Margin="0,0,0,4" Click="BtnImportSettings_Click">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Path Data="{StaticResource IconImport}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="14" Height="14" Stretch="Uniform" Margin="0,0,7,0"/>
+                                                <TextBlock Text="{DynamicResource SettingsImportBtn}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
 
                         <!-- ==================== PAGE 2: CAPTURE ==================== -->
@@ -436,7 +470,6 @@
                                     <ComboBox x:Name="ComboPostCapture" Grid.Row="1" Style="{StaticResource FluentComboBoxStyle}"
                                               Margin="0,10,0,0" SelectionChanged="SettingsControl_Changed">
                                         <ComboBoxItem Content="{DynamicResource PostCaptureEditor}" Tag="OpenEditor"/>
-                                        <ComboBoxItem Content="{DynamicResource PostCaptureQuickMarkup}" Tag="QuickMarkup"/>
                                         <ComboBoxItem Content="{DynamicResource PostCaptureQuiet}" Tag="QuietToast"/>
                                     </ComboBox>
                                 </Grid>
@@ -458,20 +491,239 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Magnifier Loupe & HEX Picker -->
+                            <!-- Independent & Joint Loupe + HEX Color Picker Card -->
                             <Border Style="{StaticResource SettingsCardStyle}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock Text="{DynamicResource SettingsLoupe}" Style="{StaticResource RowTitleStyle}"/>
-                                        <TextBlock Text="{DynamicResource SettingsLoupeDesc}" Style="{StaticResource RowDescStyle}"/>
+                                <StackPanel>
+                                    <!-- 1. Pixel Magnifier Loupe -->
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Data="{StaticResource IconLoupe}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{DynamicResource SettingsLoupeOnly}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{DynamicResource SettingsLoupeOnlyDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleLoupe" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+
+                                    <StackPanel x:Name="LoupeOnlySubPanel" Margin="0,10,0,0">
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="204"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource SettingsLoupeZoom}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                            <ComboBox x:Name="ComboLoupeZoom" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}" SelectionChanged="SettingsControl_Changed">
+                                                <ComboBoxItem Content="1.2×" Tag="111"/>
+                                                <ComboBoxItem Content="1.5×" Tag="89"/>
+                                                <ComboBoxItem Content="2×" Tag="65"/>
+                                                <ComboBoxItem Content="3×" Tag="45"/>
+                                                <ComboBoxItem Content="4×" Tag="33"/>
+                                                <ComboBoxItem Content="5×" Tag="25"/>
+                                                <ComboBoxItem Content="7×" Tag="19"/>
+                                                <ComboBoxItem Content="9×" Tag="15"/>
+                                                <ComboBoxItem Content="12×" Tag="11"/>
+                                                <ComboBoxItem Content="15×" Tag="9"/>
+                                                <ComboBoxItem Content="19×" Tag="7"/>
+                                                <ComboBoxItem Content="26×" Tag="5"/>
+                                            </ComboBox>
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource SettingsLoupeCrosshair}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                            <CheckBox x:Name="ToggleLoupeCrosshair" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                        </Grid>
                                     </StackPanel>
-                                    <CheckBox x:Name="ToggleLoupe" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
-                                              VerticalAlignment="Center" Click="SettingsControl_Changed"/>
-                                </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,12"/>
+
+                                    <!-- 2. HEX Color Picker (Independent!) -->
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Data="{StaticResource IconEyedropper}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="15" Height="15" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{DynamicResource SettingsHexOnly}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{DynamicResource SettingsHexOnlyDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleHexPicker" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+
+                                    <StackPanel x:Name="HexOnlySubPanel" Margin="0,10,0,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="204"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource SettingsColorFormat}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                            <ComboBox x:Name="ComboColorFormat" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}" SelectionChanged="SettingsControl_Changed">
+                                                <ComboBoxItem Content="HEX (#2F4BE0)" Tag="HexWithHash"/>
+                                                <ComboBoxItem Content="HEX (2F4BE0)" Tag="HexNoHash"/>
+                                                <ComboBoxItem Content="RGB (47, 75, 224)" Tag="Rgb"/>
+                                                <ComboBoxItem Content="HSL (231, 74%, 53%)" Tag="Hsl"/>
+                                            </ComboBox>
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,12"/>
+
+                                    <!-- 3. Joint Settings (Active when Loupe OR HEX is ON) + Live Toolbar Icon Preview -->
+                                    <StackPanel x:Name="LoupeHexSharedPanel">
+                                        <Grid Margin="0,0,0,9">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource SettingsLoupeHexShared}"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       FontSize="11.5"
+                                                       FontWeight="SemiBold"
+                                                       VerticalAlignment="Center"/>
+                                            <Border Grid.Column="1"
+                                                    Background="{DynamicResource ControlFillBrush}"
+                                                    BorderBrush="{DynamicResource BorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="8,3">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Grid Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center">
+                                                        <Path x:Name="LoupeModePreviewIcon"
+                                                              Data="{StaticResource IconLoupeHex}"
+                                                              Stroke="{DynamicResource AccentBrush}"
+                                                              StrokeThickness="1.5"
+                                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                              Width="15" Height="15" Stretch="Uniform"
+                                                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                        <Ellipse x:Name="LoupeModeBothBadge"
+                                                                 Width="5" Height="5"
+                                                                 Fill="#FFFFC83D"
+                                                                 Stroke="{DynamicResource ControlFillBrush}"
+                                                                 StrokeThickness="0.8"
+                                                                 HorizontalAlignment="Right"
+                                                                 VerticalAlignment="Top"
+                                                                 Margin="0,-1,-1,0"
+                                                                 Visibility="Collapsed"/>
+                                                    </Grid>
+                                                    <TextBlock x:Name="TxtLoupeModeStatus"
+                                                               Text="Лупа + HEX"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                                               FontSize="11.5"
+                                                               FontWeight="SemiBold"
+                                                               VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource SettingsLoupeCoords}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                            <CheckBox x:Name="ToggleLoupeCoords" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource SettingsLoupeShowHint}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                            <CheckBox x:Name="ToggleLoupeHint" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Scrolling Capture Settings Card -->
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                        <Path Data="{StaticResource IconScrolling}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{DynamicResource SettingsScrollTitle}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{DynamicResource SettingsScrollDesc}" Style="{StaticResource RowDescStyle}" Margin="0,2,0,11"/>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="204"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{DynamicResource SettingsScrollStep}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                        <ComboBox x:Name="ComboScrollStep" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}" SelectionChanged="SettingsControl_Changed">
+                                            <ComboBoxItem Content="{DynamicResource ScrollStepSmall}" Tag="2"/>
+                                            <ComboBoxItem Content="{DynamicResource ScrollStepNormal}" Tag="4"/>
+                                            <ComboBoxItem Content="{DynamicResource ScrollStepLarge}" Tag="6"/>
+                                            <ComboBoxItem Content="{DynamicResource ScrollStepExtra}" Tag="8"/>
+                                        </ComboBox>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="204"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{DynamicResource SettingsScrollDelay}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                        <ComboBox x:Name="ComboScrollDelay" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}" SelectionChanged="SettingsControl_Changed">
+                                            <ComboBoxItem Content="{DynamicResource ScrollDelayFast}" Tag="150"/>
+                                            <ComboBoxItem Content="{DynamicResource ScrollDelayNormal}" Tag="300"/>
+                                            <ComboBoxItem Content="{DynamicResource ScrollDelaySmooth}" Tag="450"/>
+                                            <ComboBoxItem Content="{DynamicResource ScrollDelaySlow}" Tag="700"/>
+                                        </ComboBox>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{DynamicResource SettingsScrollLimits}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                            <ComboBox x:Name="ComboScrollMaxFrames" Style="{StaticResource FluentComboBoxStyle}" Width="90" Margin="0,0,6,0" SelectionChanged="SettingsControl_Changed">
+                                                <ComboBoxItem Content="15" Tag="15"/>
+                                                <ComboBoxItem Content="32" Tag="32"/>
+                                                <ComboBoxItem Content="60" Tag="60"/>
+                                                <ComboBoxItem Content="100" Tag="100"/>
+                                            </ComboBox>
+                                            <ComboBox x:Name="ComboScrollMaxHeight" Style="{StaticResource FluentComboBoxStyle}" Width="108" SelectionChanged="SettingsControl_Changed">
+                                                <ComboBoxItem Content="10 000 px" Tag="10000"/>
+                                                <ComboBoxItem Content="22 000 px" Tag="22000"/>
+                                                <ComboBoxItem Content="40 000 px" Tag="40000"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,10"/>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{DynamicResource SettingsScrollAutoStop}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                        <CheckBox x:Name="ToggleScrollAutoStop" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{DynamicResource SettingsScrollSkipSticky}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                        <CheckBox x:Name="ToggleScrollSkipSticky" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                </StackPanel>
                             </Border>
 
                             <!-- Toast Auto-Close Timer Duration (custom seconds; 0 = disable notifications) -->
@@ -545,6 +797,54 @@
                                         <TextBlock Text="{DynamicResource SettingsHideWindowDesc}" Style="{StaticResource RowDescStyle}"/>
                                     </StackPanel>
                                     <CheckBox x:Name="ToggleHideWindow" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                              VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- Game / Do Not Disturb mode -->
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock Text="{DynamicResource SettingsGameDnd}" Style="{StaticResource RowTitleStyle}"/>
+                                        <TextBlock Text="{DynamicResource SettingsGameDndDesc}" Style="{StaticResource RowDescStyle}"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ToggleGameDnd" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                              VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- Include Mouse Cursor in Screenshots -->
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock Text="{DynamicResource SettingsIncludeCursor}" Style="{StaticResource RowTitleStyle}"/>
+                                        <TextBlock Text="{DynamicResource SettingsIncludeCursorDesc}" Style="{StaticResource RowDescStyle}"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ToggleIncludeCursor" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                              VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- Shutter Sound on Capture -->
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock Text="{DynamicResource SettingsShutterSound}" Style="{StaticResource RowTitleStyle}"/>
+                                        <TextBlock Text="{DynamicResource SettingsShutterSoundDesc}" Style="{StaticResource RowDescStyle}"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ToggleShutterSound" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
                                               VerticalAlignment="Center" Click="SettingsControl_Changed"/>
                                 </Grid>
                             </Border>
@@ -670,6 +970,46 @@
                                 </Grid>
                             </Border>
 
+                            <!-- Video Pause / Resume Hotkey -->
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock Text="{DynamicResource SettingsVideoPauseHotkey}" Style="{StaticResource RowTitleStyle}"/>
+                                        <TextBlock Text="{DynamicResource SettingsVideoPauseHotkeyDesc}" Style="{StaticResource RowDescStyle}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="BtnHkVideoPause" Style="{StaticResource FluentButtonStyle}" MinWidth="152" FontFamily="Consolas" FontSize="12.5" Tag="VideoPause" Click="BtnRecordHotkey_Click"/>
+                                        <Button Style="{StaticResource ToolIconButtonStyle}" Width="30" Height="30" MinWidth="30" Padding="0" Margin="4,0,0,0" ToolTip="{DynamicResource SettingsHotkeyClear}" Tag="VideoPause" Click="BtnClearHotkey_Click">
+                                            <Path Data="{StaticResource IconClose}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform"/>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- Scrolling Capture Hotkey -->
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock Text="{DynamicResource SettingsScrollingHotkey}" Style="{StaticResource RowTitleStyle}"/>
+                                        <TextBlock Text="{DynamicResource SettingsScrollingHotkeyDesc}" Style="{StaticResource RowDescStyle}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="BtnHkScrolling" Style="{StaticResource FluentButtonStyle}" MinWidth="152" FontFamily="Consolas" FontSize="12.5" Tag="Scrolling" Click="BtnRecordHotkey_Click"/>
+                                        <Button Style="{StaticResource ToolIconButtonStyle}" Width="30" Height="30" MinWidth="30" Padding="0" Margin="4,0,0,0" ToolTip="{DynamicResource SettingsHotkeyClear}" Tag="Scrolling" Click="BtnClearHotkey_Click">
+                                            <Path Data="{StaticResource IconClose}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform"/>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
                             <!-- Reset Hotkeys to Defaults -->
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0" HorizontalAlignment="Right">
                                 <Button x:Name="BtnResetHotkeys"
@@ -778,6 +1118,200 @@
                                         <ToggleButton x:Name="FmtIco" Style="{StaticResource FormatChipStyle}" Content="ICO" Tag="Ico" Click="FormatChip_Click"/>
                                         <ToggleButton x:Name="FmtPdf" Style="{StaticResource FormatChipStyle}" Content="PDF" Tag="Pdf" Click="FormatChip_Click"/>
                                     </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Filename Template & Year-Month Subfolders -->
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource SettingsFileTemplate}" Style="{StaticResource RowTitleStyle}"/>
+                                    <TextBlock Text="{DynamicResource SettingsFileTemplateDesc}" Style="{StaticResource RowDescStyle}"/>
+                                    <Border Background="{DynamicResource ControlFillBrush}"
+                                            BorderBrush="{DynamicResource BorderStrongBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="9,6"
+                                            Margin="0,8,0,4">
+                                        <TextBox x:Name="TxtFileNameTemplate"
+                                                 Background="Transparent"
+                                                 BorderThickness="0"
+                                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                                 CaretBrush="{DynamicResource AccentBrush}"
+                                                 FontFamily="Consolas"
+                                                 FontSize="12.5"
+                                                 TextChanged="TxtFileNameTemplate_TextChanged"/>
+                                    </Border>
+                                    <TextBlock x:Name="TxtFileNamePreview"
+                                               Foreground="{DynamicResource AccentBrush}"
+                                               FontFamily="Consolas"
+                                               FontSize="11.5"
+                                               Margin="2,2,0,8"/>
+
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,2,0,10"/>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsOrganizeMonth}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsOrganizeMonthDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleOrganizeYearMonth" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Quick Watermark / Signature -->
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsWatermarkTitle}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsWatermarkDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleWatermarkAuto" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,10,0,10"/>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{DynamicResource SettingsWatermarkText}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                        <Border Grid.Column="1" Background="{DynamicResource ControlFillBrush}" BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1" CornerRadius="6" Padding="8,5">
+                                            <TextBox x:Name="TxtWatermarkText" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" FontSize="12.5" TextChanged="TxtWatermarkText_TextChanged"/>
+                                        </Border>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{DynamicResource SettingsWatermarkLogo}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                        <Border Grid.Column="1" Background="{DynamicResource ControlFillBrush}" BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,6,0">
+                                            <TextBlock x:Name="TxtWatermarkLogo" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Button Grid.Column="2" Style="{StaticResource FluentButtonStyle}" Content="{DynamicResource SettingsBrowse}" Padding="10,5" Margin="0,0,4,0" Click="BtnBrowseWatermarkLogo_Click"/>
+                                        <Button Grid.Column="3" Style="{StaticResource ToolIconButtonStyle}" Width="30" Height="30" MinWidth="30" Padding="0" ToolTip="{DynamicResource SettingsHotkeyClear}" Click="BtnClearWatermarkLogo_Click">
+                                            <Path Data="{StaticResource IconClose}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform"/>
+                                        </Button>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{DynamicResource SettingsWatermarkPos}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                        <ComboBox x:Name="ComboWatermarkPos" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}" SelectionChanged="SettingsControl_Changed">
+                                            <ComboBoxItem Content="{DynamicResource KeyPosBottomRight}" Tag="BottomRight"/>
+                                            <ComboBoxItem Content="{DynamicResource KeyPosBottomLeft}" Tag="BottomLeft"/>
+                                            <ComboBoxItem Content="{DynamicResource KeyPosTopRight}" Tag="TopRight"/>
+                                            <ComboBoxItem Content="{DynamicResource KeyPosTopLeft}" Tag="TopLeft"/>
+                                            <ComboBoxItem Content="{DynamicResource WatermarkPosCenter}" Tag="Center"/>
+                                            <ComboBoxItem Content="{DynamicResource KeyPosCustom}" Tag="Custom"/>
+                                        </ComboBox>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="TxtWatermarkCustomCoords"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   FontSize="12"
+                                                   VerticalAlignment="Center"/>
+                                        <Button x:Name="BtnPickWatermarkPos"
+                                                Grid.Column="1"
+                                                Style="{StaticResource FluentButtonStyle}"
+                                                Padding="11,6"
+                                                Click="BtnPickWatermarkPos_Click">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Path Data="{StaticResource IconCrosshairPos}"
+                                                      Stroke="{DynamicResource AccentBrush}"
+                                                      StrokeThickness="1.6"
+                                                      Width="14" Height="14" Stretch="Uniform"
+                                                      Margin="0,0,7,0"/>
+                                                <TextBlock Text="{DynamicResource KeyPosPickOnScreenBtn}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="46"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{DynamicResource SettingsWatermarkOpacity}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                        <Slider x:Name="SliderWatermarkOpacity" Grid.Column="1" Style="{StaticResource FluentSliderStyle}" Minimum="10" Maximum="100" Value="45" VerticalAlignment="Center" ValueChanged="SliderWatermarkOpacity_ValueChanged"/>
+                                        <TextBlock x:Name="TxtWatermarkOpacityVal" Grid.Column="2" Text="45%" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" FontFamily="Consolas" FontSize="12"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Auto-Cleanup Old Files -->
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsAutoCleanup}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsAutoCleanupDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleAutoCleanup" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+
+                                    <StackPanel x:Name="AutoCleanupSubPanel" Margin="0,10,0,0">
+                                        <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,10"/>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="145"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource SettingsAutoCleanupDays}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                            <ComboBox x:Name="ComboAutoCleanupDays" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}" SelectionChanged="SettingsControl_Changed">
+                                                <ComboBoxItem Content="{DynamicResource CleanupDays7}" Tag="7"/>
+                                                <ComboBoxItem Content="{DynamicResource CleanupDays14}" Tag="14"/>
+                                                <ComboBoxItem Content="{DynamicResource CleanupDays30}" Tag="30"/>
+                                                <ComboBoxItem Content="{DynamicResource CleanupDays60}" Tag="60"/>
+                                                <ComboBoxItem Content="{DynamicResource CleanupDays90}" Tag="90"/>
+                                                <ComboBoxItem Content="{DynamicResource CleanupDays180}" Tag="180"/>
+                                            </ComboBox>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{DynamicResource SettingsAutoCleanupRecycle}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                            <CheckBox x:Name="ToggleAutoCleanupRecycle" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                        </Grid>
+
+                                        <Grid>
+                                            <TextBlock x:Name="TxtCleanupFeedback" Foreground="{DynamicResource SuccessBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                            <Button x:Name="BtnRunCleanupNow" HorizontalAlignment="Right" Style="{StaticResource FluentButtonStyle}" Content="{DynamicResource SettingsAutoCleanupRunBtn}" Click="BtnRunCleanupNow_Click"/>
+                                        </Grid>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -954,6 +1488,31 @@
                                             <ComboBoxItem Content="{DynamicResource VideoDelay0}" Tag="0"/>
                                             <ComboBoxItem Content="{DynamicResource ToastSec3}" Tag="3"/>
                                             <ComboBoxItem Content="{DynamicResource ToastSec5}" Tag="5"/>
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Auto-Stop Recording Safety Limit -->
+                                <Border Style="{StaticResource SettingsCardStyle}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="175"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsVideoAutoStop}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsVideoAutoStopDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <ComboBox x:Name="ComboVideoAutoStop" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}"
+                                                  VerticalAlignment="Center" SelectionChanged="SettingsControl_Changed">
+                                            <ComboBoxItem Content="{DynamicResource VideoAutoStopOff}" Tag="0"/>
+                                            <ComboBoxItem Content="{DynamicResource VideoAutoStop1}" Tag="1"/>
+                                            <ComboBoxItem Content="{DynamicResource VideoAutoStop3}" Tag="3"/>
+                                            <ComboBoxItem Content="{DynamicResource VideoAutoStop5}" Tag="5"/>
+                                            <ComboBoxItem Content="{DynamicResource VideoAutoStop10}" Tag="10"/>
+                                            <ComboBoxItem Content="{DynamicResource VideoAutoStop15}" Tag="15"/>
+                                            <ComboBoxItem Content="{DynamicResource VideoAutoStop30}" Tag="30"/>
+                                            <ComboBoxItem Content="{DynamicResource VideoAutoStop60}" Tag="60"/>
                                         </ComboBox>
                                     </Grid>
                                 </Border>
@@ -1346,7 +1905,217 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <!-- ==================== PAGE 6: UPDATES & RESET ==================== -->
+                        <!-- ==================== PAGE 6: TRAY CUSTOMIZATION ==================== -->
+                        <StackPanel x:Name="PageTray" Visibility="Collapsed">
+                            <Grid Margin="2,4,0,10">
+                                <TextBlock Text="{DynamicResource SettingsSectionTray}"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           FontSize="16"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Button x:Name="BtnPreviewTrayMenu"
+                                            Style="{StaticResource FluentButtonStyle}"
+                                            Content="{DynamicResource SettingsTrayPreviewBtn}"
+                                            Padding="10,5"
+                                            FontSize="12"
+                                            Margin="0,0,6,0"
+                                            Click="BtnPreviewTrayMenu_Click"/>
+                                    <Button Style="{StaticResource FluentButtonStyle}"
+                                            Content="{DynamicResource SettingsTrayResetBtn}"
+                                            Padding="10,5"
+                                            FontSize="12"
+                                            Click="BtnResetTray_Click"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Left-click action on tray icon -->
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="215"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock Text="{DynamicResource SettingsTrayLeftClick}" Style="{StaticResource RowTitleStyle}"/>
+                                        <TextBlock Text="{DynamicResource SettingsTrayLeftClickDesc}" Style="{StaticResource RowDescStyle}"/>
+                                    </StackPanel>
+                                    <ComboBox x:Name="ComboTrayLeftClick" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}"
+                                              VerticalAlignment="Center" SelectionChanged="SettingsControl_Changed">
+                                        <ComboBoxItem Content="{DynamicResource TrayClickNewSnip}" Tag="NewSnip"/>
+                                        <ComboBoxItem Content="{DynamicResource TrayClickOpenMenu}" Tag="OpenMenu"/>
+                                        <ComboBoxItem Content="{DynamicResource TrayClickOpenApp}" Tag="OpenApp"/>
+                                        <ComboBoxItem Content="{DynamicResource TrayClickRecordVideo}" Tag="RecordVideo"/>
+                                        <ComboBoxItem Content="{DynamicResource TrayClickOpenHistory}" Tag="OpenHistory"/>
+                                    </ComboBox>
+                                </Grid>
+                            </Border>
+
+                            <!-- Header & Compact Appearance -->
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsTrayShowHeader}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsTrayShowHeaderDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleTrayShowHeader" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,10"/>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsTrayCompact}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsTrayCompactDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleTrayCompact" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Section: Capture & Tool Items inside Tray Popup -->
+                            <TextBlock Text="{DynamicResource SettingsTrayGroupCapture}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Margin="4,8,0,6"/>
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,9">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="{StaticResource IconRectSnip}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                                            <TextBlock Text="{DynamicResource TrayNewSnip}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleTrayItemNewSnip" HorizontalAlignment="Right" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,9"/>
+
+                                    <Grid Margin="0,0,0,9">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="{StaticResource IconScrolling}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                                            <TextBlock Text="{DynamicResource TrayScrolling}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleTrayItemScrolling" HorizontalAlignment="Right" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,9"/>
+
+                                    <Grid Margin="0,0,0,9">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="{StaticResource IconVideoCamera}" Stroke="#FFFF6B6B" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                                            <TextBlock Text="{DynamicResource TrayRecordVideo}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleTrayItemRecordVideo" HorizontalAlignment="Right" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,9"/>
+
+                                    <Grid Margin="0,0,0,9">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="{StaticResource IconRepeat}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                                            <TextBlock Text="{DynamicResource TrayRepeatLast}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleTrayItemRepeatLast" HorizontalAlignment="Right" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,9"/>
+
+                                    <Grid Margin="0,0,0,9">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="{StaticResource IconRuler}" Stroke="#FFFFC83D" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                                            <TextBlock Text="{DynamicResource TrayRuler}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleTrayItemRuler" HorizontalAlignment="Right" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,9"/>
+
+                                    <Grid Margin="0,0,0,9">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="{StaticResource IconQrCode}" Fill="{DynamicResource TextPrimaryBrush}" Width="14" Height="14" Stretch="Uniform" Margin="0,0,10,0"/>
+                                            <TextBlock Text="{DynamicResource TrayQrScan}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleTrayItemQrScan" HorizontalAlignment="Right" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,9"/>
+
+                                    <Grid Margin="0,0,0,9">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="{StaticResource IconTimer}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                                            <TextBlock Text="{DynamicResource TrayDelay3}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleTrayItemDelay3" HorizontalAlignment="Right" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,9"/>
+
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="{StaticResource IconTimer}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                                            <TextBlock Text="{DynamicResource TrayDelay5}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleTrayItemDelay5" HorizontalAlignment="Right" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Section: Windows & Management Items inside Tray Popup -->
+                            <TextBlock Text="{DynamicResource SettingsTrayGroupWindows}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Margin="4,8,0,6"/>
+                            <Border Style="{StaticResource SettingsCardStyle}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,9">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="{StaticResource IconHistory}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                                            <TextBlock Text="{DynamicResource TrayHistory}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleTrayItemHistory" HorizontalAlignment="Right" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,9"/>
+
+                                    <Grid Margin="0,0,0,9">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="{StaticResource IconWindowSnip}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                                            <TextBlock Text="{DynamicResource TrayOpenApp}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleTrayItemOpenApp" HorizontalAlignment="Right" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,9"/>
+
+                                    <Grid Margin="0,0,0,9">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="{StaticResource IconFolder}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                                            <TextBlock Text="{DynamicResource TrayOpenFolder}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleTrayItemOpenFolder" HorizontalAlignment="Right" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,9"/>
+
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="{StaticResource IconPrivacyShield}" Stroke="#FFFFC83D" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                                            <TextBlock Text="{DynamicResource TrayRestartAsAdmin}" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleTrayItemRestartAdmin" HorizontalAlignment="Right" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="{DynamicResource SettingsTrayAlwaysKeptNote}"
+                                       Foreground="{DynamicResource TextDisabledBrush}"
+                                       FontSize="11.5"
+                                       TextWrapping="Wrap"
+                                       Margin="4,2,4,6"/>
+                        </StackPanel>
+
+                        <!-- ==================== PAGE 7: UPDATES & RESET ==================== -->
                         <StackPanel x:Name="PageUpdates" Visibility="Collapsed">
                             <TextBlock Text="{DynamicResource SettingsSectionUpdates}" Style="{StaticResource SectionHeaderStyle}"/>
 

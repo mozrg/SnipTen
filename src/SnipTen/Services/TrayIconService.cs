@@ -6,6 +6,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using SnipTen.Models;
 using SnipTen.Native;
 using SnipTen.Views;
 using DrawingColor = System.Drawing.Color;
@@ -25,6 +26,7 @@ public sealed record ActiveRecordingSessionView(
 public sealed class TrayIconService : IDisposable
 {
     private readonly Dispatcher _dispatcher;
+    private readonly Func<AppSettings>? _getSettings;
     private readonly NotifyIcon _notifyIcon;
     private readonly DispatcherTimer _recTooltipTimer;
     private Icon? _appIcon;
@@ -36,6 +38,7 @@ public sealed class TrayIconService : IDisposable
     private bool _disposed;
 
     public event Action<int>? CaptureRequested;
+    public event Action? ScrollingCaptureRequested;
     public event Action? VideoRecordRequested;
     public event Action? RepeatLastRegionRequested;
     public event Action? RulerRequested;
@@ -50,9 +53,10 @@ public sealed class TrayIconService : IDisposable
     private static ImageSource? _cachedIcon32;
     private static ImageSource? _cachedIcon64;
 
-    public TrayIconService(Dispatcher dispatcher)
+    public TrayIconService(Dispatcher dispatcher, Func<AppSettings>? getSettings = null)
     {
         _dispatcher = dispatcher;
+        _getSettings = getSettings;
         _appIcon = CreateSnipTenIcon(32, badgeMode: 0);
 
         _notifyIcon = new NotifyIcon
@@ -79,9 +83,30 @@ public sealed class TrayIconService : IDisposable
             {
                 // During active video recording, left-click opens the tray recording menu so user can Pause/Stop in 1 click!
                 if (_activeRecording != null)
+                {
                     _dispatcher.BeginInvoke(ShowFluentTrayMenu);
-                else
-                    _dispatcher.BeginInvoke(() => CaptureRequested?.Invoke(0));
+                    return;
+                }
+
+                var action = _getSettings?.Invoke().TrayLeftClickAction ?? TrayLeftClickAction.NewSnip;
+                switch (action)
+                {
+                    case TrayLeftClickAction.OpenMenu:
+                        _dispatcher.BeginInvoke(ShowFluentTrayMenu);
+                        break;
+                    case TrayLeftClickAction.OpenApp:
+                        _dispatcher.BeginInvoke(() => OpenMainWindowRequested?.Invoke());
+                        break;
+                    case TrayLeftClickAction.RecordVideo:
+                        _dispatcher.BeginInvoke(() => VideoRecordRequested?.Invoke());
+                        break;
+                    case TrayLeftClickAction.OpenHistory:
+                        _dispatcher.BeginInvoke(() => HistoryRequested?.Invoke());
+                        break;
+                    default:
+                        _dispatcher.BeginInvoke(() => CaptureRequested?.Invoke(0));
+                        break;
+                }
             }
         };
 
@@ -145,7 +170,7 @@ public sealed class TrayIconService : IDisposable
         _notifyIcon.Text = tip.Length > 63 ? tip[..63] : tip;
     }
 
-    private void ShowFluentTrayMenu()
+    public void ShowFluentTrayMenu()
     {
         if (_disposed) return;
         try
@@ -160,6 +185,7 @@ public sealed class TrayIconService : IDisposable
 
         _activeMenu = new TrayMenuWindow(
             delay => CaptureRequested?.Invoke(delay),
+            () => ScrollingCaptureRequested?.Invoke(),
             () => VideoRecordRequested?.Invoke(),
             () => RepeatLastRegionRequested?.Invoke(),
             () => RulerRequested?.Invoke(),
@@ -170,7 +196,8 @@ public sealed class TrayIconService : IDisposable
             () => OpenSettingsRequested?.Invoke(),
             () => RestartAsAdminRequested?.Invoke(),
             () => ExitRequested?.Invoke(),
-            _activeRecording);
+            _activeRecording,
+            _getSettings?.Invoke());
 
         _activeMenu.Closed += (_, _) => _activeMenu = null;
         _activeMenu.Show();

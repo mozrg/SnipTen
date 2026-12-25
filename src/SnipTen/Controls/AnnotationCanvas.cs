@@ -68,6 +68,8 @@ public sealed class AnnotationCanvas : FrameworkElement
     public MediaColor MagnifierBorderColor { get; set; } = MediaColor.FromRgb(0x60, 0xCD, 0xFF);
     public double MagnifierZoom { get; set; } = 2.5;
     public double MagnifierRadius { get; set; } = 78.0;
+    public double SpotlightDimOpacity { get; set; } = 0.62;
+    public MediaColor SpotlightBorderColor { get; set; } = MediaColor.FromRgb(0x60, 0xCD, 0xFF);
     private int _stepCounterOverride;
 
     public int NextStepNumber
@@ -95,6 +97,7 @@ public sealed class AnnotationCanvas : FrameworkElement
     private StrokeAnnotation? _activeStroke;
     private ShapeAnnotation? _activeShape;
     private RedactionAnnotation? _activeRedaction;
+    private SpotlightAnnotation? _activeSpotlight;
     private MagnifierCalloutAnnotation? _activeMagnifier;
     private AnnotationItem? _selectedItem; // Shape, Redaction, Text, StepMarker, or MagnifierCallout
     private HandleKind _dragHandle = HandleKind.None;
@@ -140,7 +143,7 @@ public sealed class AnnotationCanvas : FrameworkElement
             }
 
             _activeTool = value;
-            if (value is not (EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Text or EditorTool.StepMarker or EditorTool.Magnifier))
+            if (value is not (EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Text or EditorTool.StepMarker or EditorTool.Magnifier or EditorTool.Spotlight))
             {
                 _selectedItem = null;
             }
@@ -200,6 +203,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         _activeStroke = null;
         _activeShape = null;
         _activeRedaction = null;
+        _activeSpotlight = null;
         _activeMagnifier = null;
         CancelCropInternal(notify: true);
 
@@ -532,6 +536,7 @@ public sealed class AnnotationCanvas : FrameworkElement
             EditorTool.Highlighter => WpfCursors.Pen,
             EditorTool.Shape => WpfCursors.Cross,
             EditorTool.Redact => WpfCursors.Cross,
+            EditorTool.Spotlight => WpfCursors.Cross,
             EditorTool.Text => WpfCursors.IBeam,
             EditorTool.StepMarker => WpfCursors.Hand,
             EditorTool.Magnifier => WpfCursors.Cross,
@@ -578,7 +583,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         }
 
         // Manipulate handles / body of already-selected item
-        if (_selectedItem != null && _activeTool is EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Magnifier)
+        if (_selectedItem != null && _activeTool is EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Magnifier or EditorTool.Spotlight)
         {
             var handle = HitTestSelectedItemHandle(_selectedItem, pt);
             if (handle != HandleKind.None)
@@ -653,6 +658,23 @@ public sealed class AnnotationCanvas : FrameworkElement
                     Strength = RedactionStrength
                 };
                 _annotations.Add(_activeRedaction);
+                CaptureMouse();
+                InvalidateVisual();
+                break;
+            }
+
+            case EditorTool.Spotlight:
+            {
+                _selectedItem = null;
+                _preInteractionSnapshot = CaptureSnapshot();
+                _activeSpotlight = new SpotlightAnnotation
+                {
+                    Start = pt,
+                    End = pt,
+                    DimOpacity = Math.Clamp(SpotlightDimOpacity, 0.25, 0.90),
+                    BorderColor = SpotlightBorderColor
+                };
+                _annotations.Add(_activeSpotlight);
                 CaptureMouse();
                 InvalidateVisual();
                 break;
@@ -782,6 +804,10 @@ public sealed class AnnotationCanvas : FrameworkElement
                 _dragOrigStart = r.Start;
                 _dragOrigEnd = r.End;
                 break;
+            case SpotlightAnnotation sp:
+                _dragOrigStart = sp.Start;
+                _dragOrigEnd = sp.End;
+                break;
             case TextAnnotation t:
                 _dragOrigStart = t.Position;
                 _dragOrigEnd = t.Position;
@@ -873,6 +899,13 @@ public sealed class AnnotationCanvas : FrameworkElement
             return;
         }
 
+        if (_activeSpotlight != null && IsMouseCaptured)
+        {
+            _activeSpotlight.End = pt;
+            InvalidateVisual();
+            return;
+        }
+
         if (_activeMagnifier != null && IsMouseCaptured)
         {
             _activeMagnifier.CalloutCenter = pt;
@@ -895,7 +928,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         }
 
         // Hover cursor feedback
-        if (_activeTool is EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Text or EditorTool.Magnifier)
+        if (_activeTool is EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Text or EditorTool.Magnifier or EditorTool.Spotlight)
         {
             if (_selectedItem != null)
             {
@@ -991,6 +1024,26 @@ public sealed class AnnotationCanvas : FrameworkElement
             return;
         }
 
+        if (_activeSpotlight != null)
+        {
+            var r = _activeSpotlight.NormalizedRect;
+            if (r.Width < 8 || r.Height < 8)
+            {
+                _annotations.Remove(_activeSpotlight);
+            }
+            else
+            {
+                PushUndoSnapshot(_preInteractionSnapshot);
+                _selectedItem = _activeSpotlight;
+                HistoryChanged?.Invoke();
+                DocumentModified?.Invoke();
+            }
+            _activeSpotlight = null;
+            _preInteractionSnapshot = null;
+            InvalidateVisual();
+            return;
+        }
+
         if (_activeMagnifier != null)
         {
             double dx = _activeMagnifier.CalloutCenter.X - _activeMagnifier.SourceCenter.X;
@@ -1027,6 +1080,7 @@ public sealed class AnnotationCanvas : FrameworkElement
             {
                 ShapeAnnotation s => s.Start != _dragOrigStart || s.End != _dragOrigEnd,
                 RedactionAnnotation r => r.Start != _dragOrigStart || r.End != _dragOrigEnd,
+                SpotlightAnnotation sp => sp.Start != _dragOrigStart || sp.End != _dragOrigEnd,
                 TextAnnotation t => t.Position != _dragOrigStart,
                 StepMarkerAnnotation sm => sm.Center != _dragOrigStart,
                 MagnifierCalloutAnnotation mag => mag.SourceCenter != _dragOrigStart || mag.CalloutCenter != _dragOrigEnd || Math.Abs(mag.CalloutRadius - _dragOrigRadius) > 0.5,
@@ -1096,7 +1150,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         for (int i = _annotations.Count - 1; i >= 0; i--)
         {
             var item = _annotations[i];
-            if (item is ShapeAnnotation or RedactionAnnotation or TextAnnotation or StepMarkerAnnotation or MagnifierCalloutAnnotation && item.HitTest(pt, tol))
+            if (item is ShapeAnnotation or RedactionAnnotation or SpotlightAnnotation or TextAnnotation or StepMarkerAnnotation or MagnifierCalloutAnnotation && item.HitTest(pt, tol))
                 return item;
         }
         return null;
@@ -1141,6 +1195,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         {
             ShapeAnnotation s => s.NormalizedRect,
             RedactionAnnotation rd => rd.NormalizedRect,
+            SpotlightAnnotation sp => sp.NormalizedRect,
             _ => WpfRect.Empty
         };
 
@@ -1245,6 +1300,11 @@ public sealed class AnnotationCanvas : FrameworkElement
         {
             rd.Start = newStart;
             rd.End = newEnd;
+        }
+        else if (item is SpotlightAnnotation sp)
+        {
+            sp.Start = newStart;
+            sp.End = newEnd;
         }
     }
 
@@ -1508,6 +1568,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         {
             ShapeAnnotation s => s.NormalizedRect,
             RedactionAnnotation rd => rd.NormalizedRect,
+            SpotlightAnnotation sp => sp.NormalizedRect,
             _ => WpfRect.Empty
         };
 

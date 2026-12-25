@@ -275,20 +275,22 @@ public static class ImageExportService
         return savedPaths;
     }
 
-    public static string? AutoSave(BitmapSource image, AppSettings settings)
+    public static string? AutoSave(BitmapSource image, AppSettings settings, string? foregroundAppName = null, CaptureMode mode = CaptureMode.Rectangle)
     {
-        return AutoSaveAll(image, settings).FirstOrDefault();
+        return AutoSaveAll(image, settings, foregroundAppName, mode).FirstOrDefault();
     }
 
-    public static List<string> AutoSaveAll(BitmapSource image, AppSettings settings)
+    public static List<string> AutoSaveAll(BitmapSource image, AppSettings settings, string? foregroundAppName = null, CaptureMode mode = CaptureMode.Rectangle)
     {
         if (!settings.AutoSaveScreenshots) return [];
 
         try
         {
-            string folder = string.IsNullOrWhiteSpace(settings.AutoSaveFolder)
+            DateTime now = DateTime.Now;
+            string baseFolder = string.IsNullOrWhiteSpace(settings.AutoSaveFolder)
                 ? AppSettings.GetDefaultScreenshotsFolder()
                 : settings.AutoSaveFolder;
+            string folder = FileOrganizationService.ResolveTargetDirectory(baseFolder, settings.OrganizeByYearMonth, now);
 
             Directory.CreateDirectory(folder);
 
@@ -297,7 +299,15 @@ public static class ImageExportService
                 ? "Screenshot"
                 : "Снимок экрана";
 
-            string baseName = $"{prefix} {DateTime.Now:yyyy-MM-dd HHmmss}";
+            string baseName = FileOrganizationService.FormatFileName(
+                settings.FileNameTemplate,
+                prefix,
+                now,
+                foregroundAppName,
+                FileOrganizationService.GetModeToken(mode),
+                image.PixelWidth,
+                image.PixelHeight);
+
             int counter = 0;
             string chosenBase;
             while (true)

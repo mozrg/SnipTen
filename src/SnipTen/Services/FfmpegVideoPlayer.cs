@@ -41,6 +41,7 @@ internal sealed class FfmpegVideoPlayer : IDisposable
     private WaveOutPcmStream? _waveOut;
     private volatile bool _isPlaying;
     private volatile bool _isMuted;
+    private volatile float _playbackSpeed = 1.0f;
     private volatile bool _disposed;
 
     // Single-flight coalesced frame seek state
@@ -101,6 +102,11 @@ internal sealed class FfmpegVideoPlayer : IDisposable
     {
         _isMuted = muted;
         _waveOut?.SetMuted(muted);
+    }
+
+    public void SetPlaybackSpeed(double speed)
+    {
+        _playbackSpeed = (float)Math.Clamp(speed, 0.5, 2.0);
     }
 
     /// <summary>
@@ -223,18 +229,24 @@ internal sealed class FfmpegVideoPlayer : IDisposable
 
         int w = _previewWidth;
         int h = _previewHeight;
+        double speed = Math.Clamp(_playbackSpeed, 0.5, 2.0);
 
-        Task.Run(() => RunPlaybackLoop(start, clipDur, w, h, ct), ct);
+        Task.Run(() => RunPlaybackLoop(start, clipDur, w, h, speed, ct), ct);
 
         if (_hasAudio)
         {
-            Task.Run(() => RunAudioPlaybackLoop(start, clipDur, ct), ct);
+            Task.Run(() => RunAudioPlaybackLoop(start, clipDur, speed, ct), ct);
         }
     }
 
-    private void RunPlaybackLoop(double startSec, double clipDurSec, int w, int h, CancellationToken ct)
+    private void RunPlaybackLoop(double startSec, double clipDurSec, int w, int h, double speed, CancellationToken ct)
     {
         int frameBytes = w * h * 4;
+        bool hasSpeed = Math.Abs(speed - 1.0) > 0.01;
+        string vf = hasSpeed
+            ? $"scale={w}:{h}:flags=bilinear,setpts=PTS/{speed.ToString("0.###", CultureInfo.InvariantCulture)},fps={PlaybackFps}"
+            : $"scale={w}:{h}:flags=bilinear,fps={PlaybackFps}";
+
         var psi = new ProcessStartInfo
         {
             FileName = _ffmpegPath,
@@ -250,7 +262,7 @@ internal sealed class FfmpegVideoPlayer : IDisposable
             "-t", clipDurSec.ToString("0.###", CultureInfo.InvariantCulture),
             "-i", _videoPath,
             "-an", "-sn",
-            "-vf", $"scale={w}:{h}:flags=bilinear,fps={PlaybackFps}",
+            "-vf", vf,
             "-f", "rawvideo",
             "-pix_fmt", "bgra",
             "pipe:1"
@@ -295,7 +307,7 @@ internal sealed class FfmpegVideoPlayer : IDisposable
                 if (clock.Elapsed.TotalSeconds - targetSec <= 0.095 || frameIdx == 0)
                 {
                     PublishFrameBuffer(frameBuf);
-                    double curPos = Math.Min(_durationSeconds, startSec + targetSec);
+                    double curPos = Math.Min(_durationSeconds, startSec + targetSec * speed);
                     _dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
                     {
                         if (_isPlaying && !ct.IsCancellationRequested)
@@ -331,7 +343,7 @@ internal sealed class FfmpegVideoPlayer : IDisposable
         }
     }
 
-    private void RunAudioPlaybackLoop(double startSec, double clipDurSec, CancellationToken ct)
+    private void RunAudioPlaybackLoop(double startSec, double clipDurSec, double speed, CancellationToken ct)
     {
         var psi = new ProcessStartInfo
         {
@@ -341,18 +353,18 @@ internal sealed class FfmpegVideoPlayer : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        foreach (string a in new[]
+        var args = new List<string>
         {
             "-hide_banner", "-loglevel", "error",
             "-ss", startSec.ToString("0.###", CultureInfo.InvariantCulture),
             "-t", clipDurSec.ToString("0.###", CultureInfo.InvariantCulture),
             "-i", _videoPath,
-            "-vn", "-sn",
-            "-ac", "2",
-            "-ar", "48000",
-            "-f", "s16le",
-            "pipe:1"
-        })
+            "-vn", "-sn"
+        };
+        if (Math.Abs(speed - 1.0) > 0.01)
+            args.AddRange(["-af", $"atempo={speed.ToString("0.###", CultureInfo.InvariantCulture)}"]);
+        args.AddRange(["-ac", "2", "-ar", "48000", "-f", "s16le", "pipe:1"]);
+        foreach (string a in args)
         {
             psi.ArgumentList.Add(a);
         }

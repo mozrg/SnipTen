@@ -307,6 +307,8 @@ public partial class MainWindow : Window
         BtnAutoRedactPii.Visibility = _settingsService.Current.AutoRedactPersonalDataEnabled ? Visibility.Visible : Visibility.Collapsed;
         BtnPopupAutoRedact.Visibility = _settingsService.Current.AutoRedactPersonalDataEnabled ? Visibility.Visible : Visibility.Collapsed;
         BtnBeautify.Visibility = Visibility.Visible;
+        BtnStitch.Visibility = Visibility.Visible;
+        BtnWatermark.Visibility = Visibility.Visible;
         BtnOcr.Visibility = Visibility.Visible;
         BtnQrScan.Visibility = Visibility.Visible;
         BtnPinFloat.Visibility = Visibility.Visible;
@@ -318,6 +320,8 @@ public partial class MainWindow : Window
         MenuSaveAsItem.IsEnabled = true;
         MenuCompressItem.IsEnabled = true;
         MenuBeautifyItem.IsEnabled = true;
+        MenuStitchRightItem.IsEnabled = true;
+        MenuWatermarkItem.IsEnabled = true;
         MenuQrScanItem.IsEnabled = true;
         MenuAutoRedactItem.IsEnabled = true;
         MenuPinFloatItem.IsEnabled = true;
@@ -371,6 +375,8 @@ public partial class MainWindow : Window
         StatusBar.Visibility = Visibility.Collapsed;
         BtnAutoRedactPii.Visibility = Visibility.Collapsed;
         BtnBeautify.Visibility = Visibility.Collapsed;
+        BtnStitch.Visibility = Visibility.Collapsed;
+        BtnWatermark.Visibility = Visibility.Collapsed;
         BtnOcr.Visibility = Visibility.Collapsed;
         BtnQrScan.Visibility = Visibility.Collapsed;
         BtnPinFloat.Visibility = Visibility.Collapsed;
@@ -382,6 +388,8 @@ public partial class MainWindow : Window
         MenuSaveAsItem.IsEnabled = false;
         MenuCompressItem.IsEnabled = false;
         MenuBeautifyItem.IsEnabled = false;
+        MenuStitchRightItem.IsEnabled = false;
+        MenuWatermarkItem.IsEnabled = false;
         MenuQrScanItem.IsEnabled = false;
         MenuAutoRedactItem.IsEnabled = false;
         MenuPinFloatItem.IsEnabled = false;
@@ -475,6 +483,7 @@ public partial class MainWindow : Window
         var textColor = ParseColor(s.TextColor, MediaColor.FromRgb(0xEF, 0x44, 0x44));
         var stepColor = ParseColor(s.StepMarkerColor, MediaColor.FromRgb(0xEF, 0x44, 0x44));
         var magColor = ParseColor(s.MagnifierColor, MediaColor.FromRgb(0x60, 0xCD, 0xFF));
+        var spotColor = ParseColor(s.SpotlightBorderColor, MediaColor.FromRgb(0x60, 0xCD, 0xFF));
 
         EditorCanvas.PenColor = penColor;
         EditorCanvas.PenThickness = Math.Clamp(s.PenThickness, 1, 28);
@@ -498,6 +507,8 @@ public partial class MainWindow : Window
         EditorCanvas.MagnifierBorderColor = magColor;
         EditorCanvas.MagnifierZoom = Math.Clamp(s.MagnifierZoom, 1.5, 5.0);
         EditorCanvas.MagnifierRadius = Math.Clamp(s.MagnifierRadius, 44, 150);
+        EditorCanvas.SpotlightDimOpacity = Math.Clamp(s.SpotlightDimPercent, 25, 90) / 100.0;
+        EditorCanvas.SpotlightBorderColor = spotColor;
 
         SliderPenSize.Value = EditorCanvas.PenThickness;
         SliderHighlighterSize.Value = EditorCanvas.HighlighterThickness;
@@ -506,6 +517,7 @@ public partial class MainWindow : Window
         ToggleTextBold.IsChecked = EditorCanvas.TextBold;
         ToggleTextBg.IsChecked = EditorCanvas.TextBackgroundPill;
         SliderBlurStrength.Value = EditorCanvas.RedactionStrength;
+        SliderSpotlightDim.Value = Math.Clamp(s.SpotlightDimPercent, 25, 90);
         SliderStepSize.Value = EditorCanvas.StepMarkerRadius;
         SliderMagnifierSize.Value = EditorCanvas.MagnifierRadius;
 
@@ -585,6 +597,16 @@ public partial class MainWindow : Window
             _settingsService.Save();
             UpdateToolColorPreviews();
             HighlightSelectedSwatch(MagnifierSwatchesPanel, hex);
+        });
+
+        PopulateSwatchPanel(SpotlightSwatchesPanel, ShapeOutlineHex, hex =>
+        {
+            var c = ParseColor(hex, MediaColor.FromRgb(0x60, 0xCD, 0xFF));
+            EditorCanvas.SpotlightBorderColor = c;
+            _settingsService.Current.SpotlightBorderColor = hex;
+            _settingsService.Save();
+            UpdateToolColorPreviews();
+            HighlightSelectedSwatch(SpotlightSwatchesPanel, hex);
         });
     }
 
@@ -707,6 +729,8 @@ public partial class MainWindow : Window
         StepSizeValueText.Text = $"{(int)Math.Round(EditorCanvas.StepMarkerRadius * 2)} px";
         MagnifierColorDot.Fill = new SolidColorBrush(EditorCanvas.MagnifierBorderColor);
         MagnifierSizeValueText.Text = $"{(int)Math.Round(EditorCanvas.MagnifierRadius * 2)} px";
+        SpotlightColorDot.Fill = new SolidColorBrush(EditorCanvas.SpotlightBorderColor);
+        SpotlightDimValueText.Text = $"{(int)Math.Round(EditorCanvas.SpotlightDimOpacity * 100)}%";
 
         HighlightSelectedSwatch(PenSwatchesPanel, _settingsService.Current.PenColor);
         HighlightSelectedSwatch(HighlighterSwatchesPanel, _settingsService.Current.HighlighterColor);
@@ -715,6 +739,7 @@ public partial class MainWindow : Window
         HighlightSelectedSwatch(TextSwatchesPanel, _settingsService.Current.TextColor);
         HighlightSelectedSwatch(StepSwatchesPanel, _settingsService.Current.StepMarkerColor);
         HighlightSelectedSwatch(MagnifierSwatchesPanel, _settingsService.Current.MagnifierColor);
+        HighlightSelectedSwatch(SpotlightSwatchesPanel, _settingsService.Current.SpotlightBorderColor);
     }
 
     private void UpdateStepCounterText(int nextNum)
@@ -782,6 +807,7 @@ public partial class MainWindow : Window
         BtnToolShapes.IsChecked = tool == EditorTool.Shape;
         BtnToolText.IsChecked = tool == EditorTool.Text;
         BtnToolBlur.IsChecked = tool == EditorTool.Redact;
+        BtnToolSpotlight.IsChecked = tool == EditorTool.Spotlight;
         BtnToolStepMarker.IsChecked = tool == EditorTool.StepMarker;
         BtnToolMagnifier.IsChecked = tool == EditorTool.Magnifier;
         BtnToolEraser.IsChecked = tool == EditorTool.Eraser;
@@ -797,6 +823,7 @@ public partial class MainWindow : Window
                 EditorTool.Shape => PopupShapes,
                 EditorTool.Text => PopupText,
                 EditorTool.Redact => PopupBlur,
+                EditorTool.Spotlight => PopupSpotlight,
                 EditorTool.StepMarker => PopupStepMarker,
                 EditorTool.Magnifier => PopupMagnifier,
                 EditorTool.Eraser => PopupEraser,
@@ -907,6 +934,7 @@ public partial class MainWindow : Window
             CaptureMode.Fullscreen => "IconFullscreenSnip",
             CaptureMode.Freeform => "IconFreeformSnip",
             CaptureMode.Ruler => "IconRuler",
+            CaptureMode.Scrolling => "IconScrolling",
             _ => "IconRectSnip"
         };
         string labelKey = mode switch
@@ -915,6 +943,7 @@ public partial class MainWindow : Window
             CaptureMode.Fullscreen => "ModeFullscreenShort",
             CaptureMode.Freeform => "ModeFreeformShort",
             CaptureMode.Ruler => "ModeRulerShort",
+            CaptureMode.Scrolling => "ModeScrollingShort",
             _ => "ModeRectangleShort"
         };
 
@@ -1274,7 +1303,109 @@ public partial class MainWindow : Window
     private void BtnToolText_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Text, false); PopupText.IsOpen = true; }
     private void BtnToolBlur_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Redact, true);
     private void BtnToolBlur_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Redact, false); PopupBlur.IsOpen = true; }
+    private void BtnToolSpotlight_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Spotlight, true);
+    private void BtnToolSpotlight_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Spotlight, false); PopupSpotlight.IsOpen = true; }
     private void BtnToolStepMarker_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.StepMarker, true);
+
+    private void SliderSpotlightDim_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsLoaded) return;
+        int pct = (int)Math.Round(e.NewValue);
+        EditorCanvas.SpotlightDimOpacity = Math.Clamp(pct, 25, 90) / 100.0;
+        _settingsService.Current.SpotlightDimPercent = pct;
+        _settingsService.Save();
+        UpdateToolColorPreviews();
+    }
+
+    private void BtnStitch_Click(object sender, RoutedEventArgs e) => TogglePopupCleanly(PopupStitch);
+
+    private void StitchClipboardRight_Click(object sender, RoutedEventArgs e) => StitchFromClipboard(StitchDirection.Right);
+    private void StitchClipboardBottom_Click(object sender, RoutedEventArgs e) => StitchFromClipboard(StitchDirection.Bottom);
+    private void StitchFileRight_Click(object sender, RoutedEventArgs e) => StitchFromFile(StitchDirection.Right);
+    private void StitchFileBottom_Click(object sender, RoutedEventArgs e) => StitchFromFile(StitchDirection.Bottom);
+
+    private void StitchFromClipboard(StitchDirection dir)
+    {
+        PopupStitch.IsOpen = false;
+        if (!EditorCanvas.HasImage) return;
+        var second = ImageExportService.TryReadImageFromClipboard();
+        if (second == null)
+        {
+            ShowFeedback(_loc["StatusClipboardNoImage"]);
+            return;
+        }
+        ApplyStitch(second, dir);
+    }
+
+    private void StitchFromFile(StitchDirection dir)
+    {
+        PopupStitch.IsOpen = false;
+        if (!EditorCanvas.HasImage) return;
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = _loc["DialogOpenTitle"],
+            Filter = _loc["OpenImageFilter"],
+            InitialDirectory = Directory.Exists(_settingsService.Current.AutoSaveFolder)
+                ? _settingsService.Current.AutoSaveFolder
+                : AppSettings.GetDefaultScreenshotsFolder()
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        try
+        {
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.UriSource = new Uri(dlg.FileName, UriKind.Absolute);
+            bmp.EndInit();
+            bmp.Freeze();
+            ApplyStitch(bmp, dir);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(this, ex.Message, _loc["AppTitle"], MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ApplyStitch(BitmapSource second, StitchDirection dir)
+    {
+        CommitInlineTextEdit();
+        var current = EditorCanvas.RenderFinalImage();
+        if (current == null) return;
+
+        var stitched = ImageCollageService.Stitch(current, second, dir, gapPx: 8);
+        EditorCanvas.ReplaceWithRenderedImage(stitched);
+        if (_autoSavedFilePaths.Count > 0)
+        {
+            _autoSaveDirty = true;
+            FlushAutoSaveSyncNow(stitched);
+        }
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, FitImageToViewport);
+        ShowFeedback(_loc["StatusStitched"]);
+    }
+
+    private void BtnWatermark_Click(object sender, RoutedEventArgs e)
+    {
+        if (!EditorCanvas.HasImage) return;
+        CommitInlineTextEdit();
+        if (!WatermarkService.HasContent(_settingsService.Current))
+        {
+            ShowFeedback(_loc["WatermarkEmptyHint"]);
+            return;
+        }
+
+        var current = EditorCanvas.RenderFinalImage();
+        if (current == null) return;
+
+        var stamped = WatermarkService.ApplyWatermark(current, _settingsService.Current);
+        EditorCanvas.ReplaceWithRenderedImage(stamped);
+        if (_autoSavedFilePaths.Count > 0)
+        {
+            _autoSaveDirty = true;
+            FlushAutoSaveSyncNow(stamped);
+        }
+        ShowFeedback(_loc["StatusWatermarked"]);
+    }
     private void BtnToolStepMarker_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.StepMarker, false); PopupStepMarker.IsOpen = true; }
     private void BtnToolMagnifier_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Magnifier, true);
     private void BtnToolMagnifier_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Magnifier, false); PopupMagnifier.IsOpen = true; }
@@ -1832,6 +1963,7 @@ public partial class MainWindow : Window
                 case Key.S: SelectTool(EditorTool.Shape, false); e.Handled = true; return;
                 case Key.T: SelectTool(EditorTool.Text, false); e.Handled = true; return;
                 case Key.B: SelectTool(EditorTool.Redact, false); e.Handled = true; return;
+                case Key.F: SelectTool(EditorTool.Spotlight, false); e.Handled = true; return;
                 case Key.N: SelectTool(EditorTool.StepMarker, false); e.Handled = true; return;
                 case Key.L: SelectTool(EditorTool.Magnifier, false); e.Handled = true; return;
                 case Key.E: SelectTool(EditorTool.Eraser, false); e.Handled = true; return;
