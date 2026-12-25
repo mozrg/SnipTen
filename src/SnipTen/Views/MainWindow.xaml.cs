@@ -89,6 +89,7 @@ public partial class MainWindow : Window
     public bool AllowTrueClose { get; set; }
 
     public event Action<CaptureMode, int, bool>? NewCaptureRequested;
+    public event Action? VideoRecordRequested;
     public event Action? RepeatLastRegionRequested;
     public event Action<BitmapSource>? PinFloatingImageRequested;
     public event Action<BitmapSource>? OcrImageRequested;
@@ -1194,6 +1195,11 @@ public partial class MainWindow : Window
         var s = _settingsService.Current;
         bool instantFullscreen = s.LastCaptureMode == CaptureMode.Fullscreen;
         NewCaptureRequested?.Invoke(s.LastCaptureMode, s.DelaySeconds, instantFullscreen);
+    }
+
+    private void BtnRecordVideo_Click(object sender, RoutedEventArgs e)
+    {
+        VideoRecordRequested?.Invoke();
     }
 
     private void BtnCaptureMode_Click(object sender, RoutedEventArgs e) => TogglePopupCleanly(PopupCaptureMode);

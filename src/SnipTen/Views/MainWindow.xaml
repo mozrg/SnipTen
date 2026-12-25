@@ -187,6 +187,24 @@
                                       Margin="6,1,0,0"/>
                             </StackPanel>
                         </Button>
+
+                        <!-- Record Video Button (Optional Addon) -->
+                        <Button x:Name="BtnRecordVideo"
+                                Style="{StaticResource FluentButtonStyle}"
+                                ToolTip="{DynamicResource ModeVideo}"
+                                Height="34"
+                                Width="38"
+                                Margin="6,0,0,0"
+                                Padding="0"
+                                Click="BtnRecordVideo_Click">
+                            <Path Data="{StaticResource IconVideoCamera}"
+                                  Stroke="#FFFF6B6B"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  Width="16" Height="16" Stretch="Uniform"/>
+                        </Button>
                     </StackPanel>
 
                     <!-- CENTER / SECOND ROW WHEN NARROW: Annotation Editor Tools -->

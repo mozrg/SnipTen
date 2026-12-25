@@ -126,6 +126,63 @@ public static class ElevationService
     }
 
     /// <summary>
+    /// Returns true if the legacy elevated scheduled task SnipTenAutoStart (v1.0.4/v1.0.5) still exists.
+    /// </summary>
+    public static bool IsLegacyElevatedAutostartTaskPresent()
+    {
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = "schtasks.exe",
+                Arguments = $"/Query /TN \"{LegacyScheduledTaskName}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+            if (proc == null) return false;
+            proc.WaitForExit(3500);
+            return proc.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Prompts UAC to delete the legacy SnipTenAutoStart elevated scheduled task when running non-admin.
+    /// </summary>
+    public static bool TryRemoveLegacyTaskInteractive()
+    {
+        if (IsRunningAsAdmin)
+        {
+            RemoveLegacyElevatedAutostartTask();
+            return !IsLegacyElevatedAutostartTaskPresent();
+        }
+
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = "schtasks.exe",
+                Arguments = $"/Delete /TN \"{LegacyScheduledTaskName}\" /F",
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden
+            });
+            if (proc == null) return false;
+            proc.WaitForExit(8000);
+            return !IsLegacyElevatedAutostartTaskPresent();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Deletes the legacy SnipTenAutoStart elevated scheduled task (from v1.0.4/v1.0.5)
     /// to eliminate privilege escalation risk from user-writable %LOCALAPPDATA%.
     /// </summary>

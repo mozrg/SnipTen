@@ -11,13 +11,20 @@ namespace SnipTen.Services;
 
 internal sealed class VirtualScreenSnapshot
 {
+    private List<WindowCandidate>? _windows;
+
     public required BitmapSource FullScreenBitmap { get; init; }
     public int VirtualLeft { get; init; }
     public int VirtualTop { get; init; }
     public int VirtualWidth { get; init; }
     public int VirtualHeight { get; init; }
     public NativeMethods.RECT ActiveMonitorBounds { get; init; }
-    public List<WindowCandidate> Windows { get; init; } = [];
+
+    public List<WindowCandidate> Windows
+    {
+        get => _windows ??= WindowEnumerator.GetVisibleWindows(VirtualRect);
+        init => _windows = value;
+    }
 
     public NativeMethods.RECT VirtualRect => new()
     {
@@ -30,7 +37,12 @@ internal sealed class VirtualScreenSnapshot
 
 public static class ScreenCaptureService
 {
-    internal static VirtualScreenSnapshot CaptureVirtualScreen()
+    /// <summary>
+    /// Fast single-copy virtual screen capture using a 32-bit top-down DIBSection so pressing PrintScreen
+    /// opens the frozen capture overlay immediately without multi-buffer lag.
+    /// Window enumeration is deferred unless needed immediately (Window capture mode).
+    /// </summary>
+    internal static VirtualScreenSnapshot CaptureVirtualScreen(bool enumerateWindowsImmediately = false)
     {
         int vLeft = NativeMethods.GetSystemMetrics(NativeMethods.SM_XVIRTUALSCREEN);
         int vTop = NativeMethods.GetSystemMetrics(NativeMethods.SM_YVIRTUALSCREEN);
@@ -45,7 +57,9 @@ public static class ScreenCaptureService
             Bottom = vTop + vHeight
         };
 
-        var windows = WindowEnumerator.GetVisibleWindows(virtualRect);
+        List<WindowCandidate>? windows = enumerateWindowsImmediately
+            ? WindowEnumerator.GetVisibleWindows(virtualRect)
+            : null;
 
         // Determine monitor under cursor for smart floating pill placement
         NativeMethods.GetCursorPos(out var cursorPt);
@@ -65,33 +79,67 @@ public static class ScreenCaptureService
         try
         {
             memDc = NativeMethods.CreateCompatibleDC(screenDc);
-            hBitmap = NativeMethods.CreateCompatibleBitmap(screenDc, vWidth, vHeight);
-            oldObj = NativeMethods.SelectObject(memDc, hBitmap);
-
-            if (!NativeMethods.BitBlt(memDc, 0, 0, vWidth, vHeight, screenDc, vLeft, vTop, NativeMethods.SRCCOPY | NativeMethods.CAPTUREBLT))
+            var bmi = new NativeMethods.BITMAPINFO
             {
-                // Fallback without CAPTUREBLT if driver rejects it
-                NativeMethods.BitBlt(memDc, 0, 0, vWidth, vHeight, screenDc, vLeft, vTop, NativeMethods.SRCCOPY);
+                bmiHeader = new NativeMethods.BITMAPINFOHEADER
+                {
+                    biSize = (uint)Marshal.SizeOf<NativeMethods.BITMAPINFOHEADER>(),
+                    biWidth = vWidth,
+                    biHeight = -vHeight, // Top-down DIB so rows match WPF BitmapSource directly
+                    biPlanes = 1,
+                    biBitCount = 32,
+                    biCompression = 0 // BI_RGB
+                }
+            };
+
+            hBitmap = NativeMethods.CreateDIBSection(memDc, ref bmi, NativeMethods.DIB_RGB_COLORS, out IntPtr bitsPtr, IntPtr.Zero, 0);
+            BitmapSource captured;
+
+            if (hBitmap != IntPtr.Zero && bitsPtr != IntPtr.Zero)
+            {
+                oldObj = NativeMethods.SelectObject(memDc, hBitmap);
+                if (!NativeMethods.BitBlt(memDc, 0, 0, vWidth, vHeight, screenDc, vLeft, vTop, NativeMethods.SRCCOPY | NativeMethods.CAPTUREBLT))
+                {
+                    NativeMethods.BitBlt(memDc, 0, 0, vWidth, vHeight, screenDc, vLeft, vTop, NativeMethods.SRCCOPY);
+                }
+
+                // Force opaque alpha channel in-place (GDI leaves alpha byte 0 on some pixels) and wrap in a single copy
+                int stride = vWidth * 4;
+                int byteCount = stride * vHeight;
+                unsafe
+                {
+                    byte* p = (byte*)bitsPtr;
+                    for (int i = 3; i < byteCount; i += 4)
+                        p[i] = 255;
+                }
+
+                captured = BitmapSource.Create(vWidth, vHeight, 96, 96, PixelFormats.Bgra32, null, bitsPtr, byteCount, stride);
+                captured.Freeze();
             }
+            else
+            {
+                // Fallback path if CreateDIBSection fails on unusual display drivers
+                hBitmap = NativeMethods.CreateCompatibleBitmap(screenDc, vWidth, vHeight);
+                oldObj = NativeMethods.SelectObject(memDc, hBitmap);
+                if (!NativeMethods.BitBlt(memDc, 0, 0, vWidth, vHeight, screenDc, vLeft, vTop, NativeMethods.SRCCOPY | NativeMethods.CAPTUREBLT))
+                {
+                    NativeMethods.BitBlt(memDc, 0, 0, vWidth, vHeight, screenDc, vLeft, vTop, NativeMethods.SRCCOPY);
+                }
 
-            var source = Imaging.CreateBitmapSourceFromHBitmap(
-                hBitmap,
-                IntPtr.Zero,
-                Int32Rect.Empty,
-                BitmapSizeOptions.FromEmptyOptions());
-
-            // Force 96 DPI and pixel copy into Bgra32 so subsequent operations have uniform format & alpha channel
-            var converted = NormalizeTo96DpiBgra32(source);
+                var source = Imaging.CreateBitmapSourceFromHBitmap(
+                    hBitmap, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                captured = NormalizeTo96DpiBgra32(source);
+            }
 
             return new VirtualScreenSnapshot
             {
-                FullScreenBitmap = converted,
+                FullScreenBitmap = captured,
                 VirtualLeft = vLeft,
                 VirtualTop = vTop,
                 VirtualWidth = vWidth,
                 VirtualHeight = vHeight,
                 ActiveMonitorBounds = activeMonitorBounds,
-                Windows = windows
+                Windows = windows!
             };
         }
         finally

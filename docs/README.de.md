@@ -31,7 +31,8 @@
 
 ## Funktionen
 
-- **5 Aufnahmemodi**: Rechteck, einzelnes Fenster, Vollbild, Freiform (Lasso) und **Pixellineal** (`R` / `Strg+Umschalt+M`).
+- **6 Aufnahmemodi**: Rechteck, einzelnes Fenster, Vollbild, Freiform (Lasso), **Pixellineal** (`R` / `Strg+Umschalt+M`) und **Videoaufnahme** (`Strg+Umschalt+V`, optionales Add-on).
+- **Modulares Videoaufnahme-Add-on (~32 MB, optional)**: per Haken im Installer oder 1-Klick in den Einstellungen nachladbar – unterstützt **MP4**, **GIF**, **WebM**, 30/60 FPS, Pause, WASAPI-Systemton & Mikrofon mit **SHA-256**-Prüfung.
 - **Beliebige eigene Tastenkürzel**: Jede Taste und jede Kombination (`Strg`, `Umschalt`, `Alt`, `Win`, `Druck`, `Entf`, `F1–F24`, Medientasten).
 - **Direktbearbeitung auf dem Bildschirm & vollständiger Editor**: Stift, Marker, Formen, Text, Verpixeln/Weichzeichnen, Schrittnummern `1, 2, 3`, Zuschnitt, Radierer und Verschieben mit Leertaste.
 - **Persönliche Daten per OCR ausblenden**: Erkennt E-Mails, Telefonnummern und Kartennummern mit einem Klick (vor dem Teilen kurz prüfen).
@@ -45,7 +46,7 @@
 
 - **OCR** und **Auto-Schwärzung** laufen vollständig lokal unter Windows 10; automatisch gespeicherte Dateien in `Screenshots` werden nach Bearbeitungen direkt überschrieben.
 - **Übersetzung** ist optional und sendet Text ins Internet (**Google Translate** – inoffizieller Endpunkt, Fallback **MyMemory**). Keine sensiblen Daten übersetzen.
-- **SHA-256-Prüfung** vor dem Start von Updates; im Admin-Modus erfolgt der Download in `%ProgramData%\SnipTen\Updates` (Schreibrechte nur für Administratoren/SYSTEM), Admin-Neustart für Spiele nur manuell per UAC.
+- **SHA-256-Prüfung** für Updates und Video-Add-on; im Admin-Modus sind sowohl `%ProgramData%\SnipTen` als auch `%ProgramData%\SnipTen\Updates` per Admin/SYSTEM-ACL, Besitzerprüfung und Symlink-Schutz abgesichert.
 
 ## Installation
 

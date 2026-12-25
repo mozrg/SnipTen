@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version number (e.g. 1.0.6)'
+        description: 'Version number (e.g. 1.0.7)'
         required: true
-        default: '1.0.6'
+        default: '1.0.7'
 
 permissions:
   contents: write
@@ -81,6 +81,58 @@ jobs:
         shell: pwsh
         run: .\build-release.ps1 -Version "${{ steps.ver.outputs.version }}" -BuildAll
 
+      - name: Package Optional Video Addon (FFmpeg) & Refresh SHA256SUMS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $work = Join-Path $env:RUNNER_TEMP "snipten_video_addon"
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $srcZip = Join-Path $work "ffmpeg_src.zip"
+          $urls = @(
+            "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+            "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+          )
+          $downloaded = $false
+          foreach ($u in $urls) {
+            try {
+              Write-Host "Downloading FFmpeg source from $u..."
+              Invoke-WebRequest -Uri $u -OutFile $srcZip -UseBasicParsing -TimeoutSec 180
+              if ((Test-Path $srcZip) -and ((Get-Item $srcZip).Length -gt 10MB)) { $downloaded = $true; break }
+            } catch {
+              Write-Host "Source failed: $($_.Exception.Message)"
+            }
+          }
+          if (-not $downloaded) { throw "Failed to download FFmpeg archive for Video Addon." }
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $extractDir = Join-Path $work "stage"
+          New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($srcZip)
+          try {
+            $ffEntry = $zip.Entries | Where-Object { $_.Name -ieq "ffmpeg.exe" } | Select-Object -First 1
+            if ($null -eq $ffEntry) { throw "ffmpeg.exe not found in archive" }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($ffEntry, (Join-Path $extractDir "ffmpeg.exe"), $true)
+            $licEntry = $zip.Entries | Where-Object { $_.Name -ilike "LICENSE*" } | Select-Object -First 1
+            if ($null -ne $licEntry) {
+              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($licEntry, (Join-Path $extractDir "LICENSE.txt"), $true)
+            }
+          } finally {
+            $zip.Dispose()
+          }
+
+          $addonZip = Join-Path (Resolve-Path "release") "SnipTen-VideoAddon-win-x64.zip"
+          if (Test-Path $addonZip) { Remove-Item $addonZip -Force }
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($extractDir, $addonZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+
+          # Recompute SHA256SUMS.txt across ALL .exe binaries and the Video Addon .zip
+          $allArtifacts = Get-ChildItem "release" | Where-Object { $_.Extension -in @(".exe", ".zip") } | Sort-Object Name
+          $lines = foreach ($f in $allArtifacts) {
+            $h = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($f.Name)"
+          }
+          Set-Content -Path "release/SHA256SUMS.txt" -Value ($lines -join "`n") -Encoding UTF8
+          Get-Content "release/SHA256SUMS.txt"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -92,6 +144,7 @@ jobs:
             release/SnipTen.exe
             release/SnipTenSetup-Standalone.exe
             release/SnipTen-Standalone.exe
+            release/SnipTen-VideoAddon-win-x64.zip
             release/SHA256SUMS.txt
             release/release-notes.json
 

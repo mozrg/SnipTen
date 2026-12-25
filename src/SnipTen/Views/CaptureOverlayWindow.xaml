@@ -118,6 +118,11 @@
                SnapsToDevicePixels="True"
                RenderOptions.BitmapScalingMode="NearestNeighbor"/>
 
+        <!-- Instant frame-1 dim backdrop (prevents bright-to-dark flash while overlay initializes!) -->
+        <Rectangle x:Name="InitialDimBackdrop"
+                   Fill="#78000000"
+                   IsHitTestVisible="False"/>
+
         <!-- Dimmed overlay with transparent cutout for selected region / window / freeform -->
         <Path x:Name="DimMaskPath"
               Fill="#78000000"
@@ -322,6 +327,18 @@
                                           Click="BtnModeRuler_Click">
                                 <Path Data="{StaticResource IconRuler}"
                                       Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                      StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="18" Height="18" Stretch="Uniform"/>
+                            </ToggleButton>
+
+                            <!-- Video Recording Mode (Optional Addon) -->
+                            <ToggleButton x:Name="BtnModeVideo"
+                                          Style="{StaticResource OverlayPillToggleStyle}"
+                                          ToolTip="{DynamicResource ModeVideo}"
+                                          Margin="2,0,0,0"
+                                          Click="BtnModeVideo_Click">
+                                <Path Data="{StaticResource IconVideoCamera}"
+                                      Stroke="#FFFF6B6B"
                                       StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                       Width="18" Height="18" Stretch="Uniform"/>
                             </ToggleButton>

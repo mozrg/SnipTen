@@ -59,7 +59,8 @@
 
 ## Features
 
-- **5 Capture Modes**: rectangle, single window (DWM bounds without shadows), full screen, freeform lasso, and **pixel ruler** (`R` / `Ctrl+Shift+M`).
+- **6 Capture Modes**: rectangle, single window (DWM bounds without shadows), full screen, freeform lasso, **pixel ruler** (`R` / `Ctrl+Shift+M`), and **video recording** (`Ctrl+Shift+V`, optional addon).
+- **Modular Video Recording Addon (~32 MB, optional)**: install via checkbox in `SnipTenSetup.exe` or 1-click inside Settings — keeps the base app at ~7 MB and ~6 MB tray RAM. Records **MP4 (H.264 + AAC)**, **GIF**, and **WebM (VP8 + Opus)** at 30/60 FPS with pause/resume, native WASAPI system audio loopback + microphone, and **SHA-256** verification.
 - **Any Custom Hotkeys**: record any key and any modifier combo (`Ctrl`, `Shift`, `Alt`, `Win`, `PrintScreen`, `Backspace`, `Delete`, `F1–F24`, media keys).
 - **Quick On-Screen Markup & Full Editor**: pen, highlighter, shapes, text, blur/pixelate, numbered step badges `1, 2, 3`, crop, eraser, and Spacebar panning.
 - **One-Click Personal Data Auto-Redaction (OCR)**: detects emails, phone numbers, and card numbers, blurs them, and automatically overwrites the auto-saved file in `Screenshots` (always double-check by eye before sharing).
@@ -73,7 +74,7 @@
 - **OCR** and **Personal Data Auto-Redaction** run 100% locally via Windows 10's WinRT engine — screenshots are never uploaded.
 - **Text Translation** is optional and sends recognized text online to **Google Translate** (unofficial endpoint, may change) with **MyMemory** fallback. Avoid translating personal or sensitive data.
 - Editing or running Auto-Redact automatically overwrites the auto-saved file(s) in `Screenshots` so unredacted originals do not remain on disk.
-- **SHA-256 Update Verification**: downloaded updates are verified against `SHA256SUMS.txt` / GitHub release digests before launch. When elevated, updates download into an Administrators/SYSTEM-only ACL folder (`%ProgramData%\SnipTen\Updates`).
+- **SHA-256 Verification (Updates & Video Addon)**: downloaded updates and the FFmpeg video addon are verified against `SHA256SUMS.txt` / GitHub release digests before launch. When elevated, both `%ProgramData%\SnipTen` and `%ProgramData%\SnipTen\Updates` are protected with Administrators/SYSTEM-only ACLs, owner verification, and symlink rejection.
 - **Game Mode (Manual UAC)**: for Administrator-elevated games, use **Restart as Admin (for games)** manually from the tray menu or Settings (elevated autostart from `%LOCALAPPDATA%` is intentionally avoided for security).
 
 ## Installation

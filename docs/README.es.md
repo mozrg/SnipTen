@@ -31,7 +31,8 @@
 
 ## Características
 
-- **5 modos de captura**: rectángulo, ventana, pantalla completa, forma libre y **regla de píxeles** (`R` / `Ctrl+Shift+M`).
+- **6 modos de captura**: rectángulo, ventana, pantalla completa, forma libre, **regla de píxeles** (`R` / `Ctrl+Shift+M`) y **grabación de vídeo** (`Ctrl+Shift+V`, complemento opcional).
+- **Grabación de vídeo modular (complemento de ~32 MB, opcional)**: instálalo desde el instalador o en 1 clic desde Ajustes; soporta **MP4**, **GIF**, **WebM**, 30/60 FPS, pausa, audio del sistema WASAPI y micrófono con verificación **SHA-256**.
 - **Cualquier atajo personalizado**: asigna cualquier tecla y combinación (`Ctrl`, `Shift`, `Alt`, `Win`, `Impr Pant`, `Supr`, `F1–F24`, teclas multimedia).
 - **Edición rápida en pantalla y editor completo**: bolígrafo, resaltador, formas, texto, pixelado/desenfoque, pasos numerados `1, 2, 3`, recorte y borrador.
 - **Ocultar datos personales con OCR en 1 clic**: detecta correos, teléfonos y tarjetas (revisa la imagen antes de compartir).
@@ -44,7 +45,7 @@
 
 - El **OCR** y la **ocultación automática** funcionan totalmente en local; tras editar u ocultar datos, SnipTen sobrescribe automáticamente el archivo en `Screenshots`.
 - La **traducción** es opcional y envía texto por internet (**Google Translate** / **MyMemory**). Evita traducir datos personales.
-- **Verificación SHA-256** antes de ejecutar actualizaciones; en modo administrador se descargan en `%ProgramData%\SnipTen\Updates` (solo Administradores/SYSTEM) y el modo juegos usa reinicio manual con UAC.
+- **Verificación SHA-256** para actualizaciones y complemento de vídeo; en modo administrador, tanto `%ProgramData%\SnipTen` como `%ProgramData%\SnipTen\Updates` están protegidos con ACL solo para Administradores/SYSTEM y bloqueo de enlaces simbólicos.
 
 ## Instalación
 

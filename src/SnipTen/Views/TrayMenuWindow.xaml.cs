@@ -12,6 +12,7 @@ namespace SnipTen.Views;
 public partial class TrayMenuWindow : Window
 {
     private readonly Action<int> _onCapture;
+    private readonly Action _onRecordVideo;
     private readonly Action _onRepeatLast;
     private readonly Action _onRuler;
     private readonly Action _onQrScan;
@@ -24,6 +25,7 @@ public partial class TrayMenuWindow : Window
 
     public TrayMenuWindow(
         Action<int> onCapture,
+        Action onRecordVideo,
         Action onRepeatLast,
         Action onRuler,
         Action onQrScan,
@@ -35,6 +37,7 @@ public partial class TrayMenuWindow : Window
     {
         InitializeComponent();
         _onCapture = onCapture;
+        _onRecordVideo = onRecordVideo;
         _onRepeatLast = onRepeatLast;
         _onRuler = onRuler;
         _onQrScan = onQrScan;
@@ -120,6 +123,7 @@ public partial class TrayMenuWindow : Window
     }
 
     private void BtnNewSnip_Click(object sender, RoutedEventArgs e) => CloseAndRun(() => _onCapture(0));
+    private void BtnRecordVideo_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onRecordVideo);
     private void BtnRepeatLast_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onRepeatLast);
     private void BtnRuler_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onRuler);
     private void BtnQrScan_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onQrScan);

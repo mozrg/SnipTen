@@ -375,8 +375,9 @@ public sealed class UpdateService
 
     /// <summary>
     /// Returns a secure directory for storing downloaded updates.
-    /// When running as Administrator, downloads go into %ProgramData%\SnipTen\Updates with a strict
-    /// SYSTEM + Administrators-only NTFS ACL so non-admin processes cannot tamper with or swap the updater.
+    /// When running as Administrator, BOTH %ProgramData%\SnipTen and %ProgramData%\SnipTen\Updates are hardened
+    /// with SYSTEM + Administrators-only NTFS ACLs, Administrators ownership, and ReparsePoint (symlink/junction) rejection
+    /// so a non-admin process that pre-created %ProgramData%\SnipTen cannot hijack or swap updates.
     /// </summary>
     public static string GetSecureUpdateDirectory()
     {
@@ -384,8 +385,8 @@ public sealed class UpdateService
         {
             string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SnipTen");
             string dir = Path.Combine(root, "Updates");
-            Directory.CreateDirectory(dir);
-            ApplyAdminOnlyDirectoryAcl(dir);
+            EnsureAdminOnlyDirectory(root);
+            EnsureAdminOnlyDirectory(dir);
             return dir;
         }
         else
@@ -396,8 +397,26 @@ public sealed class UpdateService
         }
     }
 
-    private static void ApplyAdminOnlyDirectoryAcl(string dirPath)
+    public static void EnsureAdminOnlyDirectory(string dirPath)
     {
+        if (File.Exists(dirPath))
+            throw new IOException($"Security check failed: path '{dirPath}' is a file, not a directory.");
+
+        if (Directory.Exists(dirPath))
+        {
+            var attrs = File.GetAttributes(dirPath);
+            if ((attrs & FileAttributes.ReparsePoint) != 0)
+                throw new UnauthorizedAccessException($"Security check failed: '{dirPath}' is a symlink or junction.");
+        }
+        else
+        {
+            Directory.CreateDirectory(dirPath);
+        }
+
+        // Re-check after creation in case of race
+        if ((File.GetAttributes(dirPath) & FileAttributes.ReparsePoint) != 0)
+            throw new UnauthorizedAccessException($"Security check failed: '{dirPath}' is a symlink or junction.");
+
         var dirInfo = new DirectoryInfo(dirPath);
         var sec = new DirectorySecurity();
         sec.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
@@ -419,8 +438,13 @@ public sealed class UpdateService
             PropagationFlags.None,
             AccessControlType.Allow));
 
-        try { sec.SetOwner(adminsSid); } catch { }
+        sec.SetOwner(adminsSid);
         dirInfo.SetAccessControl(sec);
+
+        // Verify ownership is actually Administrators or SYSTEM (prevents user-owned pre-created directory hijack)
+        var verifiedOwner = dirInfo.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        if (verifiedOwner == null || (!verifiedOwner.Equals(adminsSid) && !verifiedOwner.Equals(systemSid)))
+            throw new UnauthorizedAccessException($"Security check failed: unexpected owner on '{dirPath}'.");
     }
 
     public static string? ParseSha256Digest(string? digest)

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Установка SnipTen"
         Width="585"
-        Height="600"
+        Height="644"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI"
@@ -213,7 +213,8 @@
                 </StackPanel>
 
                 <!-- VIEW 1: INSTALL OPTIONS (STEP 1) -->
-                <StackPanel x:Name="InstallOptionsView" Grid.Row="2" Visibility="Collapsed">
+                <ScrollViewer x:Name="InstallOptionsView" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
+                    <StackPanel>
                     <Border Background="#FF2B2B2B" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="8" Padding="14,11" Margin="0,0,0,8">
                         <Grid>
                             <Grid.RowDefinitions>
@@ -255,13 +256,22 @@
                                 <TextBlock x:Name="LblLaunch" Text="Запустить SnipTen после установки" VerticalAlignment="Center"/>
                                 <CheckBox x:Name="ChkLaunch" Style="{StaticResource ToggleSwitch}" IsChecked="True" HorizontalAlignment="Right"/>
                             </Grid>
+                            <Border Height="1" Background="#16FFFFFF" Margin="0,5"/>
+                            <Grid Margin="0,4">
+                                <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="LblVideoAddon" Text="Установить модуль записи видео (~32 МБ)" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="LblVideoAddonSub" Text="MP4, GIF, WebM + звук (скачивается с GitHub, SHA-256)" Foreground="#FF9E9E9E" FontSize="11"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkVideoAddon" Style="{StaticResource ToggleSwitch}" IsChecked="False" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
                         </StackPanel>
                     </Border>
 
                     <Border Background="#1860CDFF" BorderBrush="#3560CDFF" BorderThickness="1" CornerRadius="8" Padding="12,9">
                         <TextBlock x:Name="LblStep1Hint" Foreground="#FFD0ECFF" FontSize="12" TextWrapping="Wrap"/>
                     </Border>
-                </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
 
                 <!-- VIEW 2: PRE-CONFIGURATION (STEP 2, Smooth Scrolled) -->
                 <ScrollViewer x:Name="PreConfigView" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">

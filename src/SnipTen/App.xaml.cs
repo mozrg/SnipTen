@@ -34,6 +34,7 @@ public partial class App : WpfApplication
     private ToastNotificationWindow? _activeToast;
     private SettingsWindow? _settingsWindow;
     private UpdateWindow? _updateWindow;
+    private RecordingControlBarWindow? _activeRecordingBar;
     private readonly List<PinnedImageWindow> _pinnedWindows = [];
 
     private bool _isCapturing;
@@ -100,6 +101,7 @@ public partial class App : WpfApplication
         _trayIcon = new TrayIconService(Dispatcher);
         _trayIcon.UpdateLocalization(_localization);
         _trayIcon.CaptureRequested += delay => _ = BeginCaptureAsync(_settingsService.Current.LastCaptureMode, delay, instantFullscreen: false);
+        _trayIcon.VideoRecordRequested += () => _ = BeginVideoRecordingFlowAsync();
         _trayIcon.RepeatLastRegionRequested += () => _ = RepeatLastRegionAsync();
         _trayIcon.RulerRequested += () => _ = BeginCaptureAsync(CaptureMode.Ruler, 0, instantFullscreen: false);
         _trayIcon.QrScanRequested += () => _ = BeginCaptureAsync(CaptureMode.Rectangle, 0, instantFullscreen: false, directQrMode: true);
@@ -136,6 +138,7 @@ public partial class App : WpfApplication
         _keyboardHook.RepeatRegionTriggered += () => _ = RepeatLastRegionAsync();
         _keyboardHook.RulerTriggered += () => _ = BeginCaptureAsync(CaptureMode.Ruler, delaySeconds: 0, instantFullscreen: false);
         _keyboardHook.QrScanTriggered += () => _ = BeginCaptureAsync(CaptureMode.Rectangle, delaySeconds: 0, instantFullscreen: false, directQrMode: true);
+        _keyboardHook.VideoRecordTriggered += () => _ = BeginVideoRecordingFlowAsync();
         _keyboardHook.Install();
 
         // Fallback for non-elevated mode: if an elevated game blocks WH_KEYBOARD_LL on PrintScreen and Windows copies
@@ -170,6 +173,7 @@ public partial class App : WpfApplication
         {
             var menu = new TrayMenuWindow(
                 _ => { },
+                () => { },
                 () => { },
                 () => { },
                 () => { },
@@ -249,6 +253,7 @@ public partial class App : WpfApplication
 
         _mainWindow = new MainWindow(_settingsService, _localization, _theme);
         _mainWindow.NewCaptureRequested += (mode, delay, instantFull) => _ = BeginCaptureAsync(mode, delay, instantFull);
+        _mainWindow.VideoRecordRequested += () => _ = BeginVideoRecordingFlowAsync();
         _mainWindow.RepeatLastRegionRequested += () => _ = RepeatLastRegionAsync();
         _mainWindow.PinFloatingImageRequested += PinFloatingImage;
         _mainWindow.OcrImageRequested += OpenOcrWindow;
@@ -327,11 +332,12 @@ public partial class App : WpfApplication
             }
 
             if (wasMainVisible && _settingsService.Current.HideWindowDuringCapture)
+            {
                 _mainWindow?.Hide();
+                await Task.Delay(45);
+            }
 
-            await Task.Delay(130);
-
-            var snapshot = ScreenCaptureService.CaptureVirtualScreen();
+            var snapshot = ScreenCaptureService.CaptureVirtualScreen(enumerateWindowsImmediately: false);
             int x = Math.Clamp(saved.X, 0, Math.Max(0, snapshot.VirtualWidth - 8));
             int y = Math.Clamp(saved.Y, 0, Math.Max(0, snapshot.VirtualHeight - 8));
             int w = Math.Clamp(saved.Width, 8, snapshot.VirtualWidth - x);
@@ -391,6 +397,8 @@ public partial class App : WpfApplication
             if (wasMainVisible && _settingsService.Current.HideWindowDuringCapture)
             {
                 _mainWindow?.Hide();
+                if (delaySeconds == 0)
+                    await Task.Delay(45);
             }
 
             if (delaySeconds > 0)
@@ -404,14 +412,13 @@ public partial class App : WpfApplication
                 }
             }
 
-            await Task.Delay(150);
-
-            var snapshot = ScreenCaptureService.CaptureVirtualScreen();
+            var snapshot = ScreenCaptureService.CaptureVirtualScreen(enumerateWindowsImmediately: initialMode == CaptureMode.Window);
 
             BitmapSource? capturedBitmap = null;
             List<AnnotationItem>? inlineAnnotations = null;
             CaptureMode usedMode = initialMode;
             CaptureOverlayOutcome outcome = CaptureOverlayOutcome.StandardCapture;
+            Int32Rect videoPhysicalRect = Int32Rect.Empty;
 
             bool useQuickMarkup = _settingsService.Current.PostCaptureBehavior == PostCaptureBehavior.QuickMarkup;
 
@@ -442,18 +449,38 @@ public partial class App : WpfApplication
                 bool? ok = overlay.ShowDialog();
                 _settingsService.Save();
 
-                if (ok == true && overlay.CapturedImage != null)
+                if (ok == true)
                 {
-                    capturedBitmap = overlay.CapturedImage;
-                    inlineAnnotations = overlay.InlineAnnotations;
-                    usedMode = overlay.UsedCaptureMode;
                     outcome = overlay.Outcome;
-                    _settingsService.Current.LastCaptureMode = usedMode;
-                    if (overlay.CapturedRegion != null && overlay.CapturedRegion.IsValid)
-                        _settingsService.Current.LastCaptureRegion = overlay.CapturedRegion;
-                    _settingsService.Save();
-                    _mainWindow?.RefreshAfterSettingsChange();
+                    videoPhysicalRect = overlay.VideoPhysicalRect;
+                    if (overlay.CapturedImage != null)
+                    {
+                        capturedBitmap = overlay.CapturedImage;
+                        inlineAnnotations = overlay.InlineAnnotations;
+                        usedMode = overlay.UsedCaptureMode;
+                        _settingsService.Current.LastCaptureMode = usedMode;
+                        if (overlay.CapturedRegion != null && overlay.CapturedRegion.IsValid)
+                            _settingsService.Current.LastCaptureRegion = overlay.CapturedRegion;
+                        _settingsService.Save();
+                        _mainWindow?.RefreshAfterSettingsChange();
+                    }
                 }
+            }
+
+            if (outcome == CaptureOverlayOutcome.InstallVideoAddon)
+            {
+                _keyboardHook.IsSuppressed = false;
+                _isCapturing = false;
+                _ = BeginVideoRecordingFlowAsync();
+                return;
+            }
+
+            if (outcome == CaptureOverlayOutcome.StartVideoRecording && videoPhysicalRect.Width >= 32 && videoPhysicalRect.Height >= 32)
+            {
+                _keyboardHook.IsSuppressed = false;
+                _isCapturing = false;
+                StartVideoRecordingInRegion(videoPhysicalRect);
+                return;
             }
 
             if (capturedBitmap == null || outcome == CaptureOverlayOutcome.Cancelled)
@@ -555,6 +582,161 @@ public partial class App : WpfApplication
             _isCapturing = false;
             MemoryOptimizer.TrimMemoryDelayed(500, aggressive: true);
         }
+    }
+
+    private async Task BeginVideoRecordingFlowAsync()
+    {
+        if (_isExiting) return;
+
+        // Pressing the video hotkey while already recording stops & saves cleanly!
+        if (_activeRecordingBar != null)
+        {
+            _activeRecordingBar.TriggerStopAndSave();
+            return;
+        }
+
+        if (_isCapturing) return;
+
+        // Prompt 1-click SHA-256 verified addon download if not installed or tampered
+        if (!VideoAddonService.VerifyInstalledBinaryIntegrity(out _))
+        {
+            var addonWin = new VideoAddonWindow(_localization, _theme);
+            if (_mainWindow?.IsVisible == true)
+                addonWin.Owner = _mainWindow;
+            bool? installed = addonWin.ShowDialog();
+            if (installed != true || !addonWin.InstalledSuccessfully)
+                return;
+        }
+
+        _isCapturing = true;
+        _keyboardHook.IsSuppressed = true;
+        bool wasMainVisible = _mainWindow?.IsVisible == true;
+        WindowState prevState = _mainWindow?.WindowState ?? WindowState.Normal;
+
+        try
+        {
+            if (_activeToast != null)
+            {
+                try { _activeToast.Close(); } catch { }
+                _activeToast = null;
+            }
+
+            if (wasMainVisible && _settingsService.Current.HideWindowDuringCapture)
+            {
+                _mainWindow?.Hide();
+                await Task.Delay(45);
+            }
+
+            var snapshot = ScreenCaptureService.CaptureVirtualScreen(enumerateWindowsImmediately: false);
+            var overlay = new CaptureOverlayWindow(
+                snapshot, _settingsService.Current, CaptureMode.Rectangle,
+                quickMarkupEnabled: false, _localization, directQrMode: false, videoSelectMode: true);
+
+            bool? ok = overlay.ShowDialog();
+            if (ok == true && overlay.Outcome == CaptureOverlayOutcome.StartVideoRecording &&
+                overlay.VideoPhysicalRect.Width >= 32 && overlay.VideoPhysicalRect.Height >= 32)
+            {
+                _keyboardHook.IsSuppressed = false;
+                _isCapturing = false;
+                StartVideoRecordingInRegion(overlay.VideoPhysicalRect);
+                return;
+            }
+
+            RestoreMainWindowIfNeeded(wasMainVisible, prevState);
+        }
+        catch (Exception ex)
+        {
+            LogError("Video region selection failed", ex);
+            RestoreMainWindowIfNeeded(wasMainVisible, prevState);
+        }
+        finally
+        {
+            _keyboardHook.IsSuppressed = false;
+            _isCapturing = false;
+        }
+    }
+
+    private void StartVideoRecordingInRegion(Int32Rect physRect)
+    {
+        if (_isExiting || _activeRecordingBar != null) return;
+
+        if (!VideoAddonService.VerifyInstalledBinaryIntegrity(out string ffmpegPath))
+        {
+            System.Windows.MessageBox.Show(
+                _localization["VideoAddonIntegrityError"],
+                _localization["AppTitle"],
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        var s = _settingsService.Current;
+        string prefix = _localization.CurrentLanguage == "en" ? "Recording" : "Видео";
+        var opts = new VideoRecordingOptions(
+            PhysicalLeft: physRect.X,
+            PhysicalTop: physRect.Y,
+            PhysicalWidth: physRect.Width,
+            PhysicalHeight: physRect.Height,
+            Format: s.VideoFormat,
+            Fps: s.VideoFps,
+            RecordSystemAudio: s.VideoRecordSystemAudio,
+            RecordMicrophone: s.VideoRecordMicrophone,
+            DrawMouseCursor: s.VideoDrawCursor,
+            OutputFolder: s.AutoSaveFolder,
+            FilePrefix: prefix);
+
+        var recorder = new VideoRecordingService(opts, ffmpegPath);
+        if (!recorder.Start(out string? err))
+        {
+            recorder.Dispose();
+            System.Windows.MessageBox.Show(
+                $"{_localization["VideoStartError"]}\n{err}",
+                _localization["AppTitle"],
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        _activeRecordingBar = new RecordingControlBarWindow(
+            recorder,
+            opts,
+            _localization,
+            onCompleted: result =>
+            {
+                _activeRecordingBar = null;
+                recorder.Dispose();
+                if (result.Success && !string.IsNullOrWhiteSpace(result.OutputPath))
+                {
+                    try
+                    {
+                        var files = new System.Collections.Specialized.StringCollection { result.OutputPath };
+                        System.Windows.Clipboard.SetFileDropList(files);
+                    }
+                    catch { }
+
+                    try { _activeToast?.Close(); } catch { }
+                    _activeToast = new ToastNotificationWindow(
+                        result.OutputPath,
+                        result.Duration,
+                        _localization,
+                        _settingsService.Current.ToastDurationSeconds);
+                    _activeToast.Closed += (_, _) => _activeToast = null;
+                    _activeToast.Show();
+                }
+                else if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+                {
+                    LogError($"Video finalize failed: {result.ErrorMessage}", new Exception(result.ErrorMessage));
+                }
+                MemoryOptimizer.TrimMemoryDelayed(500, aggressive: true);
+            },
+            onCancelled: () =>
+            {
+                _activeRecordingBar = null;
+                recorder.Dispose();
+                MemoryOptimizer.TrimMemoryDelayed(400, aggressive: true);
+            });
+
+        _activeRecordingBar.Show();
     }
 
     private void PinFloatingImage(BitmapSource image)
@@ -692,6 +874,8 @@ public partial class App : WpfApplication
 
     private void ShowToastNotification(CaptureResult result)
     {
+        try { _activeRecordingBar?.Close(); } catch { }
+        _activeRecordingBar = null;
         try { _activeToast?.Close(); } catch { }
 
         _activeToast = new ToastNotificationWindow(
@@ -990,6 +1174,8 @@ public partial class App : WpfApplication
         _clipboardFallback = null;
         try { _keyboardHook?.Dispose(); } catch { }
         try { _trayIcon?.Dispose(); } catch { }
+        try { _activeRecordingBar?.Close(); } catch { }
+        _activeRecordingBar = null;
         try { _activeToast?.Close(); } catch { }
         try { _settingsWindow?.Close(); } catch { }
         try { _updateWindow?.Close(); } catch { }

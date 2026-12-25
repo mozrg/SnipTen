@@ -18,6 +18,7 @@ namespace SnipTen.Views;
 public partial class ToastNotificationWindow : Window
 {
     private CaptureResult? _result;
+    private readonly string? _videoFilePath;
     private readonly LocalizationService _loc;
     private readonly Action<CaptureResult> _onOpenEditor;
     private readonly Action<BitmapSource>? _onPinImage;
@@ -49,6 +50,37 @@ public partial class ToastNotificationWindow : Window
             : loc["ToastTitleSaved"];
         ToastSubtitleText.Text = loc["ToastSubtitle"];
         ToastMetaText.Text = $"{result.Image.PixelWidth} × {result.Image.PixelHeight} {loc["StatusPixels"]} • {loc["ToastDragHint"]}";
+        UpdateTimerText();
+
+        _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _countdownTimer.Tick += CountdownTimer_Tick;
+
+        Opacity = 0;
+        Loaded += OnLoaded;
+        Closed += OnClosed;
+    }
+
+    public ToastNotificationWindow(
+        string savedVideoPath,
+        TimeSpan duration,
+        LocalizationService loc,
+        int durationSeconds)
+    {
+        InitializeComponent();
+        _videoFilePath = savedVideoPath;
+        _loc = loc;
+        _onOpenEditor = _ => { };
+        _remainingSeconds = Math.Clamp(durationSeconds, 3, 30);
+
+        AppIconImage.Source = TrayIconService.GetCachedWpfAppIcon(32);
+        ThumbnailImage.Source = TrayIconService.GetCachedWpfAppIcon(64);
+        BtnPin.Visibility = Visibility.Collapsed;
+        ToastTitleText.Text = loc["VideoToastTitle"];
+        ToastSubtitleText.Text = loc["VideoToastSubtitle"];
+        string durStr = duration.TotalHours >= 1
+            ? $"{(int)duration.TotalHours:D2}:{duration.Minutes:D2}:{duration.Seconds:D2}"
+            : $"{duration.Minutes:D2}:{duration.Seconds:D2}";
+        ToastMetaText.Text = $"{System.IO.Path.GetFileName(savedVideoPath)} • {durStr}";
         UpdateTimerText();
 
         _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -170,7 +202,22 @@ public partial class ToastNotificationWindow : Window
     {
         bool wasClick = _mouseDownOnCard && !_dragTriggered;
         _mouseDownOnCard = false;
-        if (!wasClick || _result == null) return;
+        if (!wasClick) return;
+
+        if (!string.IsNullOrWhiteSpace(_videoFilePath))
+        {
+            string path = _videoFilePath;
+            _countdownTimer.Stop();
+            Close();
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+            }
+            catch { }
+            return;
+        }
+
+        if (_result == null) return;
 
         var res = _result;
         _countdownTimer.Stop();

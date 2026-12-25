@@ -126,6 +126,33 @@
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="20,4,20,16">
                 <StackPanel>
 
+                    <!-- Legacy SnipTenAutoStart Security Cleanup Banner (hidden unless task still exists) -->
+                    <Border x:Name="LegacyTaskBanner"
+                            Visibility="Collapsed"
+                            Background="#24FFC83D"
+                            BorderBrush="#88FFC83D"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,11"
+                            Margin="0,6,0,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="{DynamicResource LegacyTaskWarningTitle}" FontWeight="SemiBold" FontSize="13"/>
+                                <TextBlock Text="{DynamicResource LegacyTaskWarningDesc}" Style="{StaticResource RowDescStyle}"/>
+                            </StackPanel>
+                            <Button x:Name="BtnRemoveLegacyTask"
+                                    Grid.Column="1"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    Content="{DynamicResource LegacyTaskRemoveBtn}"
+                                    VerticalAlignment="Center"
+                                    Click="BtnRemoveLegacyTask_Click"/>
+                        </Grid>
+                    </Border>
+
                     <!-- SECTION: APP -->
                     <TextBlock Text="{DynamicResource SettingsSectionApp}" Style="{StaticResource SectionHeaderStyle}" Margin="2,6,0,8"/>
 
@@ -371,6 +398,26 @@
                         </Grid>
                     </Border>
 
+                    <!-- Custom Video Recording Hotkey Recorder -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{DynamicResource SettingsVideoHotkey}" Style="{StaticResource RowTitleStyle}"/>
+                                <TextBlock Text="{DynamicResource SettingsVideoHotkeyDesc}" Style="{StaticResource RowDescStyle}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BtnHkVideo" Style="{StaticResource FluentButtonStyle}" MinWidth="148" FontFamily="Consolas" FontSize="12.5" Tag="Video" Click="BtnRecordHotkey_Click"/>
+                                <Button Style="{StaticResource ToolIconButtonStyle}" Width="30" Height="30" MinWidth="30" Padding="0" Margin="4,0,0,0" ToolTip="{DynamicResource SettingsHotkeyClear}" Tag="Video" Click="BtnClearHotkey_Click">
+                                    <Path Data="{StaticResource IconClose}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform"/>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
                     <!-- Auto-redact Personal Data (default ON) -->
                     <Border Style="{StaticResource SettingsCardStyle}">
                         <Grid>
@@ -559,6 +606,116 @@
                                 <ToggleButton x:Name="FmtPdf" Style="{StaticResource FormatChipStyle}" Content="PDF" Tag="Pdf" Click="FormatChip_Click"/>
                             </WrapPanel>
                         </StackPanel>
+                    </Border>
+
+                    <!-- SECTION: VIDEO RECORDING ADDON -->
+                    <TextBlock Text="{DynamicResource SettingsSectionVideo}" Style="{StaticResource SectionHeaderStyle}"/>
+
+                    <!-- Video Addon Download / Remove Status Card -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                                    <TextBlock Text="{DynamicResource VideoAddonTitle}" Style="{StaticResource RowTitleStyle}"/>
+                                    <TextBlock x:Name="TxtVideoAddonStatus" Style="{StaticResource RowDescStyle}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="BtnVideoAddonDownload"
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            Content="{DynamicResource VideoAddonDownloadBtn}"
+                                            Click="BtnVideoAddonDownload_Click"/>
+                                    <Button x:Name="BtnVideoAddonRemove"
+                                            Visibility="Collapsed"
+                                            Style="{StaticResource FluentButtonStyle}"
+                                            Content="{DynamicResource VideoAddonRemoveBtn}"
+                                            Click="BtnVideoAddonRemove_Click"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <StackPanel x:Name="VideoAddonProgressPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                                <Grid Margin="0,0,0,4">
+                                    <TextBlock x:Name="VideoAddonProgressLabel" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11.5"/>
+                                    <TextBlock x:Name="VideoAddonProgressPct" HorizontalAlignment="Right" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold"/>
+                                </Grid>
+                                <Border x:Name="VideoAddonProgressTrack" Height="5" CornerRadius="2.5" Background="{DynamicResource ControlFillBrush}" ClipToBounds="True">
+                                    <Border x:Name="VideoAddonProgressFill" HorizontalAlignment="Left" Width="0" CornerRadius="2.5" Background="{DynamicResource AccentBrush}"/>
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Video Format & FPS -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{DynamicResource SettingsVideoFormat}" Style="{StaticResource RowTitleStyle}"/>
+                                <TextBlock Text="{DynamicResource SettingsVideoFormatDesc}" Style="{StaticResource RowDescStyle}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ComboBox x:Name="ComboVideoFormat" Style="{StaticResource FluentComboBoxStyle}" Width="118" Margin="0,0,6,0" SelectionChanged="SettingsControl_Changed">
+                                    <ComboBoxItem Content="MP4 (H.264)" Tag="Mp4"/>
+                                    <ComboBoxItem Content="GIF" Tag="Gif"/>
+                                    <ComboBoxItem Content="WebM" Tag="Webm"/>
+                                </ComboBox>
+                                <ComboBox x:Name="ComboVideoFps" Style="{StaticResource FluentComboBoxStyle}" Width="88" SelectionChanged="SettingsControl_Changed">
+                                    <ComboBoxItem Content="30 FPS" Tag="30"/>
+                                    <ComboBoxItem Content="60 FPS" Tag="60"/>
+                                </ComboBox>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Record System Audio -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{DynamicResource SettingsVideoSysAudio}" Style="{StaticResource RowTitleStyle}"/>
+                                <TextBlock Text="{DynamicResource SettingsVideoSysAudioDesc}" Style="{StaticResource RowDescStyle}"/>
+                            </StackPanel>
+                            <CheckBox x:Name="ToggleVideoSysAudio" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Record Microphone -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{DynamicResource SettingsVideoMic}" Style="{StaticResource RowTitleStyle}"/>
+                                <TextBlock Text="{DynamicResource SettingsVideoMicDesc}" Style="{StaticResource RowDescStyle}"/>
+                            </StackPanel>
+                            <CheckBox x:Name="ToggleVideoMic" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Draw Mouse Cursor in Video -->
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{DynamicResource SettingsVideoCursor}" Style="{StaticResource RowTitleStyle}"/>
+                                <TextBlock Text="{DynamicResource SettingsVideoCursorDesc}" Style="{StaticResource RowDescStyle}"/>
+                            </StackPanel>
+                            <CheckBox x:Name="ToggleVideoCursor" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                        </Grid>
                     </Border>
 
                     <!-- SECTION: UPDATES & ABOUT -->

@@ -52,7 +52,8 @@
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <!-- Pin Screenshot Floating -->
-                    <Button Style="{StaticResource ToolIconButtonStyle}"
+                    <Button x:Name="BtnPin"
+                            Style="{StaticResource ToolIconButtonStyle}"
                             Width="26" Height="26" MinWidth="26" Padding="0"
                             Margin="0,0,4,0"
                             ToolTip="{DynamicResource OverlayPinFloat}"

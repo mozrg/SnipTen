@@ -31,7 +31,8 @@
 
 ## Fonctionnalités
 
-- **5 modes de capture** : rectangle, fenêtre, plein écran, forme libre et **règle en pixels** (`R` / `Ctrl+Maj+M`).
+- **6 modes de capture** : rectangle, fenêtre, plein écran, forme libre, **règle en pixels** (`R` / `Ctrl+Maj+M`) et **enregistrement vidéo** (`Ctrl+Maj+V`, module optionnel).
+- **Enregistrement vidéo modulaire (module ~32 Mo, optionnel)** : installable dans l'installeur ou en 1 clic dans les Paramètres ; **MP4**, **GIF**, **WebM**, 30/60 FPS, pause, audio système WASAPI et micro vérifiés par **SHA-256**.
 - **Raccourcis clavier libres** : assignez n'importe quelle touche et combinaison (`Ctrl`, `Maj`, `Alt`, `Win`, `Impr. écran`, `Suppr`, `F1–F24`, touches multimédias).
 - **Annotation rapide à l'écran et éditeur complet** : stylo, surligneur, formes, texte, flou/pixellisation, pastilles `1, 2, 3`, rognage et gomme.
 - **Masquage des données personnelles par OCR en 1 clic** : détecte e-mails, téléphones et cartes (vérifiez toujours avant l'envoi).
@@ -44,7 +45,7 @@
 
 - L'**OCR** et le **masquage automatique** fonctionnent entièrement hors ligne ; après modification ou masquage, le fichier dans `Screenshots` est automatiquement écrasé.
 - La **traduction** est optionnelle et envoie le texte sur Internet (**Google Translate** / **MyMemory**). Évitez de traduire des données sensibles.
-- **Vérification SHA-256** obligatoire avant d'exécuter les mises à jour ; en mode administrateur, téléchargement dans `%ProgramData%\SnipTen\Updates` (Administrateurs/SYSTEM uniquement) et relance manuelle via UAC.
+- **Vérification SHA-256** obligatoire pour les mises à jour et le module vidéo ; en mode administrateur, `%ProgramData%\SnipTen` et `%ProgramData%\SnipTen\Updates` sont protégés par ACL Administrateurs/SYSTEM uniquement, vérification du propriétaire et rejet des liens symboliques.
 
 ## Installation
 

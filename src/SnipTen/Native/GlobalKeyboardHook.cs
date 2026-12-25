@@ -13,6 +13,7 @@ public sealed class GlobalKeyboardHook : IDisposable
     private const int HotkeyIdRepeat = 0x5103;
     private const int HotkeyIdRuler = 0x5104;
     private const int HotkeyIdQr = 0x5105;
+    private const int HotkeyIdVideo = 0x5106;
 
     private readonly Dispatcher _dispatcher;
     private readonly NativeMethods.LowLevelKeyboardProc _proc;
@@ -37,12 +38,14 @@ public sealed class GlobalKeyboardHook : IDisposable
     public HotkeyBinding? CustomRepeatHotkey { get; set; }
     public HotkeyBinding? CustomRulerHotkey { get; set; }
     public HotkeyBinding? CustomQrHotkey { get; set; }
+    public HotkeyBinding? CustomVideoHotkey { get; set; }
     public bool IsSuppressed { get; set; }
 
     public event Action? HotkeyTriggered;
     public event Action? RepeatRegionTriggered;
     public event Action? RulerTriggered;
     public event Action? QrScanTriggered;
+    public event Action? VideoRecordTriggered;
 
     public GlobalKeyboardHook(Dispatcher dispatcher)
     {
@@ -57,6 +60,7 @@ public sealed class GlobalKeyboardHook : IDisposable
         CustomRepeatHotkey = settings.CustomRepeatHotkey?.Clone();
         CustomRulerHotkey = settings.CustomRulerHotkey?.Clone();
         CustomQrHotkey = settings.CustomQrHotkey?.Clone();
+        CustomVideoHotkey = settings.CustomVideoHotkey?.Clone();
         SyncKernelHotkeys();
     }
 
@@ -144,6 +148,7 @@ public sealed class GlobalKeyboardHook : IDisposable
             RegisterBindingIfValid(hwnd, HotkeyIdRepeat, CustomRepeatHotkey);
             RegisterBindingIfValid(hwnd, HotkeyIdRuler, CustomRulerHotkey);
             RegisterBindingIfValid(hwnd, HotkeyIdQr, CustomQrHotkey);
+            RegisterBindingIfValid(hwnd, HotkeyIdVideo, CustomVideoHotkey);
         }
 
         if (_dispatcher.CheckAccess()) Sync();
@@ -206,6 +211,7 @@ public sealed class GlobalKeyboardHook : IDisposable
                 HotkeyIdRepeat => () => RepeatRegionTriggered?.Invoke(),
                 HotkeyIdRuler => () => RulerTriggered?.Invoke(),
                 HotkeyIdQr => () => QrScanTriggered?.Invoke(),
+                HotkeyIdVideo => () => VideoRecordTriggered?.Invoke(),
                 _ => null
             };
 
@@ -301,6 +307,9 @@ public sealed class GlobalKeyboardHook : IDisposable
 
                     if (CustomQrHotkey?.Matches(vk, ctrl, shift, alt, win) == true)
                         return TriggerAction(() => QrScanTriggered?.Invoke());
+
+                    if (CustomVideoHotkey?.Matches(vk, ctrl, shift, alt, win) == true)
+                        return TriggerAction(() => VideoRecordTriggered?.Invoke());
 
                     if (CustomCaptureHotkey?.Matches(vk, ctrl, shift, alt, win) == true)
                         return TriggerAction(() => HotkeyTriggered?.Invoke());

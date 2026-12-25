@@ -28,6 +28,7 @@ public sealed class AppSettings
     public HotkeyBinding? CustomRepeatHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x52 };  // Ctrl+Shift+R
     public HotkeyBinding? CustomRulerHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x4D };   // Ctrl+Shift+M
     public HotkeyBinding? CustomQrHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x51 };      // Ctrl+Shift+Q
+    public HotkeyBinding? CustomVideoHotkey { get; set; } = new() { Ctrl = true, Shift = true, VirtualKey = 0x56 };   // Ctrl+Shift+V
 
     public bool ShowMagnifierLoupe { get; set; } = true;
     public int LoupeGridSize { get; set; } = 11; // Odd value 5..25 (5 = max zoom, 25 = widest)
@@ -105,6 +106,13 @@ public sealed class AppSettings
     public int BeautifyShadowPercent { get; set; } = 60;
     public int BeautifyAspectIndex { get; set; } = 0; // 0=Auto, 1=16:9, 2=4:3, 3=1:1
 
+    // Video Recording Addon preferences (optional module)
+    public Services.VideoOutputFormat VideoFormat { get; set; } = Services.VideoOutputFormat.Mp4;
+    public int VideoFps { get; set; } = 30;
+    public bool VideoRecordSystemAudio { get; set; } = true;
+    public bool VideoRecordMicrophone { get; set; } = false;
+    public bool VideoDrawCursor { get; set; } = true;
+
     public void EnsureHotkeysInitialized(bool migratedFromLegacy)
     {
         if (migratedFromLegacy)
@@ -129,6 +137,7 @@ public sealed class AppSettings
         CustomRepeatHotkey ??= new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x52 };
         CustomRulerHotkey ??= new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x4D };
         CustomQrHotkey ??= new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x51 };
+        CustomVideoHotkey ??= new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x56 };
     }
 
     public List<SaveImageFormat> GetEffectiveSaveFormats()
@@ -165,6 +174,7 @@ public sealed class AppSettings
         copy.CustomRepeatHotkey = CustomRepeatHotkey?.Clone();
         copy.CustomRulerHotkey = CustomRulerHotkey?.Clone();
         copy.CustomQrHotkey = CustomQrHotkey?.Clone();
+        copy.CustomVideoHotkey = CustomVideoHotkey?.Clone();
         if (LastCaptureRegion != null)
         {
             copy.LastCaptureRegion = new SavedRegion

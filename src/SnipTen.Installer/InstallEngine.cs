@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Net.Http;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Win32;
@@ -116,6 +118,7 @@ internal sealed class InstallOptions
     public bool CreateStartMenuShortcut { get; set; } = true;
     public bool StartWithWindows { get; set; } = true;
     public bool LaunchAfterInstall { get; set; } = true;
+    public bool InstallVideoAddon { get; set; } = false;
     public PreConfigSettings AppConfig { get; set; } = new();
 }
 
@@ -311,10 +314,15 @@ internal static class InstallEngine
             File.Copy(selfPath, uninstallerPath, overwrite: true);
         }
 
-        progress.Report((70, "Сохранение начальных настроек SnipTen..."));
+        progress.Report((66, "Сохранение начальных настроек SnipTen..."));
         WriteInitialAppSettings(options);
 
-        progress.Report((82, "Создание ярлыков..."));
+        if (options.InstallVideoAddon)
+        {
+            await TryDownloadAndInstallVideoAddonAsync(progress);
+        }
+
+        progress.Report((88, "Создание ярлыков..."));
         if (options.CreateDesktopShortcut)
             CreateShortcut(DesktopShortcutPath, exePath, "SnipTen — Быстрые скриншоты и редактор");
         else if (File.Exists(DesktopShortcutPath))
@@ -377,6 +385,12 @@ internal static class InstallEngine
         progress.Report((90, "Удаление файлов программы..."));
         string exePath = Path.Combine(targetDir, "SnipTen.exe");
         TryDeleteFile(exePath);
+        try
+        {
+            string addonsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName, "addons");
+            if (Directory.Exists(addonsDir)) Directory.Delete(addonsDir, recursive: true);
+        }
+        catch { }
 
         // Schedule delayed removal of targetDir (containing running Uninstall.exe)
         if (Directory.Exists(targetDir))
@@ -566,6 +580,158 @@ internal static class InstallEngine
             shortcut.Save();
         }
         catch { }
+    }
+
+    private static async Task TryDownloadAndInstallVideoAddonAsync(IProgress<(int Percent, string Status)> progress)
+    {
+        const string addonName = "SnipTen-VideoAddon-win-x64.zip";
+        string tempZip = Path.Combine(Path.GetTempPath(), $"{addonName}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            progress.Report((70, "Поиск модуля записи видео на GitHub..."));
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(4) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd($"SnipTenSetup/{InstallerVersion}");
+            http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+
+            string? zipUrl = null;
+            string? expectedSha = null;
+            string tag = "";
+
+            foreach (string api in new[]
+            {
+                "https://api.github.com/repos/mozrg/SnipTen/releases/latest",
+                "https://api.github.com/repos/mozrg/SnipTen/releases?per_page=8"
+            })
+            {
+                using var resp = await http.GetAsync(api);
+                if (!resp.IsSuccessStatusCode) continue;
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                var releases = doc.RootElement.ValueKind == JsonValueKind.Array
+                    ? doc.RootElement.EnumerateArray().ToList()
+                    : [doc.RootElement];
+
+                foreach (var rel in releases)
+                {
+                    if (!rel.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
+                        continue;
+                    tag = rel.TryGetProperty("tag_name", out var tEl) ? tEl.GetString() ?? "" : "";
+                    string? sumsUrl = null;
+                    string? apiDigest = null;
+
+                    foreach (var a in assets.EnumerateArray())
+                    {
+                        string n = a.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "";
+                        string u = a.TryGetProperty("browser_download_url", out var uEl) ? uEl.GetString() ?? "" : "";
+                        if (n.Equals(addonName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            zipUrl = u;
+                            if (a.TryGetProperty("digest", out var dEl) && dEl.ValueKind == JsonValueKind.String)
+                            {
+                                string d = (dEl.GetString() ?? "").Trim();
+                                if (d.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) d = d[7..].Trim();
+                                if (d.Length == 64) apiDigest = d.ToLowerInvariant();
+                            }
+                        }
+                        else if (n.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+                        {
+                            sumsUrl = u;
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(zipUrl))
+                    {
+                        expectedSha = apiDigest;
+                        if (!string.IsNullOrWhiteSpace(sumsUrl))
+                        {
+                            try
+                            {
+                                string sumsText = await http.GetStringAsync(sumsUrl);
+                                foreach (string line in sumsText.Split('\n'))
+                                {
+                                    string t = line.Trim();
+                                    int sp = t.IndexOfAny([' ', '\t']);
+                                    if (sp == 64 && t[(sp + 1)..].Trim().TrimStart('*').EndsWith(addonName, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        expectedSha = t[..64].ToLowerInvariant();
+                                        break;
+                                    }
+                                }
+                            }
+                            catch { }
+                        }
+                        break;
+                    }
+                }
+                if (!string.IsNullOrWhiteSpace(zipUrl)) break;
+            }
+
+            if (string.IsNullOrWhiteSpace(zipUrl) || string.IsNullOrWhiteSpace(expectedSha) || expectedSha.Length != 64)
+                return;
+
+            progress.Report((74, "Загрузка модуля записи видео..."));
+            using (var dlResp = await http.GetAsync(zipUrl, HttpCompletionOption.ResponseHeadersRead))
+            {
+                dlResp.EnsureSuccessStatusCode();
+                long total = dlResp.Content.Headers.ContentLength ?? 0;
+                await using var input = await dlResp.Content.ReadAsStreamAsync();
+                await using var output = new FileStream(tempZip, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
+                byte[] buf = new byte[81920];
+                long done = 0;
+                int read;
+                while ((read = await input.ReadAsync(buf)) > 0)
+                {
+                    await output.WriteAsync(buf.AsMemory(0, read));
+                    done += read;
+                    if (total > 0)
+                    {
+                        int pct = 74 + (int)Math.Round(10.0 * done / total);
+                        progress.Report((pct, $"Загрузка модуля записи видео ({done / (1024.0 * 1024.0):0.0} / {total / (1024.0 * 1024.0):0.0} МБ)..."));
+                    }
+                }
+            }
+
+            progress.Report((85, "Проверка SHA-256 модуля видео..."));
+            byte[] actualBytes;
+            await using (var fs = File.OpenRead(tempZip))
+                actualBytes = await SHA256.HashDataAsync(fs);
+            byte[] expectedBytes = Convert.FromHexString(expectedSha);
+            if (!CryptographicOperations.FixedTimeEquals(actualBytes, expectedBytes))
+                return;
+
+            progress.Report((87, "Распаковка модуля записи видео..."));
+            string addonDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName, "addons", "video");
+            Directory.CreateDirectory(addonDir);
+            string ffmpegDest = Path.Combine(addonDir, "ffmpeg.exe");
+            using (var zip = ZipFile.OpenRead(tempZip))
+            {
+                var ff = zip.Entries.FirstOrDefault(e => e.Name.Equals("ffmpeg.exe", StringComparison.OrdinalIgnoreCase));
+                if (ff == null) return;
+                ff.ExtractToFile(ffmpegDest, overwrite: true);
+                var lic = zip.Entries.FirstOrDefault(e => e.Name.StartsWith("LICENSE", StringComparison.OrdinalIgnoreCase));
+                if (lic != null) try { lic.ExtractToFile(Path.Combine(addonDir, "LICENSE.ffmpeg.txt"), overwrite: true); } catch { }
+            }
+
+            string ffHash;
+            using (var ffs = File.OpenRead(ffmpegDest))
+                ffHash = Convert.ToHexString(SHA256.HashData(ffs)).ToLowerInvariant();
+
+            var manifest = new JsonObject
+            {
+                ["Version"] = tag,
+                ["ZipSha256"] = expectedSha,
+                ["FfmpegSha256"] = ffHash,
+                ["InstalledUtc"] = DateTime.UtcNow.ToString("O")
+            };
+            File.WriteAllText(Path.Combine(addonDir, "addon.json"), manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch
+        {
+            // Never abort main SnipTen installation if user is offline; addon can always be downloaded later in Settings
+        }
+        finally
+        {
+            TryDeleteFile(tempZip);
+        }
     }
 
     private static void TryDeleteFile(string path)

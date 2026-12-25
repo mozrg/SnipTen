@@ -116,6 +116,8 @@ public partial class MainWindow : Window
         LblStartMenu.Text = T("StartMenuShortcut");
         LblAutostart.Text = T("Autostart");
         LblLaunch.Text = T("LaunchAfter");
+        LblVideoAddon.Text = T("VideoAddonOpt");
+        LblVideoAddonSub.Text = T("VideoAddonOptSub");
         LblStep1Hint.Text = T("Step1Hint");
 
         LblSecUi.Text = T("SecUi");
@@ -404,6 +406,7 @@ public partial class MainWindow : Window
             CreateStartMenuShortcut = ChkStartMenu.IsChecked == true,
             StartWithWindows = ChkAutostart.IsChecked == true,
             LaunchAfterInstall = ChkLaunch.IsChecked == true,
+            InstallVideoAddon = ChkVideoAddon.IsChecked == true,
             AppConfig = ReadPreConfigFromUi()
         };
 

@@ -1,4 +1,48 @@
 {
+  "v1.0.7": {
+    "ru": [
+      "Добавлен модульный скачиваемый аддон записи видео (MP4, GIF, WebM, 30/60 FPS, пауза, системный звук WASAPI и микрофон, ~32 МБ) с проверкой SHA-256 — базовое приложение остаётся ~7 МБ и ~6 МБ ОЗУ в трее.",
+      "В установщик добавлена опциональная галочка установки модуля записи видео (по умолчанию выключена), а в Параметрах и окне записи — скачивание и удаление в 1 клик.",
+      "Убрано ощущение «загрузки» затемнения при нажатии клавиши скриншота: захват переведён на быстрый CreateDIBSection, убрана задержка 150 мс и добавлено мгновенное затемнение с первого кадра.",
+      "Усилена безопасность: ACL только для Administrators/SYSTEM, проверка владельца и запрет симлинков теперь применяются и к %ProgramData%\\SnipTen, и к %ProgramData%\\SnipTen\\Updates.",
+      "В Параметрах добавлен баннер удаления старой задачи SnipTenAutoStart в 1 клик через UAC (если она осталась на ПК)."
+    ],
+    "en": [
+      "Added an optional downloadable Video Recording Addon (MP4, GIF, WebM, 30/60 FPS, pause/resume, native WASAPI system audio & mic, ~32 MB) with SHA-256 verification — base installer stays ~7 MB and ~6 MB tray RAM.",
+      "Added an optional Video Addon toggle in SnipTenSetup.exe (unchecked by default) plus 1-click install/remove inside Settings and when triggering video capture.",
+      "Eliminated the loading feel on screenshot overlay darkening: removed the 150ms pre-capture delay, upgraded screen capture to single-copy CreateDIBSection, and rendered the dim backdrop from frame 1.",
+      "Hardened both %ProgramData%\\SnipTen and %ProgramData%\\SnipTen\\Updates with Administrators/SYSTEM-only ACLs, owner verification, and symlink/junction rejection.",
+      "Added a 1-click UAC removal banner in Settings if any legacy SnipTenAutoStart scheduled task remains on the system."
+    ],
+    "uk": [
+      "Додано модульний завантажуваний аддон запису відео (MP4, GIF, WebM, 30/60 FPS, пауза, системний звук WASAPI і мікрофон, ~32 МБ) із перевіркою SHA-256 — базовий додаток залишається ~7 МБ і ~6 МБ ОЗП у треї.",
+      "В інсталятор додано опціональний перемикач відеомодуля, а в Параметрах — завантаження та видалення в 1 клік.",
+      "Прибрано відчуття «завантаження» затемнення при запуску скриншота: швидкий CreateDIBSection, прибрано затримку 150 мс і миттєве затемнення з першого кадра.",
+      "Посилено безпеку: ACL лише для Administrators/SYSTEM, перевірка власника та заборона симлінків тепер діють і для %ProgramData%\\SnipTen, і для %ProgramData%\\SnipTen\\Updates.",
+      "У Параметрах додано банер видалення старого завдання SnipTenAutoStart в 1 клік через UAC."
+    ],
+    "de": [
+      "Optionales herunterladbares Videoaufnahme-Add-on hinzugefügt (MP4, GIF, WebM, 30/60 FPS, Pause, WASAPI-Systemton & Mikrofon, ~32 MB) mit SHA-256-Prüfung – die Basis-App bleibt bei ~7 MB und ~6 MB RAM im Tray.",
+      "Optionaler Schalter im Installer SnipTenSetup.exe sowie 1-Klick-Installation/Entfernung in den Einstellungen.",
+      "Verzögerung beim Abdunkeln des Aufnahme-Overlays beseitigt: schneller CreateDIBSection-Capture, keine 150-ms-Wartezeit mehr, sofortige Abdunklung ab Frame 1.",
+      "Sowohl %ProgramData%\\SnipTen als auch %ProgramData%\\SnipTen\\Updates sind nun mit Administrators/SYSTEM-ACLs, Besitzerprüfung und Symlink-Schutz gesichert.",
+      "1-Klick-UAC-Banner in den Einstellungen zum Entfernen einer eventuell verbliebenen Aufgabe SnipTenAutoStart."
+    ],
+    "es": [
+      "Añadido complemento descargable opcional de grabación de vídeo (MP4, GIF, WebM, 30/60 FPS, pausa, audio del sistema WASAPI y micrófono, ~32 MB) con verificación SHA-256: la app base sigue en ~7 MB y ~6 MB de RAM.",
+      "Opción opcional en SnipTenSetup.exe e instalación/eliminación en 1 clic desde Ajustes.",
+      "Eliminada la sensación de carga al oscurecer la pantalla: captura rápida con CreateDIBSection, sin espera de 150 ms y oscurecimiento instantáneo desde el primer fotograma.",
+      "Protección reforzada en %ProgramData%\\SnipTen y %ProgramData%\\SnipTen\\Updates con ACL solo para Administradores/SYSTEM, verificación de propietario y bloqueo de enlaces simbólicos.",
+      "Banner en Ajustes para eliminar en 1 clic (UAC) cualquier tarea antigua SnipTenAutoStart."
+    ],
+    "fr": [
+      "Ajout d'un module téléchargeable optionnel d'enregistrement vidéo (MP4, GIF, WebM, 30/60 FPS, pause, audio système WASAPI et micro, ~32 Mo) vérifié par SHA-256 — l'application de base reste à ~7 Mo et ~6 Mo de RAM.",
+      "Option facultative dans SnipTenSetup.exe et installation/suppression en 1 clic dans les Paramètres.",
+      "Suppression de la latence d'assombrissement lors d'une capture : capture rapide CreateDIBSection, délai de 150 ms supprimé et assombrissement instantané dès la première image.",
+      "Sécurisation de %ProgramData%\\SnipTen et %ProgramData%\\SnipTen\\Updates avec ACL Administrateurs/SYSTEM uniquement, vérification du propriétaire et rejet des liens symboliques.",
+      "Bannière dans les Paramètres pour supprimer en 1 clic (UAC) toute ancienne tâche SnipTenAutoStart."
+    ]
+  },
   "v1.0.6": {
     "ru": [
       "Убран автозапуск от имени администратора через Планировщик задач — оставлен только безопасный ручной перезапуск с запросом UAC.",

@@ -127,6 +127,14 @@
                 </Grid>
             </Button>
 
+            <!-- Record Video (Addon) -->
+            <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnRecordVideo_Click">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Path Data="{StaticResource IconVideoCamera}" Stroke="#FFFF6B6B" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                    <TextBlock Text="{DynamicResource TrayRecordVideo}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+
             <!-- Repeat Last Region -->
             <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnRepeatLast_Click">
                 <Grid>

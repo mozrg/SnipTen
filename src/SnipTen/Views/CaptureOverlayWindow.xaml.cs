@@ -34,7 +34,9 @@ internal enum CaptureOverlayOutcome
     QuickOpenEditor,
     QuickPin,
     QuickOcr,
-    QuickQr
+    QuickQr,
+    StartVideoRecording,
+    InstallVideoAddon
 }
 
 public partial class CaptureOverlayWindow : Window
@@ -82,6 +84,7 @@ public partial class CaptureOverlayWindow : Window
     private readonly LocalizationService _loc;
     private readonly InlineMarkupCanvas _inlineCanvas;
     private readonly bool _directQrMode;
+    private bool _videoSelectMode;
     private HwndSource? _hwndSource;
 
     private CaptureMode _activeMode;
@@ -129,6 +132,7 @@ public partial class CaptureOverlayWindow : Window
 
     public BitmapSource? CapturedImage { get; private set; }
     public SavedRegion? CapturedRegion { get; private set; }
+    public Int32Rect VideoPhysicalRect { get; private set; }
     public List<AnnotationItem> InlineAnnotations => _inlineAnnotations.Select(a => a.Clone()).ToList();
     public CaptureMode UsedCaptureMode => _activeMode;
     public bool QuickMarkupUsed => _quickMarkupEnabled;
@@ -142,15 +146,17 @@ public partial class CaptureOverlayWindow : Window
         CaptureMode initialMode,
         bool quickMarkupEnabled,
         LocalizationService loc,
-        bool directQrMode = false)
+        bool directQrMode = false,
+        bool videoSelectMode = false)
     {
         InitializeComponent();
         _snapshot = snapshot;
         _settings = settings;
         _loc = loc;
         _directQrMode = directQrMode;
-        _activeMode = directQrMode ? CaptureMode.Rectangle : initialMode;
-        _quickMarkupEnabled = !directQrMode && quickMarkupEnabled;
+        _videoSelectMode = !directQrMode && videoSelectMode;
+        _activeMode = (directQrMode || _videoSelectMode) ? CaptureMode.Rectangle : initialMode;
+        _quickMarkupEnabled = !directQrMode && !_videoSelectMode && quickMarkupEnabled;
 
         _loupeGridSize = SnapToValidLoupeGrid(settings.LoupeGridSize);
         _loupeBitmap = new WriteableBitmap(_loupeGridSize, _loupeGridSize, 96, 96, PixelFormats.Bgra32, null);
@@ -399,23 +405,26 @@ public partial class CaptureOverlayWindow : Window
         _freeformPhysicalPoints.Clear();
         _hoveredWindow = null;
 
-        BtnModeRect.IsChecked = mode == CaptureMode.Rectangle;
-        BtnModeWindow.IsChecked = mode == CaptureMode.Window;
-        BtnModeFullscreen.IsChecked = mode == CaptureMode.Fullscreen;
-        BtnModeFreeform.IsChecked = mode == CaptureMode.Freeform;
-        BtnModeRuler.IsChecked = mode == CaptureMode.Ruler;
+        BtnModeRect.IsChecked = !_videoSelectMode && mode == CaptureMode.Rectangle;
+        BtnModeWindow.IsChecked = !_videoSelectMode && mode == CaptureMode.Window;
+        BtnModeFullscreen.IsChecked = !_videoSelectMode && mode == CaptureMode.Fullscreen;
+        BtnModeFreeform.IsChecked = !_videoSelectMode && mode == CaptureMode.Freeform;
+        BtnModeRuler.IsChecked = !_videoSelectMode && mode == CaptureMode.Ruler;
+        BtnModeVideo.IsChecked = _videoSelectMode;
 
         HintText.Text = _directQrMode
             ? _loc["OverlayHintQr"]
-            : mode switch
-            {
-                CaptureMode.Rectangle => _loc["OverlayHintRect"],
-                CaptureMode.Window => _loc["OverlayHintWindow"],
-                CaptureMode.Fullscreen => _loc["OverlayHintFullscreen"],
-                CaptureMode.Freeform => _loc["OverlayHintFreeform"],
-                CaptureMode.Ruler => _loc["OverlayHintRuler"],
-                _ => _loc["OverlayHintRect"]
-            };
+            : _videoSelectMode
+                ? _loc["OverlayHintVideo"]
+                : mode switch
+                {
+                    CaptureMode.Rectangle => _loc["OverlayHintRect"],
+                    CaptureMode.Window => _loc["OverlayHintWindow"],
+                    CaptureMode.Fullscreen => _loc["OverlayHintFullscreen"],
+                    CaptureMode.Freeform => _loc["OverlayHintFreeform"],
+                    CaptureMode.Ruler => _loc["OverlayHintRuler"],
+                    _ => _loc["OverlayHintRect"]
+                };
         HintPill.Visibility = Visibility.Visible;
         Cursor = mode == CaptureMode.Window ? WpfCursors.Hand : WpfCursors.Cross;
 
@@ -638,9 +647,12 @@ public partial class CaptureOverlayWindow : Window
         DimensionBadge.Visibility = Visibility.Collapsed;
 
         // Keep Ruler mode very light so designers see every UI border clearly
-        DimMaskPath.Fill = _activeMode == CaptureMode.Ruler
+        var dimBrush = _activeMode == CaptureMode.Ruler
             ? new SolidColorBrush(MediaColor.FromArgb(0x28, 0x00, 0x00, 0x00))
             : new SolidColorBrush(MediaColor.FromArgb(0x78, 0x00, 0x00, 0x00));
+        dimBrush.Freeze();
+        DimMaskPath.Fill = dimBrush;
+        InitialDimBackdrop.Fill = dimBrush;
 
         if (_isMarkupStage)
         {
@@ -670,10 +682,12 @@ public partial class CaptureOverlayWindow : Window
             {
                 cutout = new RectangleGeometry(cRect);
 
-                SelectionBorder.BorderBrush = _directQrMode
-                    ? new SolidColorBrush(MediaColor.FromRgb(0xFF, 0xC8, 0x3D))
-                    : WpfBrushes.White;
-                SelectionBorder.BorderThickness = new Thickness(_directQrMode ? 2.0 : 1.5);
+                SelectionBorder.BorderBrush = _videoSelectMode
+                    ? new SolidColorBrush(MediaColor.FromRgb(0xEF, 0x44, 0x44))
+                    : _directQrMode
+                        ? new SolidColorBrush(MediaColor.FromRgb(0xFF, 0xC8, 0x3D))
+                        : WpfBrushes.White;
+                SelectionBorder.BorderThickness = new Thickness((_directQrMode || _videoSelectMode) ? 2.0 : 1.5);
                 SelectionBorder.CornerRadius = new CornerRadius(0);
                 Canvas.SetLeft(SelectionBorder, cRect.X);
                 Canvas.SetTop(SelectionBorder, cRect.Y);
@@ -749,10 +763,12 @@ public partial class CaptureOverlayWindow : Window
             var combined = new CombinedGeometry(GeometryCombineMode.Exclude, fullGeometry, cutout);
             combined.Freeze();
             DimMaskPath.Data = combined;
+            InitialDimBackdrop.Visibility = Visibility.Collapsed;
         }
         else
         {
-            DimMaskPath.Data = fullGeometry;
+            DimMaskPath.Data = null;
+            InitialDimBackdrop.Visibility = Visibility.Visible;
         }
 
         _inlineCanvas.InvalidateVisual();
@@ -1326,6 +1342,18 @@ public partial class CaptureOverlayWindow : Window
                     w,
                     h);
 
+                if (_videoSelectMode)
+                {
+                    if (w >= 32 && h >= 32)
+                    {
+                        VideoPhysicalRect = new Int32Rect(x1, y1, w, h);
+                        Outcome = CaptureOverlayOutcome.StartVideoRecording;
+                        DialogResult = true;
+                        Close();
+                        return;
+                    }
+                }
+
                 if (_directQrMode)
                 {
                     CapturedImage = ScreenCaptureService.CropBitmap(_snapshot.FullScreenBitmap, cropRect);
@@ -1504,24 +1532,43 @@ public partial class CaptureOverlayWindow : Window
                 CancelCapture();
                 e.Handled = true;
                 break;
+            case Key.Enter when _videoSelectMode && !_isMarkupStage:
+            {
+                var mon = _snapshot.ActiveMonitorBounds;
+                VideoPhysicalRect = new Int32Rect(mon.Left, mon.Top, mon.Width, mon.Height);
+                Outcome = CaptureOverlayOutcome.StartVideoRecording;
+                DialogResult = true;
+                Close();
+                e.Handled = true;
+                break;
+            }
             case Key.D1 when !_isMarkupStage:
+                _videoSelectMode = false;
                 SetMode(CaptureMode.Rectangle, false);
                 e.Handled = true;
                 break;
             case Key.D2 when !_isMarkupStage:
+                _videoSelectMode = false;
                 SetMode(CaptureMode.Window, false);
                 e.Handled = true;
                 break;
             case Key.D3 when !_isMarkupStage:
+                _videoSelectMode = false;
                 SetMode(CaptureMode.Fullscreen, true);
                 e.Handled = true;
                 break;
             case Key.D4 when !_isMarkupStage:
+                _videoSelectMode = false;
                 SetMode(CaptureMode.Freeform, false);
                 e.Handled = true;
                 break;
             case Key.D5 when !_isMarkupStage:
+                _videoSelectMode = false;
                 SetMode(CaptureMode.Ruler, false);
+                e.Handled = true;
+                break;
+            case Key.D6 when !_isMarkupStage:
+                BtnModeVideo_Click(this, new RoutedEventArgs());
                 e.Handled = true;
                 break;
         }
@@ -1644,11 +1691,26 @@ public partial class CaptureOverlayWindow : Window
             UpdateLoupeAtCursor();
     }
 
-    private void BtnModeRect_Click(object sender, RoutedEventArgs e) => SetMode(CaptureMode.Rectangle, false);
-    private void BtnModeWindow_Click(object sender, RoutedEventArgs e) => SetMode(CaptureMode.Window, false);
-    private void BtnModeFullscreen_Click(object sender, RoutedEventArgs e) => SetMode(CaptureMode.Fullscreen, true);
-    private void BtnModeFreeform_Click(object sender, RoutedEventArgs e) => SetMode(CaptureMode.Freeform, false);
-    private void BtnModeRuler_Click(object sender, RoutedEventArgs e) => SetMode(CaptureMode.Ruler, false);
+    private void BtnModeRect_Click(object sender, RoutedEventArgs e) { _videoSelectMode = false; SetMode(CaptureMode.Rectangle, false); }
+    private void BtnModeWindow_Click(object sender, RoutedEventArgs e) { _videoSelectMode = false; SetMode(CaptureMode.Window, false); }
+    private void BtnModeFullscreen_Click(object sender, RoutedEventArgs e) { _videoSelectMode = false; SetMode(CaptureMode.Fullscreen, true); }
+    private void BtnModeFreeform_Click(object sender, RoutedEventArgs e) { _videoSelectMode = false; SetMode(CaptureMode.Freeform, false); }
+    private void BtnModeRuler_Click(object sender, RoutedEventArgs e) { _videoSelectMode = false; SetMode(CaptureMode.Ruler, false); }
+
+    private void BtnModeVideo_Click(object sender, RoutedEventArgs e)
+    {
+        if (!VideoAddonService.IsInstalled())
+        {
+            Outcome = CaptureOverlayOutcome.InstallVideoAddon;
+            DialogResult = true;
+            Close();
+            return;
+        }
+        _videoSelectMode = true;
+        _quickMarkupEnabled = false;
+        BtnToggleQuickMarkup.IsChecked = false;
+        SetMode(CaptureMode.Rectangle, false, notifyChange: false);
+    }
 
     private void BtnToggleQuickMarkup_Click(object sender, RoutedEventArgs e)
     {

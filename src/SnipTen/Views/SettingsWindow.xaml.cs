@@ -23,6 +23,7 @@ public partial class SettingsWindow : Window
     private readonly Action _onRestartAsAdmin;
     private bool _isLoading;
     private string? _recordingTarget;
+    private CancellationTokenSource? _videoAddonCts;
 
     public SettingsWindow(
         AppSettings settings,
@@ -54,15 +55,49 @@ public partial class SettingsWindow : Window
 
         SourceInitialized += (_, _) => ThemeService.ApplyWindowDarkFrame(this, theme.IsDarkActive);
         Deactivated += (_, _) => StopHotkeyRecording();
-        Closed += (_, _) => StopHotkeyRecording();
+        Closed += (_, _) =>
+        {
+            StopHotkeyRecording();
+            _videoAddonCts?.Cancel();
+        };
         _loc.LanguageChanged += OnLanguageUpdated;
         LoadFromSettings();
+        _ = CheckLegacyTaskBannerAsync();
+    }
+
+    private async Task CheckLegacyTaskBannerAsync()
+    {
+        bool exists = await Task.Run(ElevationService.IsLegacyElevatedAutostartTaskPresent);
+        if (exists)
+            LegacyTaskBanner.Visibility = Visibility.Visible;
     }
 
     private void OnLanguageUpdated()
     {
         RefreshHotkeyButtons();
         UpdateAdminModeUi();
+        UpdateVideoAddonUi();
+    }
+
+    private void UpdateVideoAddonUi()
+    {
+        bool installed = VideoAddonService.IsInstalled();
+        BtnVideoAddonDownload.Visibility = installed ? Visibility.Collapsed : Visibility.Visible;
+        BtnVideoAddonRemove.Visibility = installed ? Visibility.Visible : Visibility.Collapsed;
+
+        if (installed)
+        {
+            double mb = VideoAddonService.GetInstalledSizeBytes() / (1024.0 * 1024.0);
+            TxtVideoAddonStatus.Text = string.Format(_loc["VideoAddonStatusInstalled"], mb);
+            if (TryFindResource("SuccessBrush") is System.Windows.Media.Brush okBrush)
+                TxtVideoAddonStatus.Foreground = okBrush;
+        }
+        else
+        {
+            TxtVideoAddonStatus.Text = _loc["VideoAddonStatusMissing"];
+            if (TryFindResource("TextSecondaryBrush") is System.Windows.Media.Brush secBrush)
+                TxtVideoAddonStatus.Foreground = secBrush;
+        }
     }
 
     private void UpdateAdminModeUi()
@@ -114,6 +149,13 @@ public partial class SettingsWindow : Window
             }
 
             ToggleAutoCheckUpdates.IsChecked = _settings.AutoCheckUpdates;
+
+            SelectComboByTag(ComboVideoFormat, _settings.VideoFormat.ToString());
+            SelectComboByTag(ComboVideoFps, _settings.VideoFps.ToString());
+            ToggleVideoSysAudio.IsChecked = _settings.VideoRecordSystemAudio;
+            ToggleVideoMic.IsChecked = _settings.VideoRecordMicrophone;
+            ToggleVideoCursor.IsChecked = _settings.VideoDrawCursor;
+            UpdateVideoAddonUi();
         }
         finally
         {
@@ -130,6 +172,7 @@ public partial class SettingsWindow : Window
         SetHotkeyButtonState(BtnHkRepeat, "Repeat", _settings.CustomRepeatHotkey, disabled, press);
         SetHotkeyButtonState(BtnHkRuler, "Ruler", _settings.CustomRulerHotkey, disabled, press);
         SetHotkeyButtonState(BtnHkQr, "Qr", _settings.CustomQrHotkey, disabled, press);
+        SetHotkeyButtonState(BtnHkVideo, "Video", _settings.CustomVideoHotkey, disabled, press);
     }
 
     private void SetHotkeyButtonState(WpfButton btn, string tag, HotkeyBinding? binding, string disabled, string pressText)
@@ -145,6 +188,7 @@ public partial class SettingsWindow : Window
         "Repeat" => BtnHkRepeat,
         "Ruler" => BtnHkRuler,
         "Qr" => BtnHkQr,
+        "Video" => BtnHkVideo,
         _ => null
     };
 
@@ -201,6 +245,7 @@ public partial class SettingsWindow : Window
             case "Repeat": _settings.CustomRepeatHotkey = binding; break;
             case "Ruler": _settings.CustomRulerHotkey = binding; break;
             case "Qr": _settings.CustomQrHotkey = binding; break;
+            case "Video": _settings.CustomVideoHotkey = binding; break;
         }
         _onSettingsChanged();
     }
@@ -263,6 +308,14 @@ public partial class SettingsWindow : Window
         UpdateAutoSaveFolderState();
 
         _settings.AutoCheckUpdates = ToggleAutoCheckUpdates.IsChecked == true;
+
+        if (Enum.TryParse<VideoOutputFormat>(GetSelectedTag(ComboVideoFormat), out var vFmt))
+            _settings.VideoFormat = vFmt;
+        if (int.TryParse(GetSelectedTag(ComboVideoFps), out int vFps))
+            _settings.VideoFps = vFps;
+        _settings.VideoRecordSystemAudio = ToggleVideoSysAudio.IsChecked == true;
+        _settings.VideoRecordMicrophone = ToggleVideoMic.IsChecked == true;
+        _settings.VideoDrawCursor = ToggleVideoCursor.IsChecked == true;
 
         _onSettingsChanged();
     }
@@ -365,6 +418,82 @@ public partial class SettingsWindow : Window
             TxtSaveFolder.Text = dlg.SelectedPath;
             _onSettingsChanged();
         }
+    }
+
+    private void BtnRemoveLegacyTask_Click(object sender, RoutedEventArgs e)
+    {
+        if (ElevationService.TryRemoveLegacyTaskInteractive())
+        {
+            LegacyTaskBanner.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private async void BtnVideoAddonDownload_Click(object sender, RoutedEventArgs e)
+    {
+        BtnVideoAddonDownload.IsEnabled = false;
+        VideoAddonProgressPanel.Visibility = Visibility.Visible;
+        VideoAddonProgressLabel.Text = _loc["VideoAddonResolving"];
+        VideoAddonProgressPct.Text = "";
+        VideoAddonProgressFill.Width = 0;
+
+        _videoAddonCts?.Cancel();
+        _videoAddonCts = new CancellationTokenSource();
+        try
+        {
+            var progress = new Progress<VideoAddonDownloadProgress>(p =>
+            {
+                double trackW = Math.Max(40, VideoAddonProgressTrack.ActualWidth > 0 ? VideoAddonProgressTrack.ActualWidth : 480);
+                if (p.Stage == "downloading")
+                {
+                    VideoAddonProgressFill.Width = trackW * (p.Percentage / 100.0);
+                    VideoAddonProgressPct.Text = $"{(int)Math.Round(p.Percentage)}%";
+                    VideoAddonProgressLabel.Text = p.TotalBytes > 0
+                        ? $"{_loc["VideoAddonDownloading"]} ({p.BytesDownloaded / (1024.0 * 1024.0):0.0} / {p.TotalBytes / (1024.0 * 1024.0):0.0} MB)"
+                        : _loc["VideoAddonDownloading"];
+                }
+                else if (p.Stage == "verifying")
+                {
+                    VideoAddonProgressFill.Width = trackW;
+                    VideoAddonProgressPct.Text = "100%";
+                    VideoAddonProgressLabel.Text = _loc["UpdateVerifying"];
+                }
+                else if (p.Stage == "extracting")
+                {
+                    VideoAddonProgressFill.Width = trackW;
+                    VideoAddonProgressLabel.Text = _loc["VideoAddonExtracting"];
+                }
+            });
+
+            await VideoAddonService.DownloadAndInstallAsync(progress, _videoAddonCts.Token);
+            VideoAddonProgressPanel.Visibility = Visibility.Collapsed;
+            UpdateVideoAddonUi();
+        }
+        catch (OperationCanceledException)
+        {
+            VideoAddonProgressPanel.Visibility = Visibility.Collapsed;
+        }
+        catch (UpdateVerificationException vex)
+        {
+            VideoAddonProgressLabel.Text = vex.Code == "CHECKSUM_MISSING"
+                ? _loc["UpdateChecksumMissing"]
+                : _loc["UpdateChecksumMismatch"];
+        }
+        catch (Exception ex)
+        {
+            VideoAddonProgressLabel.Text = ex.Message == "ADDON_NOT_FOUND"
+                ? _loc["VideoAddonNotFound"]
+                : $"{_loc["UpdateCheckError"]}: {ex.Message}";
+        }
+        finally
+        {
+            BtnVideoAddonDownload.IsEnabled = true;
+        }
+    }
+
+    private void BtnVideoAddonRemove_Click(object sender, RoutedEventArgs e)
+    {
+        VideoAddonService.Uninstall();
+        UpdateVideoAddonUi();
     }
 
     private void BtnRestartAsAdmin_Click(object sender, RoutedEventArgs e)
