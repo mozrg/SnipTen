@@ -95,6 +95,8 @@ public partial class MainWindow : Window
     public event Action<BitmapSource>? OcrImageRequested;
     public event Action<BitmapSource>? QrScanImageRequested;
     public event Action<BitmapSource, Action<BitmapSource>>? BeautifyExportRequested;
+    public event Action<BitmapSource, string?>? CompressImageRequested;
+    public event Action? HistoryRequested;
     public event Action? OpenSettingsRequested;
     public event Action? OpenScreenshotsFolderRequested;
 
@@ -310,9 +312,11 @@ public partial class MainWindow : Window
         BtnPinFloat.Visibility = Visibility.Visible;
         BtnDragOut.Visibility = Visibility.Visible;
         BtnCopy.Visibility = Visibility.Visible;
+        BtnCompress.Visibility = Visibility.Visible;
         BtnSave.Visibility = Visibility.Visible;
         BtnQuickSettings.Visibility = Visibility.Collapsed;
         MenuSaveAsItem.IsEnabled = true;
+        MenuCompressItem.IsEnabled = true;
         MenuBeautifyItem.IsEnabled = true;
         MenuQrScanItem.IsEnabled = true;
         MenuAutoRedactItem.IsEnabled = true;
@@ -372,9 +376,11 @@ public partial class MainWindow : Window
         BtnPinFloat.Visibility = Visibility.Collapsed;
         BtnDragOut.Visibility = Visibility.Collapsed;
         BtnCopy.Visibility = Visibility.Collapsed;
+        BtnCompress.Visibility = Visibility.Collapsed;
         BtnSave.Visibility = Visibility.Collapsed;
         BtnQuickSettings.Visibility = Visibility.Visible;
         MenuSaveAsItem.IsEnabled = false;
+        MenuCompressItem.IsEnabled = false;
         MenuBeautifyItem.IsEnabled = false;
         MenuQrScanItem.IsEnabled = false;
         MenuAutoRedactItem.IsEnabled = false;
@@ -1483,6 +1489,13 @@ public partial class MainWindow : Window
     private void BtnUndo_Click(object sender, RoutedEventArgs e) => EditorCanvas.Undo();
     private void BtnRedo_Click(object sender, RoutedEventArgs e) => EditorCanvas.Redo();
     private void BtnCopy_Click(object sender, RoutedEventArgs e) => CopyCurrentImage();
+    private void BtnCompress_Click(object sender, RoutedEventArgs e)
+    {
+        var img = EditorCanvas.RenderFinalImage();
+        if (img != null)
+            CompressImageRequested?.Invoke(img, _lastSavedFilePath);
+    }
+    private void BtnHistory_Click(object sender, RoutedEventArgs e) => HistoryRequested?.Invoke();
     private void BtnSave_Click(object sender, RoutedEventArgs e) => SaveCurrentImageAs();
     private void BtnSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsRequested?.Invoke();
 

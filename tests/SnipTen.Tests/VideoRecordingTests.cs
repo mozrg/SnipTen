@@ -234,4 +234,127 @@ public sealed class VideoRecordingTests
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void SecurityUrlAndFileValidatorsBlockDangerousInputs()
+    {
+        Assert.True(UpdateService.IsTrustedGitHubDownloadUrl("https://github.com/mozrg/SnipTen/releases/download/v1.0.9/SnipTenSetup.exe"));
+        Assert.True(UpdateService.IsTrustedGitHubDownloadUrl("https://objects.githubusercontent.com/some/asset"));
+        Assert.False(UpdateService.IsTrustedGitHubDownloadUrl("http://github.com/mozrg/SnipTen/releases/download/v1.0.9/SnipTenSetup.exe"));
+        Assert.False(UpdateService.IsTrustedGitHubDownloadUrl("https://evil.example.com/SnipTenSetup.exe"));
+
+        Assert.True(UpdateService.IsSafeExternalActionUrl("https://example.com/page"));
+        Assert.True(UpdateService.IsSafeExternalActionUrl("mailto:user@example.com"));
+        Assert.False(UpdateService.IsSafeExternalActionUrl("file:///C:/Windows/System32/cmd.exe"));
+        Assert.False(UpdateService.IsSafeExternalActionUrl("ms-msdt:/id"));
+        Assert.False(UpdateService.IsSafeExternalActionUrl(@"\\evil\share\payload.exe"));
+    }
+
+    [Fact]
+    public void ExtractVerifiedAddonZipRejectsTamperedFfmpegWhenPinnedHashRequired()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"snipten_pin_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            string zipPath = Path.Combine(tempRoot, "tampered.zip");
+            using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+            {
+                var binEntry = zip.CreateEntry("ffmpeg.exe");
+                using var sw = new StreamWriter(binEntry.Open());
+                sw.Write("MALICIOUS_PAYLOAD");
+            }
+            string zipHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zipPath))).ToLowerInvariant();
+            string outDir = Path.Combine(tempRoot, "out");
+
+            Assert.Throws<UpdateVerificationException>(() =>
+                VideoAddonService.ExtractVerifiedAddonZip(zipPath, outDir, "v1.0.9", zipHash, VideoAddonService.PinnedFfmpegExeSha256));
+            Assert.False(File.Exists(Path.Combine(outDir, "ffmpeg.exe")));
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void BuildDdagrabSegmentArgListUsesExpectedFilterAndEvenDimensions()
+    {
+        var opts = new VideoRecordingOptions(
+            100, 50, 1281, 721, VideoOutputFormat.Mp4, 60,
+            true, false, true, "C:\\Videos", "Rec",
+            Quality: VideoQuality.High, Preset: VideoEncoderPreset.Veryfast, Backend: VideoCaptureBackend.DdaGrab);
+
+        var args = VideoRecordingService.BuildDdagrabSegmentArgList(opts, outputIdx: 0, localOffsetX: 100, localOffsetY: 50, "C:\\tmp\\seg.mp4");
+        string joined = string.Join(" ", args);
+
+        Assert.Contains("ddagrab=output_idx=0:framerate=60:draw_mouse=1:offset_x=100:offset_y=50:video_size=1280x720", joined);
+        Assert.Contains("hwdownload,format=bgra,format=yuv420p", joined);
+        Assert.Contains("-crf 18", joined);
+    }
+
+    [Fact]
+    public void CaptureHistoryServicePersistsAndPrunesDeletedFiles()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"snipten_hist_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string histPath = Path.Combine(tempDir, "history.json");
+        string imgFile = Path.Combine(tempDir, "shot1.png");
+        string vidFile = Path.Combine(tempDir, "rec1.mp4");
+        try
+        {
+            File.WriteAllBytes(imgFile, [1, 2, 3, 4]);
+            File.WriteAllBytes(vidFile, [5, 6, 7, 8, 9]);
+
+            var svc = new CaptureHistoryService(histPath);
+            svc.RecordImage(imgFile, 1920, 1080);
+            svc.RecordVideo(vidFile, TimeSpan.FromSeconds(12.5), 1280, 720);
+
+            var reloaded = new CaptureHistoryService(histPath).GetEntries();
+            Assert.Equal(2, reloaded.Count);
+            Assert.True(reloaded[0].IsVideo);
+            Assert.Equal(vidFile, reloaded[0].FilePath);
+            Assert.False(reloaded[1].IsVideo);
+
+            File.Delete(imgFile);
+            var afterDelete = new CaptureHistoryService(histPath).GetEntries(onlyExisting: true);
+            Assert.Single(afterDelete);
+            Assert.Equal(vidFile, afterDelete[0].FilePath);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task CompressImageToTargetSizeFitsUnderTargetLimit()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"snipten_cmp_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string outFile = Path.Combine(tempDir, "out.jpg");
+        try
+        {
+            // Create a noisy 1600x900 BGRA bitmap that is large as PNG/high-quality JPEG
+            int w = 1600, h = 900;
+            byte[] pixels = new byte[w * h * 4];
+            new Random(42).NextBytes(pixels);
+            for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+
+            var bmp = System.Windows.Media.Imaging.BitmapSource.Create(
+                w, h, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, pixels, w * 4);
+            bmp.Freeze();
+
+            long limitBytes = 120 * 1024; // 120 KB strict limit
+            var res = await MediaCompressionService.CompressImageToTargetSizeAsync(bmp, null, limitBytes, outFile);
+
+            Assert.True(res.Success);
+            Assert.True(File.Exists(outFile));
+            Assert.True(res.OutputBytes <= limitBytes, $"Expected <= {limitBytes}, got {res.OutputBytes}");
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
 }

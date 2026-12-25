@@ -348,6 +348,7 @@ internal static class InstallEngine
         string dir = string.IsNullOrWhiteSpace(options.InstallDirectory)
             ? DefaultInstallDir
             : options.InstallDirectory.Trim();
+        EnsureNotReparsePointDirectory(dir);
         Directory.CreateDirectory(dir);
 
         string exePath = Path.Combine(dir, "SnipTen.exe");
@@ -394,6 +395,7 @@ internal static class InstallEngine
         progress.Report((15, "Ожидание завершения SnipTen..."));
         await StopRunningAppAsync(oldPid);
 
+        EnsureNotReparsePointDirectory(targetDir);
         Directory.CreateDirectory(targetDir);
         string exePath = Path.Combine(targetDir, "SnipTen.exe");
         string uninstallerPath = Path.Combine(targetDir, "Uninstall.exe");
@@ -726,7 +728,8 @@ internal static class InstallEngine
                 if (!string.IsNullOrWhiteSpace(zipUrl)) break;
             }
 
-            if (string.IsNullOrWhiteSpace(zipUrl) || string.IsNullOrWhiteSpace(expectedSha) || expectedSha.Length != 64)
+            if (string.IsNullOrWhiteSpace(zipUrl) || !IsTrustedGitHubUrl(zipUrl) ||
+                string.IsNullOrWhiteSpace(expectedSha) || expectedSha.Length != 64)
                 return;
 
             progress.Report((74, "Загрузка модуля записи видео..."));
@@ -760,27 +763,38 @@ internal static class InstallEngine
                 return;
 
             progress.Report((87, "Распаковка модуля записи видео..."));
+            const string pinnedFfmpegSha256 = "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07";
             string addonDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName, "addons", "video");
+            EnsureNotReparsePointDirectory(addonDir);
             Directory.CreateDirectory(addonDir);
+            string ffmpegTmp = Path.Combine(addonDir, $"ffmpeg.{Guid.NewGuid():N}.tmp");
             string ffmpegDest = Path.Combine(addonDir, "ffmpeg.exe");
             using (var zip = ZipFile.OpenRead(tempZip))
             {
                 var ff = zip.Entries.FirstOrDefault(e => e.Name.Equals("ffmpeg.exe", StringComparison.OrdinalIgnoreCase));
                 if (ff == null) return;
-                ff.ExtractToFile(ffmpegDest, overwrite: true);
+                ff.ExtractToFile(ffmpegTmp, overwrite: true);
+
+                string ffHashCheck;
+                using (var ffs = File.OpenRead(ffmpegTmp))
+                    ffHashCheck = Convert.ToHexString(SHA256.HashData(ffs)).ToLowerInvariant();
+                if (!string.Equals(ffHashCheck, pinnedFfmpegSha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeleteFile(ffmpegTmp);
+                    return;
+                }
+
+                File.Move(ffmpegTmp, ffmpegDest, overwrite: true);
                 var lic = zip.Entries.FirstOrDefault(e => e.Name.StartsWith("LICENSE", StringComparison.OrdinalIgnoreCase));
                 if (lic != null) try { lic.ExtractToFile(Path.Combine(addonDir, "LICENSE.ffmpeg.txt"), overwrite: true); } catch { }
             }
 
-            string ffHash;
-            using (var ffs = File.OpenRead(ffmpegDest))
-                ffHash = Convert.ToHexString(SHA256.HashData(ffs)).ToLowerInvariant();
-
             var manifest = new JsonObject
             {
                 ["Version"] = tag,
+                ["FfmpegVersion"] = "9.1-essentials",
                 ["ZipSha256"] = expectedSha,
-                ["FfmpegSha256"] = ffHash,
+                ["FfmpegSha256"] = pinnedFfmpegSha256,
                 ["InstalledUtc"] = DateTime.UtcNow.ToString("O")
             };
             File.WriteAllText(Path.Combine(addonDir, "addon.json"), manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
@@ -793,6 +807,22 @@ internal static class InstallEngine
         {
             TryDeleteFile(tempZip);
         }
+    }
+
+    private static bool IsTrustedGitHubUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (!string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)) return false;
+        string host = uri.Host.ToLowerInvariant();
+        return host == "github.com" || host.EndsWith(".githubusercontent.com", StringComparison.Ordinal);
+    }
+
+    private static void EnsureNotReparsePointDirectory(string dirPath)
+    {
+        if (File.Exists(dirPath))
+            throw new IOException($"Security check failed: '{dirPath}' is a file.");
+        if (Directory.Exists(dirPath) && (File.GetAttributes(dirPath) & FileAttributes.ReparsePoint) != 0)
+            throw new UnauthorizedAccessException($"Security check failed: '{dirPath}' is a symlink or junction.");
     }
 
     private static void TryDeleteFile(string path)

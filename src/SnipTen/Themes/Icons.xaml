@@ -35,6 +35,9 @@
     <Geometry x:Key="IconBeautify">M3,6 A3,3 0 0 1 6,3 H18 A3,3 0 0 1 21,6 V18 A3,3 0 0 1 18,21 H6 A3,3 0 0 1 3,18 Z M7,9 A1.5,1.5 0 0 1 8.5,7.5 H15.5 A1.5,1.5 0 0 1 17,9 V15 A1.5,1.5 0 0 1 15.5,16.5 H8.5 A1.5,1.5 0 0 1 7,15 Z</Geometry>
     <Geometry x:Key="IconVideoCamera">M3,7 A2,2 0 0 1 5,5 H14 A2,2 0 0 1 16,7 V17 A2,2 0 0 1 14,19 H5 A2,2 0 0 1 3,17 Z M16,10 L21,7 V17 L16,14 Z</Geometry>
     <Geometry x:Key="IconKeyboard">M2,6 A2,2 0 0 1 4,4 H20 A2,2 0 0 1 22,6 V18 A2,2 0 0 1 20,20 H4 A2,2 0 0 1 2,18 Z M6,9 H7.5 M10,9 H11.5 M14,9 H15.5 M18,9 H18.5 M6,12.5 H7.5 M10,12.5 H11.5 M14,12.5 H15.5 M18,12.5 H18.5 M7,16 H17</Geometry>
+    <Geometry x:Key="IconHistory">M4,12 A8,8 0 1 0 6.3,6.3 M4,4 V8.5 H8.5 M12,7.5 V12.5 L15.5,14.5</Geometry>
+    <Geometry x:Key="IconCompress">M4,4 L9.5,9.5 M9.5,5.5 V9.5 H5.5 M20,4 L14.5,9.5 M14.5,5.5 V9.5 H18.5 M4,20 L9.5,14.5 M9.5,18.5 V14.5 H5.5 M20,20 L14.5,14.5 M14.5,18.5 V14.5 H18.5</Geometry>
+    <Geometry x:Key="IconTrim">M4,6 V18 M20,6 V18 M8,9 H16 V15 H8 Z M4,12 H8 M16,12 H20</Geometry>
     <Geometry x:Key="IconPause">M7,5 H10 V19 H7 Z M14,5 H17 V19 H14 Z</Geometry>
     <Geometry x:Key="IconPlay">M7,5 L19,12 L7,19 Z</Geometry>
     <Geometry x:Key="IconStop">M6,6 H18 V18 H6 Z</Geometry>

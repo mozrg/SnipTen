@@ -2,9 +2,11 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using SnipTen.Controls;
 using SnipTen.Native;
 using SnipTen.Services;
+using MediaColor = System.Windows.Media.Color;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
 
 namespace SnipTen.Views;
@@ -16,11 +18,15 @@ public partial class TrayMenuWindow : Window
     private readonly Action _onRepeatLast;
     private readonly Action _onRuler;
     private readonly Action _onQrScan;
+    private readonly Action _onHistory;
     private readonly Action _onOpenApp;
     private readonly Action _onOpenFolder;
     private readonly Action _onOpenSettings;
     private readonly Action _onRestartAsAdmin;
     private readonly Action _onExit;
+    private readonly ActiveRecordingSessionView? _activeRecording;
+    private readonly DispatcherTimer? _recTimer;
+    private bool _blinkPhase;
     private bool _closed;
 
     public TrayMenuWindow(
@@ -29,11 +35,13 @@ public partial class TrayMenuWindow : Window
         Action onRepeatLast,
         Action onRuler,
         Action onQrScan,
+        Action onHistory,
         Action onOpenApp,
         Action onOpenFolder,
         Action onOpenSettings,
         Action onRestartAsAdmin,
-        Action onExit)
+        Action onExit,
+        ActiveRecordingSessionView? activeRecording = null)
     {
         InitializeComponent();
         _onCapture = onCapture;
@@ -41,11 +49,13 @@ public partial class TrayMenuWindow : Window
         _onRepeatLast = onRepeatLast;
         _onRuler = onRuler;
         _onQrScan = onQrScan;
+        _onHistory = onHistory;
         _onOpenApp = onOpenApp;
         _onOpenFolder = onOpenFolder;
         _onOpenSettings = onOpenSettings;
         _onRestartAsAdmin = onRestartAsAdmin;
         _onExit = onExit;
+        _activeRecording = activeRecording;
 
         LogoImage.Source = TrayIconService.GetCachedWpfAppIcon(32);
         VersionText.Text = $"v{UpdateService.CurrentVersionString}";
@@ -53,7 +63,45 @@ public partial class TrayMenuWindow : Window
         AdminBadge.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
         BtnRestartAdmin.Visibility = isAdmin ? Visibility.Collapsed : Visibility.Visible;
 
+        if (_activeRecording != null)
+        {
+            ActiveRecordingCard.Visibility = Visibility.Visible;
+            BtnRecordVideo.Visibility = Visibility.Collapsed;
+            RecFormatBadge.Text = _activeRecording.FormatBadge;
+            RefreshRecordingCard();
+            _recTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            _recTimer.Tick += (_, _) => RefreshRecordingCard();
+            _recTimer.Start();
+        }
+
         Loaded += OnLoaded;
+        Closed += (_, _) => _recTimer?.Stop();
+    }
+
+    private void RefreshRecordingCard()
+    {
+        if (_activeRecording == null) return;
+        var el = _activeRecording.GetElapsed();
+        RecTimerText.Text = el.TotalHours >= 1
+            ? $"{(int)el.TotalHours:D2}:{el.Minutes:D2}:{el.Seconds:D2}"
+            : $"{el.Minutes:D2}:{el.Seconds:D2}";
+
+        bool paused = _activeRecording.IsPaused();
+        _blinkPhase = !_blinkPhase;
+        if (paused)
+        {
+            RecIndicatorDot.Fill = new SolidColorBrush(MediaColor.FromRgb(0xFF, 0xC8, 0x3D));
+            RecIndicatorDot.Opacity = 1.0;
+            if (TryFindResource("IconPlay") is Geometry playGeo) RecPauseGlyph.Data = playGeo;
+            if (TryFindResource("VideoResume") is string resumeStr) RecPauseLabel.Text = resumeStr;
+        }
+        else
+        {
+            RecIndicatorDot.Fill = new SolidColorBrush(MediaColor.FromRgb(0xEF, 0x44, 0x44));
+            RecIndicatorDot.Opacity = _blinkPhase ? 1.0 : 0.35;
+            if (TryFindResource("IconPause") is Geometry pauseGeo) RecPauseGlyph.Data = pauseGeo;
+            if (TryFindResource("VideoPause") is string pauseStr) RecPauseLabel.Text = pauseStr;
+        }
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -101,6 +149,7 @@ public partial class TrayMenuWindow : Window
     {
         if (_closed) return;
         _closed = true;
+        _recTimer?.Stop();
         Close();
         Dispatcher.BeginInvoke(action);
     }
@@ -109,6 +158,7 @@ public partial class TrayMenuWindow : Window
     {
         if (_closed) return;
         _closed = true;
+        _recTimer?.Stop();
         Close();
     }
 
@@ -117,9 +167,28 @@ public partial class TrayMenuWindow : Window
         if (e.Key == Key.Escape && !_closed)
         {
             _closed = true;
+            _recTimer?.Stop();
             Close();
             e.Handled = true;
         }
+    }
+
+    private void BtnRecPause_Click(object sender, RoutedEventArgs e)
+    {
+        _activeRecording?.TogglePauseResume();
+        RefreshRecordingCard();
+    }
+
+    private void BtnRecStop_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeRecording != null)
+            CloseAndRun(_activeRecording.StopAndSave);
+    }
+
+    private void BtnRecCancel_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeRecording != null)
+            CloseAndRun(_activeRecording.Cancel);
     }
 
     private void BtnNewSnip_Click(object sender, RoutedEventArgs e) => CloseAndRun(() => _onCapture(0));
@@ -129,6 +198,7 @@ public partial class TrayMenuWindow : Window
     private void BtnQrScan_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onQrScan);
     private void BtnDelay3_Click(object sender, RoutedEventArgs e) => CloseAndRun(() => _onCapture(3));
     private void BtnDelay5_Click(object sender, RoutedEventArgs e) => CloseAndRun(() => _onCapture(5));
+    private void BtnHistory_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onHistory);
     private void BtnOpenApp_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onOpenApp);
     private void BtnOpenFolder_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onOpenFolder);
     private void BtnRestartAdmin_Click(object sender, RoutedEventArgs e) => CloseAndRun(_onRestartAsAdmin);

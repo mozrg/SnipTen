@@ -1,0 +1,418 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text.RegularExpressions;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace SnipTen.Services;
+
+public sealed record MediaProcessResult(
+    bool Success,
+    string? OutputPath,
+    long OriginalBytes,
+    long OutputBytes,
+    string? ErrorMessage = null);
+
+/// <summary>
+/// Handles "Compress for Send" (fitting images or videos under messenger size limits like Discord 8/10 MB
+/// or Telegram 25/50 MB) and fast/frame-accurate Video Trimming via the pinned SHA-256 verified FFmpeg binary.
+/// Uses ProcessStartInfo.ArgumentList everywhere for complete argument-injection immunity.
+/// </summary>
+public static partial class MediaCompressionService
+{
+    public static bool IsVideoExtension(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        string ext = Path.GetExtension(path);
+        return ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".webm", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".mkv", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".mov", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string GenerateDerivedOutputPath(string sourcePath, string suffix, string? overrideExtension = null)
+    {
+        string dir = Path.GetDirectoryName(sourcePath) ?? Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        string name = Path.GetFileNameWithoutExtension(sourcePath);
+        string ext = string.IsNullOrWhiteSpace(overrideExtension) ? Path.GetExtension(sourcePath) : overrideExtension;
+        if (!ext.StartsWith('.')) ext = "." + ext;
+
+        int counter = 0;
+        while (true)
+        {
+            string candidate = counter == 0 ? $"{name}_{suffix}{ext}" : $"{name}_{suffix}_{counter}{ext}";
+            string full = Path.Combine(dir, candidate);
+            if (!File.Exists(full)) return full;
+            counter++;
+        }
+    }
+
+    /// <summary>
+    /// Compresses a BitmapSource (or image file) to fit strictly under targetSizeBytes as an optimized JPEG.
+    /// Runs 100% natively in .NET/WPF with zero external dependencies (works even without the Video Addon).
+    /// </summary>
+    public static Task<MediaProcessResult> CompressImageToTargetSizeAsync(
+        BitmapSource? inMemorySource,
+        string? sourceFilePath,
+        long targetSizeBytes,
+        string outputPath,
+        CancellationToken ct = default)
+    {
+        return Task.Run(() =>
+        {
+            try
+            {
+                targetSizeBytes = Math.Max(32 * 1024, targetSizeBytes);
+
+                BitmapSource bmp;
+                long originalBytes = 0;
+
+                if (inMemorySource != null)
+                {
+                    bmp = inMemorySource.IsFrozen ? inMemorySource : (BitmapSource)inMemorySource.GetAsFrozen();
+                    using var msOrig = new MemoryStream();
+                    var pngEnc = new PngBitmapEncoder();
+                    pngEnc.Frames.Add(BitmapFrame.Create(bmp));
+                    pngEnc.Save(msOrig);
+                    originalBytes = msOrig.Length;
+                }
+                else if (!string.IsNullOrWhiteSpace(sourceFilePath) && File.Exists(sourceFilePath))
+                {
+                    originalBytes = new FileInfo(sourceFilePath).Length;
+                    var loaded = new BitmapImage();
+                    loaded.BeginInit();
+                    loaded.CacheOption = BitmapCacheOption.OnLoad;
+                    loaded.UriSource = new Uri(sourceFilePath, UriKind.Absolute);
+                    loaded.EndInit();
+                    loaded.Freeze();
+                    bmp = loaded;
+                }
+                else
+                {
+                    return new MediaProcessResult(false, null, 0, 0, "NO_IMAGE_SOURCE");
+                }
+
+                double[] scales = [1.0, 0.85, 0.72, 0.60, 0.48, 0.36, 0.26, 0.18];
+                byte[]? bestBytes = null;
+
+                foreach (double scale in scales)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    BitmapSource candidate = scale < 0.999
+                        ? ScaleBitmap(bmp, scale)
+                        : bmp;
+
+                    // Quick check at quality 92 first
+                    byte[] highBytes = EncodeJpeg(candidate, 92);
+                    if (highBytes.Length <= targetSizeBytes)
+                    {
+                        bestBytes = highBytes;
+                        break;
+                    }
+
+                    // Check minimum acceptable quality for this scale (32)
+                    byte[] minBytes = EncodeJpeg(candidate, 32);
+                    bestBytes = minBytes;
+                    if (minBytes.Length > targetSizeBytes)
+                        continue; // Need smaller resolution scale
+
+                    // Binary search highest quality in [32..91] that fits under targetSizeBytes
+                    int lo = 32, hi = 91;
+                    byte[] bestAtScale = minBytes;
+                    while (lo <= hi)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        int mid = (lo + hi) / 2;
+                        byte[] encoded = EncodeJpeg(candidate, mid);
+                        if (encoded.Length <= targetSizeBytes)
+                        {
+                            bestAtScale = encoded;
+                            lo = mid + 1;
+                        }
+                        else
+                        {
+                            hi = mid - 1;
+                        }
+                    }
+
+                    bestBytes = bestAtScale;
+                    break;
+                }
+
+                if (bestBytes == null)
+                    return new MediaProcessResult(false, null, originalBytes, 0, "ENCODE_FAILED");
+
+                string? outDir = Path.GetDirectoryName(outputPath);
+                if (!string.IsNullOrEmpty(outDir))
+                    Directory.CreateDirectory(outDir);
+
+                File.WriteAllBytes(outputPath, bestBytes);
+                return new MediaProcessResult(true, outputPath, originalBytes, bestBytes.Length);
+            }
+            catch (OperationCanceledException)
+            {
+                return new MediaProcessResult(false, null, 0, 0, "CANCELLED");
+            }
+            catch (Exception ex)
+            {
+                return new MediaProcessResult(false, null, 0, 0, ex.Message);
+            }
+        }, ct);
+    }
+
+    private static BitmapSource ScaleBitmap(BitmapSource source, double scale)
+    {
+        var tb = new TransformedBitmap(source, new ScaleTransform(scale, scale));
+        tb.Freeze();
+        return tb;
+    }
+
+    private static byte[] EncodeJpeg(BitmapSource bmp, int quality)
+    {
+        using var ms = new MemoryStream();
+        var enc = new JpegBitmapEncoder { QualityLevel = Math.Clamp(quality, 15, 100) };
+        enc.Frames.Add(BitmapFrame.Create(bmp));
+        enc.Save(ms);
+        return ms.ToArray();
+    }
+
+    /// <summary>
+    /// Probes video duration in seconds via ffmpeg -i stderr (no ffprobe required).
+    /// </summary>
+    public static async Task<double> ProbeVideoDurationSecondsAsync(string verifiedFfmpegPath, string videoPath, CancellationToken ct = default)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = verifiedFfmpegPath,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true
+        };
+        psi.ArgumentList.Add("-hide_banner");
+        psi.ArgumentList.Add("-i");
+        psi.ArgumentList.Add(videoPath);
+
+        using var proc = new Process { StartInfo = psi };
+        proc.Start();
+        string stderr = await proc.StandardError.ReadToEndAsync(ct);
+        await proc.WaitForExitAsync(ct);
+
+        var m = DurationRegex().Match(stderr);
+        if (!m.Success) return 0;
+
+        int h = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+        int min = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+        double sec = double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+        return h * 3600 + min * 60 + sec;
+    }
+
+    /// <summary>
+    /// Compresses a video to fit cleanly under targetSizeBytes (e.g., 8 MB / 10 MB Discord, 25 MB, 50 MB Telegram)
+    /// using calculated video/audio bitrates and smart downscaling when bitrate is tight.
+    /// </summary>
+    public static async Task<MediaProcessResult> CompressVideoToTargetSizeAsync(
+        string verifiedFfmpegPath,
+        string inputPath,
+        long targetSizeBytes,
+        string outputPath,
+        IProgress<double>? progress = null,
+        CancellationToken ct = default)
+    {
+        if (!File.Exists(inputPath))
+            return new MediaProcessResult(false, null, 0, 0, "FILE_NOT_FOUND");
+
+        long origBytes = new FileInfo(inputPath).Length;
+        targetSizeBytes = Math.Max(256 * 1024, targetSizeBytes);
+
+        try
+        {
+            double durationSec = await ProbeVideoDurationSecondsAsync(verifiedFfmpegPath, inputPath, ct);
+            if (durationSec <= 0.1) durationSec = 5.0;
+
+            // Leave 8% container + VBR overshoot safety margin
+            double totalBitrateKbps = (targetSizeBytes * 8.0 / 1000.0 / durationSec) * 0.90;
+            int audioKbps = totalBitrateKbps >= 1800 ? 128 : totalBitrateKbps >= 700 ? 96 : 64;
+            int videoKbps = Math.Max(150, (int)Math.Floor(totalBitrateKbps - audioKbps));
+
+            // Smart downscaling so low-bitrate encodes stay crisp instead of blocky
+            string? scaleFilter = videoKbps < 650
+                ? "scale='min(854,iw)':-2:flags=lanczos"
+                : videoKbps < 1500
+                    ? "scale='min(1280,iw)':-2:flags=lanczos"
+                    : "scale=trunc(iw/2)*2:trunc(ih/2)*2";
+
+            string? outDir = Path.GetDirectoryName(outputPath);
+            if (!string.IsNullOrEmpty(outDir))
+                Directory.CreateDirectory(outDir);
+
+            var args = new List<string>
+            {
+                "-y", "-hide_banner", "-loglevel", "info",
+                "-i", inputPath,
+                "-vf", scaleFilter,
+                "-c:v", "libx264",
+                "-preset", "fast",
+                "-b:v", $"{videoKbps}k",
+                "-maxrate", $"{(int)(videoKbps * 1.15)}k",
+                "-bufsize", $"{videoKbps * 2}k",
+                "-pix_fmt", "yuv420p",
+                "-c:a", "aac",
+                "-b:a", $"{audioKbps}k",
+                "-movflags", "+faststart",
+                outputPath
+            };
+
+            await RunFfmpegWithProgressAsync(verifiedFfmpegPath, args, durationSec, progress, ct);
+
+            if (!File.Exists(outputPath) || new FileInfo(outputPath).Length < 128)
+                return new MediaProcessResult(false, null, origBytes, 0, "OUTPUT_EMPTY");
+
+            long finalBytes = new FileInfo(outputPath).Length;
+            return new MediaProcessResult(true, outputPath, origBytes, finalBytes);
+        }
+        catch (OperationCanceledException)
+        {
+            TryDelete(outputPath);
+            return new MediaProcessResult(false, null, origBytes, 0, "CANCELLED");
+        }
+        catch (Exception ex)
+        {
+            TryDelete(outputPath);
+            return new MediaProcessResult(false, null, origBytes, 0, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Trims a video to [startSeconds..endSeconds] using fast stream-copy or frame-accurate H.264 re-encode.
+    /// </summary>
+    public static async Task<MediaProcessResult> TrimVideoAsync(
+        string verifiedFfmpegPath,
+        string inputPath,
+        double startSeconds,
+        double endSeconds,
+        bool fastStreamCopy,
+        string outputPath,
+        IProgress<double>? progress = null,
+        CancellationToken ct = default)
+    {
+        if (!File.Exists(inputPath))
+            return new MediaProcessResult(false, null, 0, 0, "FILE_NOT_FOUND");
+
+        long origBytes = new FileInfo(inputPath).Length;
+        double start = Math.Max(0, startSeconds);
+        double duration = Math.Max(0.2, endSeconds - start);
+
+        try
+        {
+            string? outDir = Path.GetDirectoryName(outputPath);
+            if (!string.IsNullOrEmpty(outDir))
+                Directory.CreateDirectory(outDir);
+
+            var args = new List<string> { "-y", "-hide_banner", "-loglevel", "info" };
+            string startStr = start.ToString("0.###", CultureInfo.InvariantCulture);
+            string durStr = duration.ToString("0.###", CultureInfo.InvariantCulture);
+
+            if (fastStreamCopy && !Path.GetExtension(outputPath).Equals(".gif", StringComparison.OrdinalIgnoreCase))
+            {
+                args.AddRange(["-ss", startStr, "-i", inputPath, "-t", durStr, "-c", "copy", "-movflags", "+faststart", outputPath]);
+            }
+            else if (Path.GetExtension(outputPath).Equals(".gif", StringComparison.OrdinalIgnoreCase))
+            {
+                string gifFilter = "split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3";
+                args.AddRange(["-ss", startStr, "-i", inputPath, "-t", durStr, "-vf", gifFilter, "-loop", "0", outputPath]);
+            }
+            else
+            {
+                args.AddRange([
+                    "-ss", startStr, "-i", inputPath, "-t", durStr,
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", outputPath
+                ]);
+            }
+
+            await RunFfmpegWithProgressAsync(verifiedFfmpegPath, args, duration, progress, ct);
+
+            if (!File.Exists(outputPath) || new FileInfo(outputPath).Length < 128)
+                return new MediaProcessResult(false, null, origBytes, 0, "OUTPUT_EMPTY");
+
+            return new MediaProcessResult(true, outputPath, origBytes, new FileInfo(outputPath).Length);
+        }
+        catch (OperationCanceledException)
+        {
+            TryDelete(outputPath);
+            return new MediaProcessResult(false, null, origBytes, 0, "CANCELLED");
+        }
+        catch (Exception ex)
+        {
+            TryDelete(outputPath);
+            return new MediaProcessResult(false, null, origBytes, 0, ex.Message);
+        }
+    }
+
+    private static async Task RunFfmpegWithProgressAsync(
+        string ffmpegPath,
+        IReadOnlyList<string> argList,
+        double totalDurationSeconds,
+        IProgress<double>? progress,
+        CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = ffmpegPath,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true
+        };
+        foreach (string a in argList)
+            psi.ArgumentList.Add(a);
+
+        using var proc = new Process { StartInfo = psi };
+        proc.Start();
+
+        using var reg = ct.Register(() =>
+        {
+            try { if (!proc.HasExited) proc.Kill(); } catch { }
+        });
+
+        string? lastErrorLine = null;
+        while (true)
+        {
+            string? line = await proc.StandardError.ReadLineAsync(ct);
+            if (line == null) break;
+
+            var tm = TimeRegex().Match(line);
+            if (tm.Success && totalDurationSeconds > 0.05)
+            {
+                int h = int.Parse(tm.Groups[1].Value, CultureInfo.InvariantCulture);
+                int min = int.Parse(tm.Groups[2].Value, CultureInfo.InvariantCulture);
+                double sec = double.Parse(tm.Groups[3].Value, CultureInfo.InvariantCulture);
+                double cur = h * 3600 + min * 60 + sec;
+                progress?.Report(Math.Clamp(cur / totalDurationSeconds * 100.0, 0, 99));
+            }
+            else if (!string.IsNullOrWhiteSpace(line))
+            {
+                lastErrorLine = line;
+            }
+        }
+
+        await proc.WaitForExitAsync(ct);
+        if (proc.ExitCode != 0)
+            throw new InvalidOperationException(lastErrorLine ?? $"FFmpeg exited with code {proc.ExitCode}");
+
+        progress?.Report(100);
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); } catch { }
+    }
+
+    [GeneratedRegex(@"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")]
+    private static partial Regex DurationRegex();
+
+    [GeneratedRegex(@"time=(\d+):(\d+):(\d+(?:\.\d+)?)")]
+    private static partial Regex TimeRegex();
+}

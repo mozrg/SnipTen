@@ -262,6 +262,49 @@ public sealed class UpdateService
         }
     }
 
+    public static bool IsTrustedGitHubDownloadUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (!string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)) return false;
+
+        string host = uri.Host.ToLowerInvariant();
+        return host == "github.com"
+            || host == "objects.githubusercontent.com"
+            || host == "release-assets.githubusercontent.com"
+            || host == "raw.githubusercontent.com"
+            || host.EndsWith(".githubusercontent.com", StringComparison.Ordinal);
+    }
+
+    public static bool IsSafeExternalActionUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return false;
+        return uri.Scheme.ToLowerInvariant() is "http" or "https" or "mailto" or "tel";
+    }
+
+    private static readonly HashSet<string> SafeMediaExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".ico", ".pdf", ".mp4", ".webm"
+    };
+
+    public static bool IsSafeMediaFileToOpen(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return false;
+        try
+        {
+            if (!File.Exists(filePath)) return false;
+            var attrs = File.GetAttributes(filePath);
+            if ((attrs & FileAttributes.ReparsePoint) != 0) return false;
+            string ext = Path.GetExtension(filePath);
+            return SafeMediaExtensions.Contains(ext);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public async Task<string> DownloadUpdateAsync(
         UpdateInfo info,
         IProgress<UpdateDownloadProgress>? progress = null,
@@ -269,6 +312,9 @@ public sealed class UpdateService
     {
         if (string.IsNullOrWhiteSpace(info.DownloadUrl))
             throw new InvalidOperationException("No downloadable asset found in this release.");
+
+        if (!IsTrustedGitHubDownloadUrl(info.DownloadUrl))
+            throw new UpdateVerificationException("UNTRUSTED_HOST", "Update URL does not point to an official GitHub HTTPS host.");
 
         if (!IsValidSha256Hex(info.ExpectedSha256))
             throw new UpdateVerificationException("CHECKSUM_MISSING", "Release SHA-256 checksum is missing.");

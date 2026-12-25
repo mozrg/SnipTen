@@ -1,4 +1,48 @@
 {
+  "v1.0.9": {
+    "ru": [
+      "Исправлен баг переключателей на скрытых вкладках Параметров (кружок больше не застревает слева при включённом состоянии).",
+      "Управление записью видео перенесено в системный трей: иконка трея меняет значок на REC/PAUSE, а в меню трея отображаются живой таймер и кнопки Пауза / Стоп / Отмена (плавающая панель по умолчанию выкл.).",
+      "Усилена безопасность: закреплена версия FFmpeg 9.1 с зашитым в SnipTen.exe SHA-256; в режиме администратора ffmpeg.exe копируется и запускается только из защищённой папки %ProgramData%\\SnipTen\\Addons\\video; вызовы FFmpeg переведены на ArgumentList; добавлена валидация GitHub HTTPS, QR-ссылок и медиафайлов.",
+      "Добавлен захват через DXGI Desktop Duplication (ddagrab) с авто-фолбэком на gdigrab для плавной записи без мерцания курсора.",
+      "Добавлены История снимков и записей (с перетаскиванием в мессенджеры), Обрезка видео (неактивна без аддона), кнопка «Сжать для отправки» под лимит МБ (фото и видео), а также опциональные подсветка кликов и показ нажатых клавиш при записи."
+    ],
+    "en": [
+      "Fixed toggle switches on hidden Settings tabs where the knob stayed on the left while checked.",
+      "Moved active video recording controls into the system tray: tray icon switches to a red REC / amber PAUSE badge with live tooltip timer, and the tray menu displays a live timer card with Pause / Stop / Cancel (floating bar OFF by default).",
+      "Hardened security: pinned FFmpeg 9.1 with a compiled-in SHA-256 hash; when elevated, ffmpeg.exe is verified and executed exclusively from an Administrators/SYSTEM-only %ProgramData%\\SnipTen\\Addons\\video folder; all FFmpeg calls use ArgumentList; hardened GitHub HTTPS, QR link, and media file checks.",
+      "Added DXGI Desktop Duplication (ddagrab) capture backend with automatic gdigrab fallback to prevent cursor flicker.",
+      "Added Captures & Recordings History (with drag-and-drop to chats), Video Trimmer (disabled without addon), Compress for Send (fit images/videos under messenger MB limits), and optional mouse click highlight & keystroke overlay during recording."
+    ],
+    "uk": [
+      "Виправлено баг перемикачів на прихованих вкладках Параметрів (кружок більше не застрягає ліворуч).",
+      "Керування записом відео перенесено в системний трей: іконка трею показує REC/PAUSE, а в меню трею є живий таймер і кнопки Пауза / Стоп / Скасувати.",
+      "Посилено безпеку: закріплена версія FFmpeg 9.1 із зашитим у SnipTen.exe SHA-256; у режимі адміна запуск лише із захищеної папки %ProgramData%\\SnipTen\\Addons\\video; виклики FFmpeg через ArgumentList.",
+      "Додано захоплення DXGI Desktop Duplication (ddagrab) з авто-фолбеком на gdigrab.",
+      "Додано Історію знімків і записів, Обрізання відео, кнопку «Стиснути для надсилання» під ліміт МБ та опціональні підсвітку кліків і показ клавіш."
+    ],
+    "de": [
+      "Anzeigefehler bei Schaltern auf versteckten Einstellungs-Tabs behoben.",
+      "Video-Steuerung in den Infobereich verlagert: Tray-Symbol zeigt REC/PAUSE und das Tray-Menü bietet Live-Timer sowie Pause/Stopp/Abbrechen.",
+      "Sicherheit gehärtet: feste FFmpeg-9.1-Version mit eincompiliertem SHA-256; im Admin-Modus Ausführung nur aus Admin-only %ProgramData%\\SnipTen\\Addons\\video; ArgumentList statt String-Concat.",
+      "DXGI Desktop Duplication (ddagrab) mit automatischem gdigrab-Fallback hinzugefügt.",
+      "Aufnahme-Verlauf, Videoschnitt, Komprimieren für Versand (Messenger-Limit) sowie optionale Klick-Hervorhebung & Tastenanzeige hinzugefügt."
+    ],
+    "es": [
+      "Corregido el bug visual de los interruptores en pestañas ocultas de Ajustes.",
+      "Controles de grabación trasladados a la bandeja del sistema: icono REC/PAUSE y tarjeta en vivo con temporizador, Pausa, Detener y Cancelar.",
+      "Seguridad reforzada: FFmpeg 9.1 fijado con SHA-256 compilado; en modo administrador se ejecuta solo desde %ProgramData%\\SnipTen\\Addons\\video protegido; llamadas con ArgumentList.",
+      "Añadido DXGI Desktop Duplication (ddagrab) con respaldo automático a gdigrab.",
+      "Añadidos Historial de capturas y vídeos, Recorte de vídeo, Comprimir para enviar (límite de MB) y resaltado opcional de clics y teclas."
+    ],
+    "fr": [
+      "Correction du bug visuel des interrupteurs sur les onglets cachés des Paramètres.",
+      "Contrôles d'enregistrement déplacés dans la barre des tâches : icône REC/PAUSE et carte temps réel avec Pause / Stop / Annuler.",
+      "Sécurité renforcée : FFmpeg 9.1 figé avec SHA-256 compilé ; en mode admin, exécution uniquement depuis %ProgramData%\\SnipTen\\Addons\\video protégé ; appels via ArgumentList.",
+      "Ajout de DXGI Desktop Duplication (ddagrab) avec repli automatique sur gdigrab.",
+      "Ajout de l'Historique, du Découpage vidéo, de Compresser pour envoyer (limite Mo) et du surlignage optionnel des clics et touches."
+    ]
+  },
   "v1.0.8": {
     "ru": [
       "Полностью убрано мерцание и растягивание оверлея скриншота: точные координаты до создания окна, отключение DWM-анимации и показ через DWMWA_CLOAK только после первого готового кадра 1:1.",

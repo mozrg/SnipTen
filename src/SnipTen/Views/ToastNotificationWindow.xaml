@@ -138,6 +138,24 @@
                                Foreground="{DynamicResource AccentBrush}"
                                FontSize="11"
                                Margin="0,5,0,0"/>
+                    <StackPanel x:Name="VideoActionButtonsPanel"
+                                Orientation="Horizontal"
+                                Visibility="Collapsed"
+                                Margin="0,7,0,0">
+                        <Button x:Name="BtnToastTrim"
+                                Style="{StaticResource FluentButtonStyle}"
+                                Content="{DynamicResource VideoTrimBtn}"
+                                Padding="9,3"
+                                FontSize="11.5"
+                                Margin="0,0,6,0"
+                                Click="BtnToastTrim_Click"/>
+                        <Button x:Name="BtnToastCompress"
+                                Style="{StaticResource FluentButtonStyle}"
+                                Content="{DynamicResource CompressShortBtn}"
+                                Padding="9,3"
+                                FontSize="11.5"
+                                Click="BtnToastCompress_Click"/>
+                    </StackPanel>
                 </StackPanel>
             </Grid>
         </Grid>

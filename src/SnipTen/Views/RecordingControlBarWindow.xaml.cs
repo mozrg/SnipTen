@@ -16,10 +16,10 @@ public partial class RecordingControlBarWindow : Window
     private readonly VideoRecordingService _recorder;
     private readonly VideoRecordingOptions _options;
     private readonly LocalizationService _loc;
-    private readonly Action<VideoRecordingResult> _onCompleted;
-    private readonly Action _onCancelled;
+    private readonly Action _onTogglePause;
+    private readonly Action _onStopAndSave;
+    private readonly Action _onCancel;
     private readonly DispatcherTimer _uiTimer;
-    private readonly RecordingRegionFrameWindow? _frameWindow;
     private bool _finishing;
     private bool _blinkPhase;
 
@@ -27,25 +27,21 @@ public partial class RecordingControlBarWindow : Window
         VideoRecordingService recorder,
         VideoRecordingOptions options,
         LocalizationService loc,
-        Action<VideoRecordingResult> onCompleted,
-        Action onCancelled)
+        Action onTogglePause,
+        Action onStopAndSave,
+        Action onCancel)
     {
         InitializeComponent();
         _recorder = recorder;
         _options = options;
         _loc = loc;
-        _onCompleted = onCompleted;
-        _onCancelled = onCancelled;
+        _onTogglePause = onTogglePause;
+        _onStopAndSave = onStopAndSave;
+        _onCancel = onCancel;
 
         FormatBadgeText.Text = options.Format == VideoOutputFormat.Gif
             ? $"GIF • {Math.Clamp(options.Fps, 10, 20)}"
             : $"{options.Format.ToString().ToUpperInvariant()} • {options.Fps}";
-
-        if (options.ShowRecordingFrame)
-        {
-            _frameWindow = new RecordingRegionFrameWindow(
-                options.PhysicalLeft, options.PhysicalTop, options.PhysicalWidth, options.PhysicalHeight);
-        }
 
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
         _uiTimer.Tick += UiTimer_Tick;
@@ -68,7 +64,6 @@ public partial class RecordingControlBarWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         PositionNearRecordingArea();
-        _frameWindow?.Show();
         _uiTimer.Start();
     }
 
@@ -108,38 +103,26 @@ public partial class RecordingControlBarWindow : Window
         {
             RecDot.Fill = new SolidColorBrush(MediaColor.FromRgb(0xFF, 0xC8, 0x3D));
             RecDot.Opacity = 1.0;
+            if (TryFindResource("IconPlay") is Geometry playGeo) PausePlayGlyph.Data = playGeo;
+            BtnPauseResume.ToolTip = _loc["VideoResume"];
         }
         else
         {
             RecDot.Fill = new SolidColorBrush(MediaColor.FromRgb(0xEF, 0x44, 0x44));
             RecDot.Opacity = _blinkPhase ? 1.0 : 0.35;
+            if (TryFindResource("IconPause") is Geometry pauseGeo) PausePlayGlyph.Data = pauseGeo;
+            BtnPauseResume.ToolTip = _loc["VideoPause"];
         }
     }
 
     private void BtnPauseResume_Click(object sender, RoutedEventArgs e)
     {
         if (_finishing) return;
-        if (_recorder.IsPaused)
-        {
-            _recorder.Resume();
-            if (TryFindResource("IconPause") is Geometry pauseGeo)
-                PausePlayGlyph.Data = pauseGeo;
-            BtnPauseResume.ToolTip = _loc["VideoPause"];
-            _frameWindow?.SetPausedVisual(false);
-        }
-        else
-        {
-            _recorder.Pause();
-            if (TryFindResource("IconPlay") is Geometry playGeo)
-                PausePlayGlyph.Data = playGeo;
-            BtnPauseResume.ToolTip = _loc["VideoResume"];
-            _frameWindow?.SetPausedVisual(true);
-        }
+        _onTogglePause();
     }
 
-    public async void TriggerStopAndSave()
+    public void ShowFinalizingState()
     {
-        if (_finishing) return;
         _finishing = true;
         _uiTimer.Stop();
         BtnStop.IsEnabled = false;
@@ -148,25 +131,21 @@ public partial class RecordingControlBarWindow : Window
         StopLabel.Text = _loc["VideoFinalizing"];
         RecDot.Fill = new SolidColorBrush(MediaColor.FromRgb(0x60, 0xCD, 0xFF));
         RecDot.Opacity = 1.0;
-
-        try { _frameWindow?.Close(); } catch { }
-
-        var result = await _recorder.StopAndFinalizeAsync();
-        Close();
-        _onCompleted(result);
     }
 
-    private void BtnStop_Click(object sender, RoutedEventArgs e) => TriggerStopAndSave();
+    private void BtnStop_Click(object sender, RoutedEventArgs e)
+    {
+        if (_finishing) return;
+        ShowFinalizingState();
+        _onStopAndSave();
+    }
 
     private void BtnCancel_Click(object sender, RoutedEventArgs e)
     {
         if (_finishing) return;
         _finishing = true;
         _uiTimer.Stop();
-        try { _frameWindow?.Close(); } catch { }
-        _recorder.Cancel();
-        Close();
-        _onCancelled();
+        _onCancel();
     }
 
     private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -180,13 +159,6 @@ public partial class RecordingControlBarWindow : Window
     private void OnClosed(object? sender, EventArgs e)
     {
         _uiTimer.Stop();
-        try { _frameWindow?.Close(); } catch { }
-        if (!_finishing)
-        {
-            _finishing = true;
-            _recorder.Cancel();
-            _onCancelled();
-        }
     }
 }
 

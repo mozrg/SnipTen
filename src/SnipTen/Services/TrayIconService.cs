@@ -14,12 +14,25 @@ using DrawingSolidBrush = System.Drawing.SolidBrush;
 
 namespace SnipTen.Services;
 
+public sealed record ActiveRecordingSessionView(
+    Func<TimeSpan> GetElapsed,
+    Func<bool> IsPaused,
+    string FormatBadge,
+    Action TogglePauseResume,
+    Action StopAndSave,
+    Action Cancel);
+
 public sealed class TrayIconService : IDisposable
 {
     private readonly Dispatcher _dispatcher;
     private readonly NotifyIcon _notifyIcon;
+    private readonly DispatcherTimer _recTooltipTimer;
     private Icon? _appIcon;
+    private Icon? _recordingIcon;
+    private Icon? _pausedIcon;
     private TrayMenuWindow? _activeMenu;
+    private ActiveRecordingSessionView? _activeRecording;
+    private LocalizationService? _loc;
     private bool _disposed;
 
     public event Action<int>? CaptureRequested;
@@ -27,6 +40,7 @@ public sealed class TrayIconService : IDisposable
     public event Action? RepeatLastRegionRequested;
     public event Action? RulerRequested;
     public event Action? QrScanRequested;
+    public event Action? HistoryRequested;
     public event Action? OpenMainWindowRequested;
     public event Action? OpenScreenshotsFolderRequested;
     public event Action? OpenSettingsRequested;
@@ -39,13 +53,20 @@ public sealed class TrayIconService : IDisposable
     public TrayIconService(Dispatcher dispatcher)
     {
         _dispatcher = dispatcher;
-        _appIcon = CreateSnipTenIcon(32);
+        _appIcon = CreateSnipTenIcon(32, badgeMode: 0);
 
         _notifyIcon = new NotifyIcon
         {
             Icon = _appIcon,
             Visible = true
         };
+
+        // Only ticks during active video recording (0% CPU when idle!)
+        _recTooltipTimer = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
+        {
+            Interval = TimeSpan.FromSeconds(1)
+        };
+        _recTooltipTimer.Tick += (_, _) => RefreshRecordingTrayVisuals();
 
         _notifyIcon.MouseUp += (_, e) =>
         {
@@ -56,15 +77,72 @@ public sealed class TrayIconService : IDisposable
             }
             else if (e.Button == MouseButtons.Left)
             {
-                _dispatcher.BeginInvoke(() => CaptureRequested?.Invoke(0));
+                // During active video recording, left-click opens the tray recording menu so user can Pause/Stop in 1 click!
+                if (_activeRecording != null)
+                    _dispatcher.BeginInvoke(ShowFluentTrayMenu);
+                else
+                    _dispatcher.BeginInvoke(() => CaptureRequested?.Invoke(0));
             }
         };
 
         _notifyIcon.DoubleClick += (_, _) =>
         {
-            if (!_disposed)
+            if (!_disposed && _activeRecording == null)
                 _dispatcher.BeginInvoke(() => OpenMainWindowRequested?.Invoke());
         };
+    }
+
+    public void SetActiveRecording(ActiveRecordingSessionView? recording)
+    {
+        if (_disposed) return;
+        _activeRecording = recording;
+
+        if (recording != null)
+        {
+            RefreshRecordingTrayVisuals();
+            _recTooltipTimer.Start();
+        }
+        else
+        {
+            _recTooltipTimer.Stop();
+            _notifyIcon.Icon = _appIcon;
+            if (_loc != null)
+                _notifyIcon.Text = $"{_loc["AppTitle"]} (PrintScreen)";
+        }
+    }
+
+    public void RefreshRecordingTrayVisuals()
+    {
+        if (_disposed) return;
+        var rec = _activeRecording;
+        if (rec == null)
+        {
+            _recTooltipTimer.Stop();
+            _notifyIcon.Icon = _appIcon;
+            return;
+        }
+
+        bool paused = rec.IsPaused();
+        if (paused)
+        {
+            _pausedIcon ??= CreateSnipTenIcon(32, badgeMode: 2);
+            _notifyIcon.Icon = _pausedIcon;
+        }
+        else
+        {
+            _recordingIcon ??= CreateSnipTenIcon(32, badgeMode: 1);
+            _notifyIcon.Icon = _recordingIcon;
+        }
+
+        var el = rec.GetElapsed();
+        string dur = el.TotalHours >= 1
+            ? $"{(int)el.TotalHours:D2}:{el.Minutes:D2}:{el.Seconds:D2}"
+            : $"{el.Minutes:D2}:{el.Seconds:D2}";
+        string stateLabel = paused
+            ? (_loc?["VideoPause"] ?? "Paused")
+            : (_loc?["TrayRecIndicator"] ?? "REC");
+        string tip = $"SnipTen • {stateLabel} {dur}";
+        _notifyIcon.Text = tip.Length > 63 ? tip[..63] : tip;
     }
 
     private void ShowFluentTrayMenu()
@@ -86,11 +164,13 @@ public sealed class TrayIconService : IDisposable
             () => RepeatLastRegionRequested?.Invoke(),
             () => RulerRequested?.Invoke(),
             () => QrScanRequested?.Invoke(),
+            () => HistoryRequested?.Invoke(),
             () => OpenMainWindowRequested?.Invoke(),
             () => OpenScreenshotsFolderRequested?.Invoke(),
             () => OpenSettingsRequested?.Invoke(),
             () => RestartAsAdminRequested?.Invoke(),
-            () => ExitRequested?.Invoke());
+            () => ExitRequested?.Invoke(),
+            _activeRecording);
 
         _activeMenu.Closed += (_, _) => _activeMenu = null;
         _activeMenu.Show();
@@ -99,7 +179,11 @@ public sealed class TrayIconService : IDisposable
     public void UpdateLocalization(LocalizationService loc)
     {
         if (_disposed) return;
-        _notifyIcon.Text = $"{loc["AppTitle"]} (PrintScreen)";
+        _loc = loc;
+        if (_activeRecording == null)
+            _notifyIcon.Text = $"{loc["AppTitle"]} (PrintScreen)";
+        else
+            RefreshRecordingTrayVisuals();
     }
 
     public static ImageSource GetCachedWpfAppIcon(int size = 64)
@@ -111,7 +195,7 @@ public sealed class TrayIconService : IDisposable
 
     public static ImageSource CreateWpfAppIcon(int size = 64)
     {
-        using var bmp = DrawSnippingIconBitmap(size);
+        using var bmp = DrawSnippingIconBitmap(size, badgeMode: 0);
         IntPtr hBitmap = bmp.GetHbitmap();
         try
         {
@@ -129,9 +213,10 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
-    private static Icon CreateSnipTenIcon(int size)
+    /// <param name="badgeMode">0 = normal, 1 = red REC dot, 2 = amber PAUSE badge</param>
+    private static Icon CreateSnipTenIcon(int size, int badgeMode)
     {
-        using var bmp = DrawSnippingIconBitmap(size);
+        using var bmp = DrawSnippingIconBitmap(size, badgeMode);
         IntPtr hIcon = bmp.GetHicon();
         try
         {
@@ -144,7 +229,7 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
-    private static Bitmap DrawSnippingIconBitmap(int size)
+    private static Bitmap DrawSnippingIconBitmap(int size, int badgeMode)
     {
         var bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bmp);
@@ -152,7 +237,6 @@ public sealed class TrayIconService : IDisposable
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.Clear(DrawingColor.Transparent);
 
-        // Exact SnipTen brand logo scaled from 200x200 SVG coordinate space
         float scale = size / 200f;
         g.ScaleTransform(scale, scale);
 
@@ -161,7 +245,6 @@ public sealed class TrayIconService : IDisposable
         using var bgBrush = new DrawingSolidBrush(DrawingColor.FromArgb(255, 0x2F, 0x4B, 0xE0));
         g.FillPath(bgBrush, bgPath);
 
-        // Top-left & bottom-right white corner brackets (stroke=#FFFFFF, width=16, round caps)
         using var whitePen = new DrawingPen(DrawingColor.White, 16f)
         {
             StartCap = LineCap.Round,
@@ -185,13 +268,28 @@ public sealed class TrayIconService : IDisposable
             g.DrawPath(whitePen, br);
         }
 
-        // Golden-yellow diagonal snip slash (M68 132 L132 68, stroke=#FFC83D, width=16)
         using var goldPen = new DrawingPen(DrawingColor.FromArgb(255, 0xFF, 0xC8, 0x3D), 16f)
         {
             StartCap = LineCap.Round,
             EndCap = LineCap.Round
         };
         g.DrawLine(goldPen, 68f, 132f, 132f, 68f);
+
+        // Live recording indicator badge in bottom-right corner of tray logo
+        if (badgeMode == 1)
+        {
+            using var ringBrush = new DrawingSolidBrush(DrawingColor.FromArgb(255, 0x16, 0x16, 0x1A));
+            using var recBrush = new DrawingSolidBrush(DrawingColor.FromArgb(255, 0xEF, 0x3B, 0x3B));
+            g.FillEllipse(ringBrush, 96f, 96f, 104f, 104f);
+            g.FillEllipse(recBrush, 110f, 110f, 76f, 76f);
+        }
+        else if (badgeMode == 2)
+        {
+            using var ringBrush = new DrawingSolidBrush(DrawingColor.FromArgb(255, 0x16, 0x16, 0x1A));
+            using var pauseBrush = new DrawingSolidBrush(DrawingColor.FromArgb(255, 0xFF, 0xC8, 0x3D));
+            g.FillEllipse(ringBrush, 96f, 96f, 104f, 104f);
+            g.FillEllipse(pauseBrush, 110f, 110f, 76f, 76f);
+        }
 
         return bmp;
     }
@@ -212,15 +310,18 @@ public sealed class TrayIconService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _recTooltipTimer.Stop();
+
         try { _activeMenu?.Close(); } catch { }
         _activeMenu = null;
-        try
-        {
-            _notifyIcon.Visible = false;
-            _notifyIcon.Dispose();
-        }
-        catch { }
+
+        _notifyIcon.Visible = false;
+        _notifyIcon.Dispose();
         _appIcon?.Dispose();
         _appIcon = null;
+        _recordingIcon?.Dispose();
+        _recordingIcon = null;
+        _pausedIcon?.Dispose();
+        _pausedIcon = null;
     }
 }

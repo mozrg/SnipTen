@@ -281,6 +281,7 @@ public partial class SettingsWindow : Window
 
             // Video settings
             SelectComboByTag(ComboVideoCaptureMode, _settings.VideoCaptureMode.ToString());
+            SelectComboByTag(ComboVideoBackend, _settings.VideoCaptureBackend.ToString());
             SelectComboByTag(ComboVideoStartDelay, _settings.VideoStartDelaySeconds.ToString());
             TxtVideoSaveFolder.Text = _settings.VideoSaveFolder;
             SelectComboByTag(ComboVideoFormat, _settings.VideoFormat.ToString());
@@ -292,6 +293,10 @@ public partial class SettingsWindow : Window
             ToggleVideoMic.IsChecked = _settings.VideoRecordMicrophone;
             ToggleVideoCursor.IsChecked = _settings.VideoDrawCursor;
             ToggleVideoShowFrame.IsChecked = _settings.VideoShowRecordingFrame;
+            ToggleVideoFloatingBar.IsChecked = _settings.VideoShowFloatingBar;
+            ToggleVideoOpenTrim.IsChecked = _settings.VideoOpenTrimAfterRecord;
+            ToggleVideoHighlightClicks.IsChecked = _settings.VideoHighlightClicks;
+            ToggleVideoShowKeystrokes.IsChecked = _settings.VideoShowKeystrokes;
             ToggleVideoCopyClip.IsChecked = _settings.VideoCopyToClipboard;
             ToggleVideoShowToast.IsChecked = _settings.VideoShowToast;
             UpdateVideoAddonUi();
@@ -467,6 +472,8 @@ public partial class SettingsWindow : Window
         // Video settings
         if (Enum.TryParse<VideoCaptureMode>(GetSelectedTag(ComboVideoCaptureMode), out var vMode))
             _settings.VideoCaptureMode = vMode;
+        if (Enum.TryParse<VideoCaptureBackend>(GetSelectedTag(ComboVideoBackend), out var vBackend))
+            _settings.VideoCaptureBackend = vBackend;
         if (int.TryParse(GetSelectedTag(ComboVideoStartDelay), out int vDelay))
             _settings.VideoStartDelaySeconds = vDelay;
         if (Enum.TryParse<VideoOutputFormat>(GetSelectedTag(ComboVideoFormat), out var vFmt))
@@ -484,6 +491,10 @@ public partial class SettingsWindow : Window
         _settings.VideoRecordMicrophone = ToggleVideoMic.IsChecked == true;
         _settings.VideoDrawCursor = ToggleVideoCursor.IsChecked == true;
         _settings.VideoShowRecordingFrame = ToggleVideoShowFrame.IsChecked == true;
+        _settings.VideoShowFloatingBar = ToggleVideoFloatingBar.IsChecked == true;
+        _settings.VideoOpenTrimAfterRecord = ToggleVideoOpenTrim.IsChecked == true;
+        _settings.VideoHighlightClicks = ToggleVideoHighlightClicks.IsChecked == true;
+        _settings.VideoShowKeystrokes = ToggleVideoShowKeystrokes.IsChecked == true;
         _settings.VideoCopyToClipboard = ToggleVideoCopyClip.IsChecked == true;
         _settings.VideoShowToast = ToggleVideoShowToast.IsChecked == true;
         UpdateVideoAudioGroupState();

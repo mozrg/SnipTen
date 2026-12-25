@@ -22,6 +22,7 @@ public partial class App : WpfApplication
     private CancellationTokenSource? _wakeListenerCts;
 
     private SettingsService _settingsService = null!;
+    private CaptureHistoryService _historyService = null!;
     private LocalizationService _localization = null!;
     private ThemeService _theme = null!;
     private UpdateService _updateService = null!;
@@ -33,8 +34,13 @@ public partial class App : WpfApplication
     private MainWindow? _mainWindow;
     private ToastNotificationWindow? _activeToast;
     private SettingsWindow? _settingsWindow;
+    private HistoryWindow? _historyWindow;
     private UpdateWindow? _updateWindow;
+    private VideoRecordingService? _activeRecorder;
     private RecordingControlBarWindow? _activeRecordingBar;
+    private RecordingRegionFrameWindow? _activeRecordingFrame;
+    private RecordingInputOverlayWindow? _activeInputOverlay;
+    private bool _isStoppingRecording;
     private readonly List<PinnedImageWindow> _pinnedWindows = [];
 
     private bool _isCapturing;
@@ -88,6 +94,7 @@ public partial class App : WpfApplication
         }
 
         _settingsService = new SettingsService();
+        _historyService = new CaptureHistoryService();
         _localization = new LocalizationService();
         _theme = new ThemeService();
         _updateService = new UpdateService();
@@ -105,15 +112,18 @@ public partial class App : WpfApplication
         _trayIcon.RepeatLastRegionRequested += () => _ = RepeatLastRegionAsync();
         _trayIcon.RulerRequested += () => _ = BeginCaptureAsync(CaptureMode.Ruler, 0, instantFullscreen: false);
         _trayIcon.QrScanRequested += () => _ = BeginCaptureAsync(CaptureMode.Rectangle, 0, instantFullscreen: false, directQrMode: true);
+        _trayIcon.HistoryRequested += ShowHistoryWindow;
         bool startMinimized = e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
         bool startSnip = e.Args.Any(a => a.Equals("--snip", StringComparison.OrdinalIgnoreCase));
         bool previewSettings = e.Args.Any(a => a.Equals("--preview-settings", StringComparison.OrdinalIgnoreCase));
         bool previewToast = e.Args.Any(a => a.Equals("--preview-toast", StringComparison.OrdinalIgnoreCase));
         bool previewTray = e.Args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase));
+        bool previewTrayRec = e.Args.Any(a => a.Equals("--preview-tray-rec", StringComparison.OrdinalIgnoreCase));
+        bool previewHistory = e.Args.Any(a => a.Equals("--preview-history", StringComparison.OrdinalIgnoreCase));
         bool previewOcr = e.Args.Any(a => a.Equals("--preview-ocr", StringComparison.OrdinalIgnoreCase));
         bool previewBeautify = e.Args.Any(a => a.Equals("--preview-beautify", StringComparison.OrdinalIgnoreCase));
         bool previewQr = e.Args.Any(a => a.Equals("--preview-qr", StringComparison.OrdinalIgnoreCase));
-        bool isPreviewMode = previewSettings || previewToast || previewTray || previewOcr || previewBeautify || previewQr;
+        bool isPreviewMode = previewSettings || previewToast || previewTray || previewTrayRec || previewHistory || previewOcr || previewBeautify || previewQr;
 
         // Clean up any legacy SnipTenAutoStart elevated scheduled task from v1.0.4/v1.0.5
         if (!isPreviewMode)
@@ -169,8 +179,17 @@ public partial class App : WpfApplication
                 AutoSavedPath = "Снимок экрана.png"
             });
         }
-        else if (previewTray)
+        else if (previewTray || previewTrayRec)
         {
+            ActiveRecordingSessionView? mockRec = previewTrayRec
+                ? new ActiveRecordingSessionView(
+                    GetElapsed: () => TimeSpan.FromSeconds(74),
+                    IsPaused: () => false,
+                    FormatBadge: "MP4 • 60",
+                    TogglePauseResume: () => { },
+                    StopAndSave: () => { },
+                    Cancel: () => { })
+                : null;
             var menu = new TrayMenuWindow(
                 _ => { },
                 () => { },
@@ -181,8 +200,14 @@ public partial class App : WpfApplication
                 () => { },
                 () => { },
                 () => { },
-                ExitApplication);
+                () => { },
+                ExitApplication,
+                mockRec);
             menu.Show();
+        }
+        else if (previewHistory)
+        {
+            ShowHistoryWindow();
         }
         else if (previewOcr && !string.IsNullOrEmpty(imageFileArg))
         {
@@ -216,7 +241,7 @@ public partial class App : WpfApplication
             GetOrCreateMainWindow().Show();
         }
 
-        if (!previewSettings && !previewToast && !previewTray && !previewOcr && !previewBeautify && !previewQr)
+        if (!isPreviewMode)
         {
             StartBackgroundUpdateScheduler();
         }
@@ -259,6 +284,8 @@ public partial class App : WpfApplication
         _mainWindow.OcrImageRequested += OpenOcrWindow;
         _mainWindow.QrScanImageRequested += OpenQrWindow;
         _mainWindow.BeautifyExportRequested += OpenBeautifyWindow;
+        _mainWindow.CompressImageRequested += OpenCompressImageWindow;
+        _mainWindow.HistoryRequested += ShowHistoryWindow;
         _mainWindow.OpenSettingsRequested += ShowSettingsWindow;
         _mainWindow.OpenScreenshotsFolderRequested += OpenScreenshotsFolder;
         _mainWindow.Closed += (_, _) =>
@@ -356,7 +383,11 @@ public partial class App : WpfApplication
                 result.CopiedToClipboard = ImageExportService.CopyToClipboard(cropped);
 
             if (_settingsService.Current.AutoSaveScreenshots)
+            {
                 result.AutoSavedPaths = ImageExportService.AutoSaveAll(cropped, _settingsService.Current);
+                if (!string.IsNullOrEmpty(result.AutoSavedPath))
+                    _historyService.RecordImage(result.AutoSavedPath, cropped.PixelWidth, cropped.PixelHeight);
+            }
 
             if (_settingsService.Current.PostCaptureBehavior == PostCaptureBehavior.OpenEditor)
                 OpenResultInEditor(result);
@@ -528,6 +559,8 @@ public partial class App : WpfApplication
                 var autoSavedPaths = _settingsService.Current.AutoSaveScreenshots
                     ? ImageExportService.AutoSaveAll(capturedBitmap, _settingsService.Current)
                     : [];
+                if (autoSavedPaths.Count > 0)
+                    _historyService.RecordImage(autoSavedPaths[0], capturedBitmap.PixelWidth, capturedBitmap.PixelHeight);
 
                 ShowToastNotification(new CaptureResult
                 {
@@ -558,7 +591,11 @@ public partial class App : WpfApplication
                 result.CopiedToClipboard = ImageExportService.CopyToClipboard(clipboardSource);
 
             if (_settingsService.Current.AutoSaveScreenshots)
+            {
                 result.AutoSavedPaths = ImageExportService.AutoSaveAll(clipboardSource, _settingsService.Current);
+                if (!string.IsNullOrEmpty(result.AutoSavedPath))
+                    _historyService.RecordImage(result.AutoSavedPath, clipboardSource.PixelWidth, clipboardSource.PixelHeight);
+            }
 
             if (outcome == CaptureOverlayOutcome.QuickOpenEditor ||
                 _settingsService.Current.PostCaptureBehavior == PostCaptureBehavior.OpenEditor)
@@ -590,9 +627,9 @@ public partial class App : WpfApplication
         if (_isExiting) return;
 
         // Pressing the video hotkey while already recording stops & saves cleanly!
-        if (_activeRecordingBar != null)
+        if (_activeRecorder != null)
         {
-            _activeRecordingBar.TriggerStopAndSave();
+            _ = StopAndSaveActiveRecordingAsync();
             return;
         }
 
@@ -690,7 +727,7 @@ public partial class App : WpfApplication
 
     private void StartVideoRecordingInRegion(Int32Rect physRect)
     {
-        if (_isExiting || _activeRecordingBar != null) return;
+        if (_isExiting || _activeRecorder != null || _isStoppingRecording) return;
 
         if (!VideoAddonService.VerifyInstalledBinaryIntegrity(out string ffmpegPath))
         {
@@ -722,7 +759,8 @@ public partial class App : WpfApplication
             Quality: s.VideoQuality,
             Preset: s.VideoEncoderPreset,
             AudioBitrateKbps: s.VideoAudioBitrateKbps,
-            ShowRecordingFrame: s.VideoShowRecordingFrame);
+            ShowRecordingFrame: s.VideoShowRecordingFrame,
+            Backend: s.VideoCaptureBackend);
 
         var recorder = new VideoRecordingService(opts, ffmpegPath);
         if (!recorder.Start(out string? err))
@@ -736,52 +774,252 @@ public partial class App : WpfApplication
             return;
         }
 
-        _activeRecordingBar = new RecordingControlBarWindow(
-            recorder,
-            opts,
+        _activeRecorder = recorder;
+
+        if (s.VideoShowRecordingFrame)
+        {
+            _activeRecordingFrame = new RecordingRegionFrameWindow(
+                opts.PhysicalLeft, opts.PhysicalTop, opts.PhysicalWidth, opts.PhysicalHeight);
+            _activeRecordingFrame.Show();
+        }
+
+        if (s.VideoHighlightClicks || s.VideoShowKeystrokes)
+        {
+            _activeInputOverlay = new RecordingInputOverlayWindow(
+                opts.PhysicalLeft, opts.PhysicalTop, opts.PhysicalWidth, opts.PhysicalHeight,
+                s.VideoHighlightClicks, s.VideoShowKeystrokes, _keyboardHook);
+            _activeInputOverlay.Show();
+        }
+
+        string fmtBadge = opts.Format == VideoOutputFormat.Gif
+            ? $"GIF • {Math.Clamp(opts.Fps, 10, 20)}"
+            : $"{opts.Format.ToString().ToUpperInvariant()} • {opts.Fps}";
+
+        var sessionView = new ActiveRecordingSessionView(
+            GetElapsed: () => _activeRecorder?.Elapsed ?? TimeSpan.Zero,
+            IsPaused: () => _activeRecorder?.IsPaused == true,
+            FormatBadge: fmtBadge,
+            TogglePauseResume: ToggleActiveRecordingPauseResume,
+            StopAndSave: () => _ = StopAndSaveActiveRecordingAsync(),
+            Cancel: CancelActiveRecording);
+
+        // Update tray icon with red REC indicator & live tray menu controls!
+        _trayIcon.SetActiveRecording(sessionView);
+
+        // Floating control bar is OFF by default so nothing gets in the way — only shown if explicitly enabled in Video Settings
+        if (s.VideoShowFloatingBar)
+        {
+            _activeRecordingBar = new RecordingControlBarWindow(
+                recorder,
+                opts,
+                _localization,
+                onTogglePause: ToggleActiveRecordingPauseResume,
+                onStopAndSave: () => _ = StopAndSaveActiveRecordingAsync(),
+                onCancel: CancelActiveRecording);
+            _activeRecordingBar.Show();
+        }
+    }
+
+    private void ToggleActiveRecordingPauseResume()
+    {
+        if (_activeRecorder == null || _isStoppingRecording) return;
+        if (_activeRecorder.IsPaused)
+        {
+            _activeRecorder.Resume();
+            _activeRecordingFrame?.SetPausedVisual(false);
+        }
+        else
+        {
+            _activeRecorder.Pause();
+            _activeRecordingFrame?.SetPausedVisual(true);
+        }
+        _trayIcon.RefreshRecordingTrayVisuals();
+    }
+
+    private async Task StopAndSaveActiveRecordingAsync()
+    {
+        if (_activeRecorder == null || _isStoppingRecording) return;
+        _isStoppingRecording = true;
+
+        var recorder = _activeRecorder;
+        var opts = recorder.Options;
+        _activeRecordingBar?.ShowFinalizingState();
+        CleanupRecordingOverlaysOnly();
+        _trayIcon.SetActiveRecording(null);
+
+        try
+        {
+            var result = await recorder.StopAndFinalizeAsync();
+            _activeRecorder = null;
+            recorder.Dispose();
+            try { _activeRecordingBar?.Close(); } catch { }
+            _activeRecordingBar = null;
+
+            if (result.Success && !string.IsNullOrWhiteSpace(result.OutputPath))
+            {
+                _historyService.RecordVideo(result.OutputPath, result.Duration, opts.PhysicalWidth, opts.PhysicalHeight);
+
+                if (_settingsService.Current.VideoCopyToClipboard)
+                {
+                    try
+                    {
+                        var files = new System.Collections.Specialized.StringCollection { result.OutputPath };
+                        System.Windows.Clipboard.SetFileDropList(files);
+                    }
+                    catch { }
+                }
+
+                if (_settingsService.Current.VideoOpenTrimAfterRecord && VideoAddonService.IsInstalled())
+                {
+                    OpenVideoTrimWindow(result.OutputPath);
+                }
+                else if (_settingsService.Current.VideoShowToast)
+                {
+                    try { _activeToast?.Close(); } catch { }
+                    _activeToast = new ToastNotificationWindow(
+                        result.OutputPath,
+                        result.Duration,
+                        _localization,
+                        _settingsService.Current.ToastDurationSeconds,
+                        onTrimVideo: OpenVideoTrimWindow,
+                        onCompressVideo: path => OpenCompressFileWindow(path, isVideo: true));
+                    _activeToast.Closed += (_, _) => _activeToast = null;
+                    _activeToast.Show();
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            {
+                LogError($"Video finalize failed: {result.ErrorMessage}", new Exception(result.ErrorMessage));
+            }
+        }
+        finally
+        {
+            _isStoppingRecording = false;
+            MemoryOptimizer.TrimMemoryDelayed(500, aggressive: true);
+        }
+    }
+
+    private void CancelActiveRecording()
+    {
+        if (_activeRecorder == null || _isStoppingRecording) return;
+        _isStoppingRecording = true;
+        try
+        {
+            CleanupRecordingOverlaysOnly();
+            try { _activeRecordingBar?.Close(); } catch { }
+            _activeRecordingBar = null;
+            _trayIcon.SetActiveRecording(null);
+            _activeRecorder.Cancel();
+            _activeRecorder.Dispose();
+            _activeRecorder = null;
+        }
+        finally
+        {
+            _isStoppingRecording = false;
+            MemoryOptimizer.TrimMemoryDelayed(400, aggressive: true);
+        }
+    }
+
+    private void CleanupRecordingOverlaysOnly()
+    {
+        try { _activeRecordingFrame?.Close(); } catch { }
+        _activeRecordingFrame = null;
+        try { _activeInputOverlay?.Close(); } catch { }
+        _activeInputOverlay = null;
+    }
+
+    private void ShowHistoryWindow()
+    {
+        if (_isExiting) return;
+        if (_historyWindow != null)
+        {
+            _historyWindow.RefreshList();
+            _historyWindow.Activate();
+            return;
+        }
+
+        _historyWindow = new HistoryWindow(
+            _historyService,
             _localization,
-            onCompleted: result =>
+            _theme,
+            onOpenImageInEditor: path =>
             {
-                _activeRecordingBar = null;
-                recorder.Dispose();
-                if (result.Success && !string.IsNullOrWhiteSpace(result.OutputPath))
-                {
-                    if (_settingsService.Current.VideoCopyToClipboard)
-                    {
-                        try
-                        {
-                            var files = new System.Collections.Specialized.StringCollection { result.OutputPath };
-                            System.Windows.Clipboard.SetFileDropList(files);
-                        }
-                        catch { }
-                    }
-
-                    if (_settingsService.Current.VideoShowToast)
-                    {
-                        try { _activeToast?.Close(); } catch { }
-                        _activeToast = new ToastNotificationWindow(
-                            result.OutputPath,
-                            result.Duration,
-                            _localization,
-                            _settingsService.Current.ToastDurationSeconds);
-                        _activeToast.Closed += (_, _) => _activeToast = null;
-                        _activeToast.Show();
-                    }
-                }
-                else if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
-                {
-                    LogError($"Video finalize failed: {result.ErrorMessage}", new Exception(result.ErrorMessage));
-                }
-                MemoryOptimizer.TrimMemoryDelayed(500, aggressive: true);
+                var mw = GetOrCreateMainWindow();
+                mw.Show();
+                mw.LoadImageFromFile(path);
+                mw.Activate();
             },
-            onCancelled: () =>
-            {
-                _activeRecordingBar = null;
-                recorder.Dispose();
-                MemoryOptimizer.TrimMemoryDelayed(400, aggressive: true);
-            });
+            onTrimVideo: OpenVideoTrimWindow,
+            onCompressFile: OpenCompressFileWindow);
 
-        _activeRecordingBar.Show();
+        if (_mainWindow?.IsVisible == true)
+            _historyWindow.Owner = _mainWindow;
+
+        _historyWindow.Closed += (_, _) =>
+        {
+            _historyWindow = null;
+            if (_mainWindow == null || !_mainWindow.IsVisible)
+                MemoryOptimizer.TrimMemoryDelayed(400, aggressive: true);
+        };
+        _historyWindow.Show();
+        _historyWindow.Activate();
+    }
+
+    private void OpenVideoTrimWindow(string videoPath)
+    {
+        if (_isExiting || !File.Exists(videoPath)) return;
+        if (!VideoAddonService.IsInstalled()) return;
+
+        var win = new VideoTrimWindow(
+            videoPath,
+            _localization,
+            _theme,
+            onVideoTrimmed: (path, dur) => _historyService.RecordVideo(path, dur),
+            onOpenCompress: path => OpenCompressFileWindow(path, isVideo: true));
+        if (_mainWindow?.IsVisible == true)
+            win.Owner = _mainWindow;
+        win.Show();
+        win.Activate();
+    }
+
+    private void OpenCompressImageWindow(BitmapSource image, string? sourcePath)
+    {
+        if (_isExiting) return;
+        var win = new CompressMediaWindow(
+            image,
+            sourcePath,
+            isVideo: false,
+            _settingsService.Current,
+            _localization,
+            _theme,
+            onCompressedSaved: (path, _) => _historyService.RecordImage(path, image.PixelWidth, image.PixelHeight));
+        if (_mainWindow?.IsVisible == true)
+            win.Owner = _mainWindow;
+        win.Show();
+        win.Activate();
+    }
+
+    private void OpenCompressFileWindow(string filePath, bool isVideo)
+    {
+        if (_isExiting || !File.Exists(filePath)) return;
+        if (isVideo && !VideoAddonService.IsInstalled()) return;
+
+        var win = new CompressMediaWindow(
+            sourceBitmap: null,
+            sourceFilePath: filePath,
+            isVideo: isVideo,
+            _settingsService.Current,
+            _localization,
+            _theme,
+            onCompressedSaved: (path, vid) =>
+            {
+                if (vid) _historyService.RecordVideo(path, TimeSpan.Zero);
+                else _historyService.RecordImage(path, 0, 0);
+            });
+        if (_mainWindow?.IsVisible == true)
+            win.Owner = _mainWindow;
+        win.Show();
+        win.Activate();
     }
 
     private void PinFloatingImage(BitmapSource image)
@@ -919,8 +1157,12 @@ public partial class App : WpfApplication
 
     private void ShowToastNotification(CaptureResult result)
     {
+        try { CleanupRecordingOverlaysOnly(); } catch { }
+        try { _activeRecorder?.Cancel(); _activeRecorder?.Dispose(); } catch { }
+        _activeRecorder = null;
         try { _activeRecordingBar?.Close(); } catch { }
         _activeRecordingBar = null;
+        try { _historyWindow?.Close(); } catch { }
         try { _activeToast?.Close(); } catch { }
 
         _activeToast = new ToastNotificationWindow(
@@ -1091,6 +1333,8 @@ public partial class App : WpfApplication
             var savedPaths = _settingsService.Current.AutoSaveScreenshots
                 ? ImageExportService.AutoSaveAll(image, _settingsService.Current)
                 : [];
+            if (savedPaths.Count > 0)
+                _historyService.RecordImage(savedPaths[0], image.PixelWidth, image.PixelHeight);
 
             var result = new CaptureResult
             {
@@ -1221,8 +1465,12 @@ public partial class App : WpfApplication
         _clipboardFallback = null;
         try { _keyboardHook?.Dispose(); } catch { }
         try { _trayIcon?.Dispose(); } catch { }
+        try { CleanupRecordingOverlaysOnly(); } catch { }
+        try { _activeRecorder?.Cancel(); _activeRecorder?.Dispose(); } catch { }
+        _activeRecorder = null;
         try { _activeRecordingBar?.Close(); } catch { }
         _activeRecordingBar = null;
+        try { _historyWindow?.Close(); } catch { }
         try { _activeToast?.Close(); } catch { }
         try { _settingsWindow?.Close(); } catch { }
         try { _updateWindow?.Close(); } catch { }

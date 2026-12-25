@@ -182,12 +182,14 @@ public static class ToggleSwitchAnimationBehavior
         if ((bool)e.NewValue)
         {
             tb.Loaded += OnLoaded;
+            tb.IsVisibleChanged += OnIsVisibleChanged;
             tb.Checked += OnStateChanged;
             tb.Unchecked += OnStateChanged;
         }
         else
         {
             tb.Loaded -= OnLoaded;
+            tb.IsVisibleChanged -= OnIsVisibleChanged;
             tb.Checked -= OnStateChanged;
             tb.Unchecked -= OnStateChanged;
         }
@@ -196,17 +198,41 @@ public static class ToggleSwitchAnimationBehavior
     private static void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (sender is ToggleButton tb)
+            SyncKnobWhenReady(tb);
+    }
+
+    private static void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is ToggleButton tb && tb.IsVisible)
+            SyncKnobWhenReady(tb);
+    }
+
+    private static void SyncKnobWhenReady(ToggleButton tb)
+    {
+        tb.ApplyTemplate();
+        if (tb.Template?.FindName("KnobTransform", tb) is TranslateTransform)
+        {
             UpdateKnobPosition(tb, animate: false);
+        }
+        else
+        {
+            tb.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+            {
+                tb.ApplyTemplate();
+                UpdateKnobPosition(tb, animate: false);
+            });
+        }
     }
 
     private static void OnStateChanged(object sender, RoutedEventArgs e)
     {
         if (sender is ToggleButton tb)
-            UpdateKnobPosition(tb, animate: UiMotionSettings.AnimationsEnabled && tb.IsLoaded);
+            UpdateKnobPosition(tb, animate: UiMotionSettings.AnimationsEnabled && tb.IsLoaded && tb.IsVisible);
     }
 
     private static void UpdateKnobPosition(ToggleButton tb, bool animate)
     {
+        tb.ApplyTemplate();
         if (tb.Template?.FindName("KnobTransform", tb) is not TranslateTransform transform)
             return;
 

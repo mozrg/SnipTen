@@ -114,6 +114,7 @@ public sealed class AppSettings
 
     // Video Recording Addon preferences (optional module)
     public Services.VideoCaptureMode VideoCaptureMode { get; set; } = Services.VideoCaptureMode.SelectRegion;
+    public Services.VideoCaptureBackend VideoCaptureBackend { get; set; } = Services.VideoCaptureBackend.Auto;
     public int VideoStartDelaySeconds { get; set; } = 0;
     public string VideoSaveFolder { get; set; } = GetDefaultVideosFolder();
     public Services.VideoOutputFormat VideoFormat { get; set; } = Services.VideoOutputFormat.Mp4;
@@ -125,6 +126,10 @@ public sealed class AppSettings
     public bool VideoRecordMicrophone { get; set; } = false;
     public bool VideoDrawCursor { get; set; } = true;
     public bool VideoShowRecordingFrame { get; set; } = true;
+    public bool VideoShowFloatingBar { get; set; } = false;
+    public bool VideoOpenTrimAfterRecord { get; set; } = false;
+    public bool VideoHighlightClicks { get; set; } = false;
+    public bool VideoShowKeystrokes { get; set; } = false;
     public bool VideoCopyToClipboard { get; set; } = true;
     public bool VideoShowToast { get; set; } = true;
 

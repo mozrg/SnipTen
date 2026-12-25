@@ -823,6 +823,26 @@
                                     </Grid>
                                 </Border>
 
+                                <!-- Video Capture Backend (DXGI ddagrab / GDI gdigrab) -->
+                                <Border Style="{StaticResource SettingsCardStyle}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="210"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsVideoBackend}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsVideoBackendDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <ComboBox x:Name="ComboVideoBackend" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}"
+                                                  VerticalAlignment="Center" SelectionChanged="SettingsControl_Changed">
+                                            <ComboBoxItem Content="{DynamicResource VideoBackendAuto}" Tag="Auto"/>
+                                            <ComboBoxItem Content="{DynamicResource VideoBackendDda}" Tag="DdaGrab"/>
+                                            <ComboBoxItem Content="{DynamicResource VideoBackendGdi}" Tag="GdiGrab"/>
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
+
                                 <!-- Start Delay Countdown -->
                                 <Border Style="{StaticResource SettingsCardStyle}">
                                     <Grid>
@@ -1034,6 +1054,66 @@
                                             <TextBlock Text="{DynamicResource SettingsVideoShowFrameDesc}" Style="{StaticResource RowDescStyle}"/>
                                         </StackPanel>
                                         <CheckBox x:Name="ToggleVideoShowFrame" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Show Floating Control Bar (OFF by default — tray icon controls recording cleanly!) -->
+                                <Border Style="{StaticResource SettingsCardStyle}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsVideoFloatingBar}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsVideoFloatingBarDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleVideoFloatingBar" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Open Video Trimmer immediately after recording -->
+                                <Border Style="{StaticResource SettingsCardStyle}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsVideoOpenTrim}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsVideoOpenTrimDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleVideoOpenTrim" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Highlight Mouse Clicks during recording (OFF by default) -->
+                                <Border Style="{StaticResource SettingsCardStyle}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsVideoHighlightClicks}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsVideoHighlightClicksDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleVideoHighlightClicks" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Show Pressed Keys on screen during recording (OFF by default) -->
+                                <Border Style="{StaticResource SettingsCardStyle}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsVideoShowKeystrokes}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsVideoShowKeystrokesDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleVideoShowKeystrokes" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
                                     </Grid>
                                 </Border>
 

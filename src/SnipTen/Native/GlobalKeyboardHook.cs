@@ -40,6 +40,11 @@ public sealed class GlobalKeyboardHook : IDisposable
     public HotkeyBinding? CustomQrHotkey { get; set; }
     public HotkeyBinding? CustomVideoHotkey { get; set; }
     public bool IsSuppressed { get; set; }
+    /// <summary>
+    /// Optional lightweight keystroke label callback active ONLY during video recording when "Show keystrokes" is enabled.
+    /// Zero overhead when null.
+    /// </summary>
+    public Action<string>? KeystrokeMonitor { get; set; }
 
     public event Action? HotkeyTriggered;
     public event Action? RepeatRegionTriggered;
@@ -298,6 +303,21 @@ public sealed class GlobalKeyboardHook : IDisposable
                     bool shift = NativeMethods.IsKeyDown(NativeMethods.VK_SHIFT);
                     bool alt = NativeMethods.IsKeyDown(NativeMethods.VK_MENU);
                     bool win = NativeMethods.IsKeyDown(NativeMethods.VK_LWIN) || NativeMethods.IsKeyDown(NativeMethods.VK_RWIN);
+
+                    var ksMonitor = KeystrokeMonitor;
+                    if (ksMonitor != null && isDown && !HotkeyBinding.IsModifierVirtualKey(vk))
+                    {
+                        string label = new HotkeyBinding
+                        {
+                            VirtualKey = (int)vk,
+                            Ctrl = ctrl,
+                            Shift = shift,
+                            Alt = alt,
+                            Win = win
+                        }.FormatDisplay("");
+                        if (!string.IsNullOrWhiteSpace(label))
+                            _dispatcher.BeginInvoke(() => ksMonitor(label));
+                    }
 
                     if (CustomRepeatHotkey?.Matches(vk, ctrl, shift, alt, win) == true)
                         return TriggerAction(() => RepeatRegionTriggered?.Invoke());

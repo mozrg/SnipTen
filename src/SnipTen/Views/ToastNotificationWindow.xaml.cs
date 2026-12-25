@@ -22,6 +22,8 @@ public partial class ToastNotificationWindow : Window
     private readonly LocalizationService _loc;
     private readonly Action<CaptureResult> _onOpenEditor;
     private readonly Action<BitmapSource>? _onPinImage;
+    private readonly Action<string>? _onTrimVideo;
+    private readonly Action<string>? _onCompressVideo;
     private readonly DispatcherTimer _countdownTimer;
     private int _remainingSeconds;
     private bool _closing;
@@ -64,12 +66,16 @@ public partial class ToastNotificationWindow : Window
         string savedVideoPath,
         TimeSpan duration,
         LocalizationService loc,
-        int durationSeconds)
+        int durationSeconds,
+        Action<string>? onTrimVideo = null,
+        Action<string>? onCompressVideo = null)
     {
         InitializeComponent();
         _videoFilePath = savedVideoPath;
         _loc = loc;
         _onOpenEditor = _ => { };
+        _onTrimVideo = onTrimVideo;
+        _onCompressVideo = onCompressVideo;
         _remainingSeconds = Math.Clamp(durationSeconds, 3, 30);
 
         AppIconImage.Source = TrayIconService.GetCachedWpfAppIcon(32);
@@ -81,6 +87,16 @@ public partial class ToastNotificationWindow : Window
             ? $"{(int)duration.TotalHours:D2}:{duration.Minutes:D2}:{duration.Seconds:D2}"
             : $"{duration.Minutes:D2}:{duration.Seconds:D2}";
         ToastMetaText.Text = $"{System.IO.Path.GetFileName(savedVideoPath)} • {durStr}";
+
+        bool addonInstalled = VideoAddonService.IsInstalled();
+        VideoActionButtonsPanel.Visibility = Visibility.Visible;
+        BtnToastTrim.IsEnabled = addonInstalled && onTrimVideo != null;
+        BtnToastCompress.IsEnabled = addonInstalled && onCompressVideo != null;
+        if (!addonInstalled)
+        {
+            BtnToastTrim.Opacity = 0.45;
+            BtnToastCompress.Opacity = 0.45;
+        }
         UpdateTimerText();
 
         _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -209,11 +225,14 @@ public partial class ToastNotificationWindow : Window
             string path = _videoFilePath;
             _countdownTimer.Stop();
             Close();
-            try
+            if (UpdateService.IsSafeMediaFileToOpen(path))
             {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+                }
+                catch { }
             }
-            catch { }
             return;
         }
 
@@ -233,6 +252,26 @@ public partial class ToastNotificationWindow : Window
         _countdownTimer.Stop();
         Close();
         _onPinImage(img);
+    }
+
+    private void BtnToastTrim_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (string.IsNullOrWhiteSpace(_videoFilePath) || _onTrimVideo == null) return;
+        string path = _videoFilePath;
+        _countdownTimer.Stop();
+        Close();
+        _onTrimVideo(path);
+    }
+
+    private void BtnToastCompress_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (string.IsNullOrWhiteSpace(_videoFilePath) || _onCompressVideo == null) return;
+        string path = _videoFilePath;
+        _countdownTimer.Stop();
+        Close();
+        _onCompressVideo(path);
     }
 
     private void BtnDismiss_Click(object sender, RoutedEventArgs e)

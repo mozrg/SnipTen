@@ -36,6 +36,13 @@ public enum VideoEncoderPreset
     Fast = 2
 }
 
+public enum VideoCaptureBackend
+{
+    Auto = 0,
+    DdaGrab = 1,
+    GdiGrab = 2
+}
+
 public sealed record VideoRecordingOptions(
     int PhysicalLeft,
     int PhysicalTop,
@@ -51,7 +58,8 @@ public sealed record VideoRecordingOptions(
     VideoQuality Quality = VideoQuality.High,
     VideoEncoderPreset Preset = VideoEncoderPreset.Veryfast,
     int AudioBitrateKbps = 192,
-    bool ShowRecordingFrame = true);
+    bool ShowRecordingFrame = true,
+    VideoCaptureBackend Backend = VideoCaptureBackend.Auto);
 
 public sealed record VideoRecordingResult(
     bool Success,
@@ -60,9 +68,10 @@ public sealed record VideoRecordingResult(
     string? ErrorMessage = null);
 
 /// <summary>
-/// Screen video recorder powered by the optional FFmpeg Video Addon + native WASAPI audio capture.
-/// Supports MP4 (H.264 + AAC), high-quality palette-optimized GIF, WebM (VP8 + Opus),
-/// Pause/Resume (via lossless segment concat), and multi-monitor negative physical offsets.
+/// Screen video recorder powered by the pinned FFmpeg 9.1 Video Addon + native WASAPI audio capture.
+/// Supports DXGI Desktop Duplication (ddagrab) with seamless automatic fallback to gdigrab,
+/// MP4 (H.264 + AAC), palette-optimized GIF, WebM (VP8 + Opus), Pause/Resume via lossless concat,
+/// and ArgumentList-based execution for zero shell/argument injection risk.
 /// </summary>
 public sealed class VideoRecordingService : IDisposable
 {
@@ -78,10 +87,12 @@ public sealed class VideoRecordingService : IDisposable
     private bool _isPaused;
     private bool _isStopped;
     private bool _disposed;
+    private bool _forceGdiFallback;
 
     public bool IsRecording => !_isStopped && !_isPaused && _activeFfmpeg != null;
     public bool IsPaused => _isPaused;
     public TimeSpan Elapsed => _activeTimer.Elapsed;
+    public VideoRecordingOptions Options => _options;
 
     public VideoRecordingService(VideoRecordingOptions options, string verifiedFfmpegPath)
     {
@@ -98,9 +109,9 @@ public sealed class VideoRecordingService : IDisposable
         _ => ".mp4"
     };
 
-    public static string BuildGdigrabSegmentArgs(VideoRecordingOptions opt, string outputSegmentPath)
+    private static (int W, int H, int Fps, int DrawMouse, int Crf, string Preset) ComputeEncodingParams(VideoRecordingOptions opt)
     {
-        int w = Math.Max(16, opt.PhysicalWidth & ~1); // Even width required for yuv420p
+        int w = Math.Max(16, opt.PhysicalWidth & ~1);
         int h = Math.Max(16, opt.PhysicalHeight & ~1);
         int fps = opt.Format == VideoOutputFormat.Gif ? Math.Clamp(opt.Fps, 10, 20) : Math.Clamp(opt.Fps, 10, 60);
         int drawMouse = opt.DrawMouseCursor ? 1 : 0;
@@ -117,9 +128,88 @@ public sealed class VideoRecordingService : IDisposable
             VideoEncoderPreset.Fast => "fast",
             _ => "veryfast"
         };
+        return (w, h, fps, drawMouse, crf, preset);
+    }
 
-        return string.Create(CultureInfo.InvariantCulture,
-            $"-y -hide_banner -loglevel error -f gdigrab -framerate {fps} -draw_mouse {drawMouse} -offset_x {opt.PhysicalLeft} -offset_y {opt.PhysicalTop} -video_size {w}x{h} -i desktop -c:v libx264 -preset {preset} -crf {crf} -pix_fmt yuv420p \"{outputSegmentPath}\"");
+    public static List<string> BuildGdigrabSegmentArgList(VideoRecordingOptions opt, string outputSegmentPath)
+    {
+        var (w, h, fps, drawMouse, crf, preset) = ComputeEncodingParams(opt);
+        return
+        [
+            "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "gdigrab",
+            "-framerate", fps.ToString(CultureInfo.InvariantCulture),
+            "-draw_mouse", drawMouse.ToString(CultureInfo.InvariantCulture),
+            "-offset_x", opt.PhysicalLeft.ToString(CultureInfo.InvariantCulture),
+            "-offset_y", opt.PhysicalTop.ToString(CultureInfo.InvariantCulture),
+            "-video_size", $"{w}x{h}",
+            "-i", "desktop",
+            "-c:v", "libx264",
+            "-preset", preset,
+            "-crf", crf.ToString(CultureInfo.InvariantCulture),
+            "-pix_fmt", "yuv420p",
+            outputSegmentPath
+        ];
+    }
+
+    public static List<string> BuildDdagrabSegmentArgList(
+        VideoRecordingOptions opt,
+        int outputIdx,
+        int localOffsetX,
+        int localOffsetY,
+        string outputSegmentPath)
+    {
+        var (w, h, fps, drawMouse, crf, preset) = ComputeEncodingParams(opt);
+        string filter = string.Create(CultureInfo.InvariantCulture,
+            $"ddagrab=output_idx={outputIdx}:framerate={fps}:draw_mouse={drawMouse}:offset_x={localOffsetX}:offset_y={localOffsetY}:video_size={w}x{h}:output_fmt=bgra:allow_fallback=1,hwdownload,format=bgra,format=yuv420p");
+
+        return
+        [
+            "-y", "-hide_banner", "-loglevel", "error",
+            "-filter_complex", filter,
+            "-c:v", "libx264",
+            "-preset", preset,
+            "-crf", crf.ToString(CultureInfo.InvariantCulture),
+            "-pix_fmt", "yuv420p",
+            outputSegmentPath
+        ];
+    }
+
+    // Legacy string wrapper preserved for existing unit tests & readable diagnostics
+    public static string BuildGdigrabSegmentArgs(VideoRecordingOptions opt, string outputSegmentPath) =>
+        string.Join(" ", BuildGdigrabSegmentArgList(opt, outputSegmentPath)
+            .Select(a => a.Contains(' ') ? $"\"{a}\"" : a));
+
+    private static bool TryResolveDdaOutput(VideoRecordingOptions opt, out int outputIdx, out int localX, out int localY)
+    {
+        outputIdx = 0;
+        localX = 0;
+        localY = 0;
+
+        if (opt.Backend == VideoCaptureBackend.GdiGrab)
+            return false;
+
+        try
+        {
+            var primary = ScreenCaptureService.GetPrimaryMonitorPhysicalRect();
+            int w = Math.Max(16, opt.PhysicalWidth & ~1);
+            int h = Math.Max(16, opt.PhysicalHeight & ~1);
+
+            // Primary monitor is reliably DXGI output_idx=0 with zero ambiguity across GPU vendors
+            if (opt.PhysicalLeft >= primary.X &&
+                opt.PhysicalTop >= primary.Y &&
+                opt.PhysicalLeft + w <= primary.X + primary.Width &&
+                opt.PhysicalTop + h <= primary.Y + primary.Height)
+            {
+                outputIdx = 0;
+                localX = opt.PhysicalLeft - primary.X;
+                localY = opt.PhysicalTop - primary.Y;
+                return true;
+            }
+        }
+        catch { }
+
+        return false;
     }
 
     public bool Start(out string? errorMessage)
@@ -244,23 +334,45 @@ public sealed class VideoRecordingService : IDisposable
         string segPath = Path.Combine(_sessionDir, $"seg_{_segments.Count:D3}.mp4");
         _segments.Add(segPath);
 
-        string args = BuildGdigrabSegmentArgs(_options, segPath);
-        _activeFfmpeg = new Process
+        if (!_forceGdiFallback && TryResolveDdaOutput(_options, out int outputIdx, out int localX, out int localY))
         {
-            StartInfo = new ProcessStartInfo
+            var ddaArgs = BuildDdagrabSegmentArgList(_options, outputIdx, localX, localY, segPath);
+            var proc = StartFfmpegProcess(ddaArgs);
+            // Verify ddagrab didn't immediately fail (e.g., RDP session or unsupported D3D11 driver)
+            if (!proc.WaitForExit(320))
             {
-                FileName = _ffmpegPath,
-                Arguments = args,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardInput = true,
-                RedirectStandardError = true,
-                RedirectStandardOutput = true
+                _activeFfmpeg = proc;
+                return;
             }
+
+            // Seamless fallback to gdigrab!
+            try { proc.Dispose(); } catch { }
+            _forceGdiFallback = true;
+            try { if (File.Exists(segPath)) File.Delete(segPath); } catch { }
+        }
+
+        var gdiArgs = BuildGdigrabSegmentArgList(_options, segPath);
+        _activeFfmpeg = StartFfmpegProcess(gdiArgs);
+    }
+
+    private Process StartFfmpegProcess(IReadOnlyList<string> argList)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = _ffmpegPath,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true
         };
-        _activeFfmpeg.Start();
-        // Drain stderr asynchronously so ffmpeg never blocks on a full pipe buffer
-        _activeFfmpeg.BeginErrorReadLine();
+        foreach (string a in argList)
+            psi.ArgumentList.Add(a);
+
+        var proc = new Process { StartInfo = psi };
+        proc.Start();
+        proc.BeginErrorReadLine();
+        return proc;
     }
 
     private void StopCurrentVideoSegment()
@@ -305,8 +417,7 @@ public sealed class VideoRecordingService : IDisposable
         await File.WriteAllTextAsync(listPath, sb.ToString(), new UTF8Encoding(false));
 
         string merged = Path.Combine(_sessionDir, "merged.mp4");
-        string args = $"-y -hide_banner -loglevel error -f concat -safe 0 -i \"{listPath}\" -c copy \"{merged}\"";
-        await RunFfmpegAsync(args);
+        await RunFfmpegArgsAsync(["-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", merged]);
         return merged;
     }
 
@@ -325,72 +436,87 @@ public sealed class VideoRecordingService : IDisposable
                 _ => 1280
             };
             string filter = $"fps={gifFps},scale='min({maxWidth},iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3";
-            string args = $"-y -hide_banner -loglevel error -i \"{videoInput}\" -vf \"{filter}\" -loop 0 \"{outputPath}\"";
-            await RunFfmpegAsync(args);
+            await RunFfmpegArgsAsync(["-y", "-hide_banner", "-loglevel", "error", "-i", videoInput, "-vf", filter, "-loop", "0", outputPath]);
             return;
         }
 
         if (_options.Format == VideoOutputFormat.Webm)
         {
-            string vp8Quality = _options.Quality switch
+            string[] vp8Args = _options.Quality switch
             {
-                VideoQuality.Low => "-b:v 1.5M -crf 30",
-                VideoQuality.Medium => "-b:v 3M -crf 24",
-                VideoQuality.Ultra => "-b:v 10M -crf 14",
-                _ => "-b:v 6M -crf 18"
+                VideoQuality.Low => ["-c:v", "libvpx", "-b:v", "1.5M", "-crf", "30", "-deadline", "realtime", "-cpu-used", "5"],
+                VideoQuality.Medium => ["-c:v", "libvpx", "-b:v", "3M", "-crf", "24", "-deadline", "realtime", "-cpu-used", "5"],
+                VideoQuality.Ultra => ["-c:v", "libvpx", "-b:v", "10M", "-crf", "14", "-deadline", "realtime", "-cpu-used", "5"],
+                _ => ["-c:v", "libvpx", "-b:v", "6M", "-crf", "18", "-deadline", "realtime", "-cpu-used", "5"]
             };
-            string args = BuildMuxArgs(videoInput, outputPath, sysWav, micWav,
-                videoCodec: $"-c:v libvpx {vp8Quality} -deadline realtime -cpu-used 5",
-                audioCodec: $"-c:a libopus -b:a {audioBitrate}k");
-            await RunFfmpegAsync(args);
+            string[] audioArgs = ["-c:a", "libopus", "-b:a", $"{audioBitrate}k"];
+            await RunFfmpegArgsAsync(BuildMuxArgList(videoInput, outputPath, sysWav, micWav, vp8Args, audioArgs));
             return;
         }
 
         // MP4: fast stream copy when no re-encode needed, plus AAC audio muxing
         if (sysWav == null && micWav == null)
         {
-            string args = $"-y -hide_banner -loglevel error -i \"{videoInput}\" -c copy -movflags +faststart \"{outputPath}\"";
-            await RunFfmpegAsync(args);
+            await RunFfmpegArgsAsync(["-y", "-hide_banner", "-loglevel", "error", "-i", videoInput, "-c", "copy", "-movflags", "+faststart", outputPath]);
         }
         else
         {
-            string args = BuildMuxArgs(videoInput, outputPath, sysWav, micWav,
-                videoCodec: "-c:v copy",
-                audioCodec: $"-c:a aac -b:a {audioBitrate}k -movflags +faststart");
-            await RunFfmpegAsync(args);
+            await RunFfmpegArgsAsync(BuildMuxArgList(
+                videoInput, outputPath, sysWav, micWav,
+                ["-c:v", "copy"],
+                ["-c:a", "aac", "-b:a", $"{audioBitrate}k", "-movflags", "+faststart"]));
         }
     }
 
-    private static string BuildMuxArgs(string video, string output, string? sysWav, string? micWav, string videoCodec, string audioCodec)
+    private static List<string> BuildMuxArgList(
+        string video,
+        string output,
+        string? sysWav,
+        string? micWav,
+        string[] videoCodecArgs,
+        string[] audioCodecArgs)
     {
+        var args = new List<string> { "-y", "-hide_banner", "-loglevel", "error", "-i", video };
         if (sysWav != null && micWav != null)
         {
-            return $"-y -hide_banner -loglevel error -i \"{video}\" -i \"{sysWav}\" -i \"{micWav}\" -filter_complex \"[1:a][2:a]amix=inputs=2:duration=longest:dropout_transition=2[aout]\" -map 0:v -map \"[aout]\" {videoCodec} {audioCodec} -shortest \"{output}\"";
+            args.AddRange(["-i", sysWav, "-i", micWav,
+                "-filter_complex", "[1:a][2:a]amix=inputs=2:duration=longest:dropout_transition=2[aout]",
+                "-map", "0:v", "-map", "[aout]"]);
+            args.AddRange(videoCodecArgs);
+            args.AddRange(audioCodecArgs);
+            args.AddRange(["-shortest", output]);
+            return args;
         }
 
         string? singleAudio = sysWav ?? micWav;
         if (singleAudio != null)
         {
-            return $"-y -hide_banner -loglevel error -i \"{video}\" -i \"{singleAudio}\" -map 0:v -map 1:a {videoCodec} {audioCodec} -shortest \"{output}\"";
+            args.AddRange(["-i", singleAudio, "-map", "0:v", "-map", "1:a"]);
+            args.AddRange(videoCodecArgs);
+            args.AddRange(audioCodecArgs);
+            args.AddRange(["-shortest", output]);
+            return args;
         }
 
-        return $"-y -hide_banner -loglevel error -i \"{video}\" {videoCodec} \"{output}\"";
+        args.AddRange(videoCodecArgs);
+        args.Add(output);
+        return args;
     }
 
-    private async Task RunFfmpegAsync(string args)
+    private async Task RunFfmpegArgsAsync(IReadOnlyList<string> argList)
     {
-        using var proc = new Process
+        var psi = new ProcessStartInfo
         {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = _ffmpegPath,
-                Arguments = args,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardError = true,
-                RedirectStandardOutput = true
-            }
+            FileName = _ffmpegPath,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true
         };
+        foreach (string a in argList)
+            psi.ArgumentList.Add(a);
+
+        using var proc = new Process { StartInfo = psi };
         proc.Start();
         string err = await proc.StandardError.ReadToEndAsync();
         await proc.WaitForExitAsync();
@@ -401,7 +527,7 @@ public sealed class VideoRecordingService : IDisposable
     private string GenerateUniqueOutputPath()
     {
         string folder = string.IsNullOrWhiteSpace(_options.OutputFolder)
-            ? AppSettings.GetDefaultScreenshotsFolder()
+            ? AppSettings.GetDefaultVideosFolder()
             : _options.OutputFolder;
         string ext = GetExtension(_options.Format);
         string baseName = $"{_options.FilePrefix} {DateTime.Now:yyyy-MM-dd HHmmss}";

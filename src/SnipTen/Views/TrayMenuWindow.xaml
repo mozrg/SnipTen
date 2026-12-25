@@ -69,11 +69,34 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <Style x:Key="TrayRecStopBtnStyle" TargetType="Button">
+            <Setter Property="Background" Value="#FFEF4444"/>
+            <Setter Property="Foreground" Value="#FFFFFFFF"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#FFDC2626"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Border x:Name="MenuCard"
             Margin="12"
-            MinWidth="248"
+            MinWidth="260"
             Background="{DynamicResource FlyoutBgBrush}"
             BorderBrush="{DynamicResource FlyoutBorderBrush}"
             BorderThickness="1"
@@ -114,6 +137,68 @@
                 </StackPanel>
             </Grid>
 
+            <!-- Live Video Recording Controls Card (shown ONLY while recording is active!) -->
+            <Border x:Name="ActiveRecordingCard"
+                    Visibility="Collapsed"
+                    Background="#22EF4444"
+                    BorderBrush="#66EF4444"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="10,9"
+                    Margin="4,0,4,6">
+                <StackPanel>
+                    <Grid Margin="0,0,0,8">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="RecIndicatorDot" Width="9" Height="9" Fill="#FFEF4444" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="RecTimerText" Text="00:00" FontFamily="Consolas" FontSize="14.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock x:Name="RecFormatBadge"
+                                   Text="MP4 • 30"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"/>
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="BtnRecPause"
+                                Grid.Column="0"
+                                Style="{StaticResource FluentButtonStyle}"
+                                Padding="8,5"
+                                Margin="0,0,5,0"
+                                Click="BtnRecPause_Click">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="RecPauseGlyph" Data="{StaticResource IconPause}" Fill="{DynamicResource TextPrimaryBrush}" Width="10" Height="10" Stretch="Uniform" Margin="0,0,5,0"/>
+                                <TextBlock x:Name="RecPauseLabel" Text="{DynamicResource VideoPause}" FontSize="12"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnRecStop"
+                                Grid.Column="1"
+                                Style="{StaticResource TrayRecStopBtnStyle}"
+                                Margin="0,0,5,0"
+                                Click="BtnRecStop_Click">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="{StaticResource IconStop}" Fill="#FFFFFFFF" Width="9" Height="9" Stretch="Uniform" Margin="0,0,5,0"/>
+                                <TextBlock Text="{DynamicResource VideoStopSave}" FontSize="12" FontWeight="SemiBold"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnRecCancel"
+                                Grid.Column="2"
+                                Style="{StaticResource ToolIconButtonStyle}"
+                                Width="28" Height="28" MinWidth="28" Padding="0"
+                                ToolTip="{DynamicResource SettingsCancel}"
+                                Click="BtnRecCancel_Click">
+                            <Path Data="{StaticResource IconClose}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform"/>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="6,0,6,5"/>
 
             <!-- New Snip -->
@@ -127,8 +212,8 @@
                 </Grid>
             </Button>
 
-            <!-- Record Video (Addon) -->
-            <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnRecordVideo_Click">
+            <!-- Record Video (hidden while recording is already active — replaced by ActiveRecordingCard above!) -->
+            <Button x:Name="BtnRecordVideo" Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnRecordVideo_Click">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="{StaticResource IconVideoCamera}" Stroke="#FFFF6B6B" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
                     <TextBlock Text="{DynamicResource TrayRecordVideo}" VerticalAlignment="Center"/>
@@ -137,12 +222,10 @@
 
             <!-- Repeat Last Region -->
             <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnRepeatLast_Click">
-                <Grid>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Path Data="{StaticResource IconRepeat}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
-                        <TextBlock Text="{DynamicResource TrayRepeatLast}" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Grid>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Path Data="{StaticResource IconRepeat}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                    <TextBlock Text="{DynamicResource TrayRepeatLast}" VerticalAlignment="Center"/>
+                </StackPanel>
             </Button>
 
             <!-- Pixel Ruler -->
@@ -178,6 +261,14 @@
             </Button>
 
             <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="6,5"/>
+
+            <!-- Recent Captures & Videos History -->
+            <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnHistory_Click">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Path Data="{StaticResource IconHistory}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0"/>
+                    <TextBlock Text="{DynamicResource TrayHistory}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
 
             <!-- Open SnipTen -->
             <Button Style="{StaticResource TrayMenuItemButtonStyle}" Click="BtnOpenApp_Click">
@@ -216,7 +307,7 @@
             <!-- Exit -->
             <Button Style="{StaticResource TrayExitItemButtonStyle}" Click="BtnExit_Click">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Path Data="{StaticResource IconClose}" Stroke="#FFFF6B6B" StrokeThickness="1.7" StrokeStartLineCap="Round" Width="13" Height="13" Stretch="Uniform" Margin="1,0,11,0"/>
+                    <Path Data="{StaticResource IconClose}" Stroke="#FFFF6B6B" StrokeThickness="1.7" Width="13" Height="13" Stretch="Uniform" Margin="1,0,11,0"/>
                     <TextBlock Text="{DynamicResource TrayExit}" Foreground="#FFFF6B6B" FontWeight="Medium" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>

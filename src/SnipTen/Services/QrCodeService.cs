@@ -184,7 +184,7 @@ public static partial class QrCodeService
         }
 
         if (Uri.TryCreate(text, UriKind.Absolute, out var uri) &&
-            uri.Scheme is "http" or "https" or "tg" or "mailto" or "tel")
+            uri.Scheme is "http" or "https" or "mailto" or "tel")
         {
             var kind = uri.Scheme switch
             {

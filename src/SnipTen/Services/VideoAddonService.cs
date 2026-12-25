@@ -16,19 +16,30 @@ public sealed record VideoAddonDownloadProgress(long BytesDownloaded, long Total
 public sealed class VideoAddonManifest
 {
     public string Version { get; set; } = "";
+    public string FfmpegVersion { get; set; } = "";
     public string FfmpegSha256 { get; set; } = "";
     public string ZipSha256 { get; set; } = "";
     public DateTime InstalledUtc { get; set; } = DateTime.UtcNow;
 }
 
 /// <summary>
-/// Manages the optional downloadable Video Recording Addon (FFmpeg binary) so the base SnipTen
-/// installer (~7 MB) and tray RAM (~6 MB) stay completely lightweight for users who only take screenshots.
-/// Downloads exclusively from official SnipTen GitHub Releases with mandatory SHA-256 verification.
+/// Manages the optional downloadable Video Recording Addon (pinned FFmpeg 9.1 essentials binary)
+/// so the base SnipTen installer (~7 MB) and tray RAM (~6 MB) stay lightweight.
+///
+/// Security model:
+/// 1. The exact expected SHA-256 of ffmpeg.exe is compiled directly into SnipTen.exe (PinnedFfmpegExeSha256)
+///    so an attacker cannot tamper with both ffmpeg.exe and addon.json in user-writable %LocalAppData%.
+/// 2. When running elevated (Administrator Game Mode), SnipTen NEVER executes ffmpeg.exe from %LocalAppData%:
+///    it copies ffmpeg.exe into an Administrators+SYSTEM-only ACL folder (%ProgramData%\SnipTen\Addons\video),
+///    re-verifies the protected copy against PinnedFfmpegExeSha256, and executes ONLY that protected copy.
+/// 3. Downloads are restricted to official GitHub HTTPS hosts and verified against SHA256SUMS.txt + API digest.
 /// </summary>
 public static class VideoAddonService
 {
     public const string AddonAssetName = "SnipTen-VideoAddon-win-x64.zip";
+    public const string PinnedFfmpegVersion = "9.1-essentials";
+    public const string PinnedFfmpegExeSha256 = "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07";
+
     private const string LatestReleaseApiUrl = $"https://api.github.com/repos/{UpdateService.GitHubOwner}/{UpdateService.GitHubRepo}/releases/latest";
     private const string AllReleasesApiUrl = $"https://api.github.com/repos/{UpdateService.GitHubOwner}/{UpdateService.GitHubRepo}/releases?per_page=8";
 
@@ -45,14 +56,22 @@ public static class VideoAddonService
 
     public static string GetAddonDirectory()
     {
-        // Store per-install if writable (next to SnipTen.exe), else fallback to %LocalAppData%\SnipTen\addons\video
-        // When running elevated, verify against ProgramData if installed there, or keep under %LocalAppData%\SnipTen\addons\video
-        string baseDir = Path.Combine(
+        return Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "SnipTen",
             "addons",
             "video");
-        return baseDir;
+    }
+
+    public static string GetElevatedAddonDirectory()
+    {
+        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SnipTen");
+        string addons = Path.Combine(root, "Addons");
+        string video = Path.Combine(addons, "video");
+        UpdateService.EnsureAdminOnlyDirectory(root);
+        UpdateService.EnsureAdminOnlyDirectory(addons);
+        UpdateService.EnsureAdminOnlyDirectory(video);
+        return video;
     }
 
     public static string GetFfmpegPath()
@@ -60,13 +79,17 @@ public static class VideoAddonService
         string localPath = Path.Combine(GetAddonDirectory(), "ffmpeg.exe");
         if (File.Exists(localPath)) return localPath;
 
-        // Also check next to exe (for installations where SnipTenSetup unpacked the addon beside SnipTen.exe)
         string? exeDir = Path.GetDirectoryName(Environment.ProcessPath);
         if (!string.IsNullOrEmpty(exeDir))
         {
             string besideExe = Path.Combine(exeDir, "addons", "video", "ffmpeg.exe");
             if (File.Exists(besideExe)) return besideExe;
         }
+
+        string programDataPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "SnipTen", "Addons", "video", "ffmpeg.exe");
+        if (File.Exists(programDataPath)) return programDataPath;
 
         return localPath;
     }
@@ -100,28 +123,82 @@ public static class VideoAddonService
     }
 
     /// <summary>
-    /// Verifies that the locally installed ffmpeg.exe still matches the SHA-256 recorded at install time
-    /// before launching it (extra tamper resistance, especially when running elevated).
+    /// Verifies ffmpeg.exe strictly against the compiled-in PinnedFfmpegExeSha256 hash.
+    /// When running elevated, ensures a verified copy exists inside Admin/SYSTEM-only %ProgramData%\SnipTen\Addons\video
+    /// and returns THAT protected path (never executing directly from user-writable %LocalAppData%).
     /// </summary>
-    public static bool VerifyInstalledBinaryIntegrity(out string ffmpegPath)
+    public static bool VerifyInstalledBinaryIntegrity(out string safeExecutablePath)
     {
-        ffmpegPath = GetFfmpegPath();
-        if (!File.Exists(ffmpegPath)) return false;
-
-        string manifestPath = GetManifestPath(ffmpegPath);
-        if (!File.Exists(manifestPath))
-            return !ElevationService.IsRunningAsAdmin;
+        safeExecutablePath = string.Empty;
 
         try
         {
-            var manifest = JsonSerializer.Deserialize<VideoAddonManifest>(File.ReadAllText(manifestPath));
-            if (manifest == null || !UpdateService.IsValidSha256Hex(manifest.FfmpegSha256))
-                return !ElevationService.IsRunningAsAdmin;
+            if (ElevationService.IsRunningAsAdmin)
+            {
+                return EnsureVerifiedElevatedCopy(out safeExecutablePath);
+            }
 
-            return UpdateService.VerifyFileSha256(ffmpegPath, manifest.FfmpegSha256);
+            string localPath = GetFfmpegPath();
+            if (!File.Exists(localPath)) return false;
+            if ((File.GetAttributes(localPath) & FileAttributes.ReparsePoint) != 0) return false;
+
+            if (!UpdateService.VerifyFileSha256(localPath, PinnedFfmpegExeSha256))
+                return false;
+
+            safeExecutablePath = localPath;
+            return true;
         }
         catch
         {
+            safeExecutablePath = string.Empty;
+            return false;
+        }
+    }
+
+    private static bool EnsureVerifiedElevatedCopy(out string protectedExePath)
+    {
+        protectedExePath = string.Empty;
+        string protectedDir = GetElevatedAddonDirectory();
+        string destExe = Path.Combine(protectedDir, "ffmpeg.exe");
+
+        // 1. If protected Admin-only copy already exists and matches compiled-in hash, use it directly
+        if (File.Exists(destExe) &&
+            (File.GetAttributes(destExe) & FileAttributes.ReparsePoint) == 0 &&
+            UpdateService.VerifyFileSha256(destExe, PinnedFfmpegExeSha256))
+        {
+            protectedExePath = destExe;
+            return true;
+        }
+
+        // 2. Otherwise copy from user's addon folder into a temp file INSIDE the Admin-only directory,
+        //    verify the copy against compiled-in PinnedFfmpegExeSha256 (eliminates TOCTOU race!), then move atomically.
+        string sourceCandidate = GetFfmpegPath();
+        if (!File.Exists(sourceCandidate) ||
+            string.Equals(Path.GetFullPath(sourceCandidate), Path.GetFullPath(destExe), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if ((File.GetAttributes(sourceCandidate) & FileAttributes.ReparsePoint) != 0)
+            return false;
+
+        string stagedTemp = Path.Combine(protectedDir, $"ffmpeg.{Guid.NewGuid():N}.staging");
+        try
+        {
+            File.Copy(sourceCandidate, stagedTemp, overwrite: true);
+            if (!UpdateService.VerifyFileSha256(stagedTemp, PinnedFfmpegExeSha256))
+            {
+                TryDeleteFile(stagedTemp);
+                return false;
+            }
+
+            File.Move(stagedTemp, destExe, overwrite: true);
+            protectedExePath = destExe;
+            return true;
+        }
+        catch
+        {
+            TryDeleteFile(stagedTemp);
             return false;
         }
     }
@@ -135,12 +212,14 @@ public static class VideoAddonService
         var (zipUrl, expectedZipSha256, tagName, zipSize) = await ResolveAddonAssetAsync(ct);
         if (string.IsNullOrWhiteSpace(zipUrl))
             throw new InvalidOperationException("ADDON_NOT_FOUND");
+        if (!UpdateService.IsTrustedGitHubDownloadUrl(zipUrl))
+            throw new UpdateVerificationException("UNTRUSTED_HOST", "Video addon URL is not an official GitHub HTTPS host.");
         if (!UpdateService.IsValidSha256Hex(expectedZipSha256))
             throw new UpdateVerificationException("CHECKSUM_MISSING", "Video addon SHA-256 checksum is missing.");
 
         string secureDir = UpdateService.GetSecureUpdateDirectory();
         string tempZip = Path.Combine(secureDir, $"{AddonAssetName}.{Guid.NewGuid():N}.downloading");
-        string targetDir = GetAddonDirectory();
+        string targetDir = ElevationService.IsRunningAsAdmin ? GetElevatedAddonDirectory() : GetAddonDirectory();
 
         try
         {
@@ -170,7 +249,22 @@ public static class VideoAddonService
             }
 
             progress?.Report(new VideoAddonDownloadProgress(total, total, "extracting"));
-            await Task.Run(() => ExtractVerifiedAddonZip(tempZip, targetDir, tagName, expectedZipSha256!), ct);
+            await Task.Run(() => ExtractVerifiedAddonZip(tempZip, targetDir, tagName, expectedZipSha256!, PinnedFfmpegExeSha256), ct);
+
+            // Also place a copy in standard user addon directory when installed while elevated so non-admin runs detect it too
+            if (ElevationService.IsRunningAsAdmin)
+            {
+                try
+                {
+                    string userDir = GetAddonDirectory();
+                    Directory.CreateDirectory(userDir);
+                    File.Copy(Path.Combine(targetDir, "ffmpeg.exe"), Path.Combine(userDir, "ffmpeg.exe"), overwrite: true);
+                    if (File.Exists(Path.Combine(targetDir, "addon.json")))
+                        File.Copy(Path.Combine(targetDir, "addon.json"), Path.Combine(userDir, "addon.json"), overwrite: true);
+                }
+                catch { }
+            }
+
             progress?.Report(new VideoAddonDownloadProgress(total, total, "done"));
         }
         finally
@@ -179,7 +273,12 @@ public static class VideoAddonService
         }
     }
 
-    public static void ExtractVerifiedAddonZip(string zipPath, string targetDir, string versionTag, string zipSha256)
+    public static void ExtractVerifiedAddonZip(
+        string zipPath,
+        string targetDir,
+        string versionTag,
+        string zipSha256,
+        string? requiredFfmpegSha256 = null)
     {
         Directory.CreateDirectory(targetDir);
         string ffmpegDest = Path.Combine(targetDir, "ffmpeg.exe");
@@ -195,7 +294,17 @@ public static class VideoAddonService
 
             ffmpegEntry.ExtractToFile(ffmpegTmp, overwrite: true);
 
-            // Extract optional LICENSE file alongside ffmpeg.exe
+            string ffmpegSha256;
+            using (var fs = File.OpenRead(ffmpegTmp))
+                ffmpegSha256 = Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+
+            if (!string.IsNullOrWhiteSpace(requiredFfmpegSha256) &&
+                !string.Equals(ffmpegSha256, requiredFfmpegSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new UpdateVerificationException("CHECKSUM_MISMATCH",
+                    "Extracted ffmpeg.exe does not match the pinned SHA-256 hash compiled into SnipTen.");
+            }
+
             var licenseEntry = archive.Entries.FirstOrDefault(e =>
                 e.Name.StartsWith("LICENSE", StringComparison.OrdinalIgnoreCase));
             if (licenseEntry != null)
@@ -203,15 +312,12 @@ public static class VideoAddonService
                 try { licenseEntry.ExtractToFile(Path.Combine(targetDir, "LICENSE.ffmpeg.txt"), overwrite: true); } catch { }
             }
 
-            string ffmpegSha256;
-            using (var fs = File.OpenRead(ffmpegTmp))
-                ffmpegSha256 = Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
-
             File.Move(ffmpegTmp, ffmpegDest, overwrite: true);
 
             var manifest = new VideoAddonManifest
             {
                 Version = versionTag,
+                FfmpegVersion = PinnedFfmpegVersion,
                 ZipSha256 = zipSha256.ToLowerInvariant(),
                 FfmpegSha256 = ffmpegSha256,
                 InstalledUtc = DateTime.UtcNow
@@ -231,12 +337,17 @@ public static class VideoAddonService
     {
         try
         {
-            // Stop any lingering SnipTen-owned ffmpeg inside our addon directory
             string targetDir = GetAddonDirectory();
             string? exeDir = Path.GetDirectoryName(Environment.ProcessPath);
             var dirs = new List<string> { targetDir };
             if (!string.IsNullOrEmpty(exeDir))
                 dirs.Add(Path.Combine(exeDir, "addons", "video"));
+            if (ElevationService.IsRunningAsAdmin)
+            {
+                dirs.Add(Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                    "SnipTen", "Addons", "video"));
+            }
 
             foreach (string dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase))
             {
@@ -262,7 +373,7 @@ public static class VideoAddonService
                 }
                 catch { }
 
-                Directory.Delete(dir, recursive: true);
+                try { Directory.Delete(dir, recursive: true); } catch { }
             }
 
             return !IsInstalled();
@@ -275,7 +386,6 @@ public static class VideoAddonService
 
     private static async Task<(string? Url, string? Sha256, string TagName, long Size)> ResolveAddonAssetAsync(CancellationToken ct)
     {
-        // Try latest release first, then scan recent releases in case a hotfix release didn't re-upload the addon
         var urlsToCheck = new[] { LatestReleaseApiUrl, AllReleasesApiUrl };
         foreach (string apiUrl in urlsToCheck)
         {
@@ -322,10 +432,10 @@ public static class VideoAddonService
                         }
                     }
 
-                    if (!string.IsNullOrWhiteSpace(zipUrl))
+                    if (!string.IsNullOrWhiteSpace(zipUrl) && UpdateService.IsTrustedGitHubDownloadUrl(zipUrl))
                     {
                         string? sha = apiDigest;
-                        if (!string.IsNullOrWhiteSpace(sumsUrl))
+                        if (!string.IsNullOrWhiteSpace(sumsUrl) && UpdateService.IsTrustedGitHubDownloadUrl(sumsUrl))
                         {
                             try
                             {

@@ -71,6 +71,7 @@ public partial class QrResultWindow : Window
     private void BtnOpenLink_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_outcome?.ActionUrl)) return;
+        if (!UpdateService.IsSafeExternalActionUrl(_outcome.ActionUrl)) return;
         try
         {
             Process.Start(new ProcessStartInfo

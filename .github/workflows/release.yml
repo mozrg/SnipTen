@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version number (e.g. 1.0.8)'
+        description: 'Version number (e.g. 1.0.9)'
         required: true
-        default: '1.0.8'
+        default: '1.0.9'
 
 permissions:
   contents: write
@@ -81,28 +81,26 @@ jobs:
         shell: pwsh
         run: .\build-release.ps1 -Version "${{ steps.ver.outputs.version }}" -BuildAll
 
-      - name: Package Optional Video Addon (FFmpeg) & Refresh SHA256SUMS
+      - name: Package Optional Video Addon (Pinned FFmpeg 9.1 + SHA-256) & Refresh SHA256SUMS
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
           $work = Join-Path $env:RUNNER_TEMP "snipten_video_addon"
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           $srcZip = Join-Path $work "ffmpeg_src.zip"
-          $urls = @(
-            "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
-            "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
-          )
-          $downloaded = $false
-          foreach ($u in $urls) {
-            try {
-              Write-Host "Downloading FFmpeg source from $u..."
-              Invoke-WebRequest -Uri $u -OutFile $srcZip -UseBasicParsing -TimeoutSec 180
-              if ((Test-Path $srcZip) -and ((Get-Item $srcZip).Length -gt 10MB)) { $downloaded = $true; break }
-            } catch {
-              Write-Host "Source failed: $($_.Exception.Message)"
-            }
+
+          # Pinned immutable FFmpeg 9.1 essentials build + expected SHA-256 hashes
+          $pinnedUrl = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
+          $expectedZipSha256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
+          $expectedExeSha256 = "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07"
+
+          Write-Host "Downloading pinned FFmpeg 9.1 from $pinnedUrl..."
+          Invoke-WebRequest -Uri $pinnedUrl -OutFile $srcZip -TimeoutSec 240
+          $actualZipSha = (Get-FileHash -Path $srcZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualZipSha -ne $expectedZipSha256) {
+            throw "Pinned FFmpeg zip SHA-256 mismatch! Expected=$expectedZipSha256 Actual=$actualZipSha"
           }
-          if (-not $downloaded) { throw "Failed to download FFmpeg archive for Video Addon." }
 
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $extractDir = Join-Path $work "stage"
@@ -111,7 +109,12 @@ jobs:
           try {
             $ffEntry = $zip.Entries | Where-Object { $_.Name -ieq "ffmpeg.exe" } | Select-Object -First 1
             if ($null -eq $ffEntry) { throw "ffmpeg.exe not found in archive" }
-            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($ffEntry, (Join-Path $extractDir "ffmpeg.exe"), $true)
+            $ffOut = Join-Path $extractDir "ffmpeg.exe"
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($ffEntry, $ffOut, $true)
+            $actualExeSha = (Get-FileHash -Path $ffOut -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualExeSha -ne $expectedExeSha256) {
+              throw "Pinned ffmpeg.exe SHA-256 mismatch! Expected=$expectedExeSha256 Actual=$actualExeSha"
+            }
             $licEntry = $zip.Entries | Where-Object { $_.Name -ilike "LICENSE*" } | Select-Object -First 1
             if ($null -ne $licEntry) {
               [System.IO.Compression.ZipFileExtensions]::ExtractToFile($licEntry, (Join-Path $extractDir "LICENSE.txt"), $true)
