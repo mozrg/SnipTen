@@ -5,10 +5,14 @@ namespace SnipTen.Native;
 
 internal static class NativeMethods
 {
+    public const int SM_CXSCREEN = 0;
+    public const int SM_CYSCREEN = 1;
     public const int SM_XVIRTUALSCREEN = 76;
     public const int SM_YVIRTUALSCREEN = 77;
     public const int SM_CXVIRTUALSCREEN = 78;
     public const int SM_CYVIRTUALSCREEN = 79;
+    public const int LOGPIXELSX = 88;
+    public const int LOGPIXELSY = 90;
 
     public const int SRCCOPY = 0x00CC0020;
     public const int CAPTUREBLT = 0x40000000;
@@ -61,7 +65,9 @@ internal static class NativeMethods
     public const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
     public const uint DIB_RGB_COLORS = 0;
 
+    public const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+    public const int DWMWA_CLOAK = 13;
     public const int DWMWA_CLOAKED = 14;
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 
@@ -70,6 +76,7 @@ internal static class NativeMethods
     public const uint SWP_SHOWWINDOW = 0x0040;
     public const uint SWP_FRAMECHANGED = 0x0020;
 
+    public const uint MONITOR_DEFAULTTOPRIMARY = 1;
     public const uint MONITOR_DEFAULTTONEAREST = 2;
 
     public delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
@@ -372,6 +379,97 @@ internal static class NativeMethods
         }
         catch { }
         return false;
+    }
+
+    [DllImport("gdi32.dll")]
+    public static extern int GetDeviceCaps(IntPtr hdc, int nIndex);
+
+    public static void GetPrimaryDpiScale(out double scaleX, out double scaleY)
+    {
+        scaleX = 1.0;
+        scaleY = 1.0;
+        IntPtr hdc = GetDC(IntPtr.Zero);
+        if (hdc == IntPtr.Zero) return;
+        try
+        {
+            int dpiX = GetDeviceCaps(hdc, LOGPIXELSX);
+            int dpiY = GetDeviceCaps(hdc, LOGPIXELSY);
+            if (dpiX > 0) scaleX = dpiX / 96.0;
+            if (dpiY > 0) scaleY = dpiY / 96.0;
+        }
+        finally
+        {
+            ReleaseDC(IntPtr.Zero, hdc);
+        }
+    }
+
+    public static void DisableDwmTransitions(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            int disable = 1;
+            DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, ref disable, sizeof(int));
+        }
+        catch { }
+    }
+
+    public static void SetWindowCloaked(IntPtr hwnd, bool cloaked)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            int val = cloaked ? 1 : 0;
+            DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref val, sizeof(int));
+        }
+        catch { }
+    }
+
+    public static void PositionTopmostNoShow(IntPtr hwnd, int x, int y, int width, int height)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            SetWindowPos(hwnd, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
+        }
+        catch { }
+    }
+
+    public static void ActivateTopmostNoResize(IntPtr hwnd, int x, int y, int width, int height)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            AllowSetForegroundWindow(ASFW_ANY);
+
+            IntPtr fg = GetForegroundWindow();
+            uint curThread = GetCurrentThreadId();
+            uint fgThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out _) : 0;
+            bool attached = false;
+
+            if (fgThread != 0 && fgThread != curThread)
+                attached = AttachThreadInput(curThread, fgThread, true);
+
+            try
+            {
+                bool rectMatches = GetWindowRect(hwnd, out var r) &&
+                    r.Left == x && r.Top == y && r.Width == width && r.Height == height;
+                if (!rectMatches)
+                    SetWindowPos(hwnd, HWND_TOPMOST, x, y, width, height, SWP_SHOWWINDOW);
+                else
+                    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+
+                BringWindowToTop(hwnd);
+                SetForegroundWindow(hwnd);
+                SwitchToThisWindow(hwnd, true);
+            }
+            finally
+            {
+                if (attached)
+                    AttachThreadInput(curThread, fgThread, false);
+            }
+        }
+        catch { }
     }
 
     public static void ForceForegroundTopmost(IntPtr hwnd, int x, int y, int width, int height)

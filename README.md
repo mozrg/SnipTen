@@ -101,7 +101,7 @@
 
 ```powershell
 dotnet test tests\SnipTen.Tests\SnipTen.Tests.csproj -c Release
-.\build-release.ps1 -Version "1.0.7" -BuildAll
+.\build-release.ps1 -Version "1.0.8" -BuildAll
 ```
 
 ## Лицензия

@@ -1,7 +1,10 @@
-﻿using System.Windows;
+﻿using System.Diagnostics;
+using System.IO;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Threading;
 using SnipTen.Models;
 using SnipTen.Native;
 using SnipTen.Services;
@@ -17,11 +20,14 @@ public partial class SettingsWindow : Window
     private readonly UpdateService _updateService;
     private readonly GlobalKeyboardHook _keyboardHook;
     private readonly Action _onSettingsChanged;
+    private readonly Action _onSaveBoundsOnly;
     private readonly Action<UpdateInfo> _onUpdateAvailable;
     private readonly Action _onResetLayout;
     private readonly Func<AppSettings> _onResetAllSettings;
     private readonly Action _onRestartAsAdmin;
+    private readonly DispatcherTimer _boundsSaveTimer;
     private bool _isLoading;
+    private bool _boundsReady;
     private string? _recordingTarget;
     private CancellationTokenSource? _videoAddonCts;
 
@@ -32,6 +38,7 @@ public partial class SettingsWindow : Window
         UpdateService updateService,
         GlobalKeyboardHook keyboardHook,
         Action onSettingsChanged,
+        Action onSaveBoundsOnly,
         Action<UpdateInfo> onUpdateAvailable,
         Action onResetLayout,
         Func<AppSettings> onResetAllSettings,
@@ -43,6 +50,7 @@ public partial class SettingsWindow : Window
         _updateService = updateService;
         _keyboardHook = keyboardHook;
         _onSettingsChanged = onSettingsChanged;
+        _onSaveBoundsOnly = onSaveBoundsOnly;
         _onUpdateAvailable = onUpdateAvailable;
         _onResetLayout = onResetLayout;
         _onResetAllSettings = onResetAllSettings;
@@ -53,16 +61,114 @@ public partial class SettingsWindow : Window
         AboutLogoImage.Source = logo;
         VersionRun.Text = $" v{UpdateService.CurrentVersionString}";
 
+        _boundsSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+        _boundsSaveTimer.Tick += (_, _) =>
+        {
+            _boundsSaveTimer.Stop();
+            PersistCurrentWindowBounds();
+        };
+
         SourceInitialized += (_, _) => ThemeService.ApplyWindowDarkFrame(this, theme.IsDarkActive);
+        Loaded += (_, _) => _boundsReady = true;
+        LocationChanged += (_, _) => ScheduleBoundsSave();
+        SizeChanged += (_, _) => ScheduleBoundsSave();
         Deactivated += (_, _) => StopHotkeyRecording();
+        Closing += (_, _) =>
+        {
+            _boundsSaveTimer.Stop();
+            PersistCurrentWindowBounds();
+        };
         Closed += (_, _) =>
         {
+            _boundsSaveTimer.Stop();
             StopHotkeyRecording();
             _videoAddonCts?.Cancel();
+            _loc.LanguageChanged -= OnLanguageUpdated;
         };
+
         _loc.LanguageChanged += OnLanguageUpdated;
         LoadFromSettings();
         _ = CheckLegacyTaskBannerAsync();
+    }
+
+    /// <summary>
+    /// Restores the Settings window position & size whether opened from the tray menu or the main window.
+    /// Call right before Show() (after optionally setting Owner).
+    /// </summary>
+    public void ApplySavedWindowBounds()
+    {
+        if (_settings.RememberWindowBounds &&
+            _settings.SettingsWindowLeft.HasValue &&
+            _settings.SettingsWindowTop.HasValue)
+        {
+            var work = SystemParameters.WorkArea;
+            double vLeft = SystemParameters.VirtualScreenLeft;
+            double vTop = SystemParameters.VirtualScreenTop;
+            double vRight = vLeft + SystemParameters.VirtualScreenWidth;
+            double vBottom = vTop + SystemParameters.VirtualScreenHeight;
+
+            if (_settings.SettingsWindowWidth.HasValue)
+                Width = Math.Clamp(_settings.SettingsWindowWidth.Value, MinWidth, Math.Max(MinWidth, work.Width - 20));
+            if (_settings.SettingsWindowHeight.HasValue)
+                Height = Math.Clamp(_settings.SettingsWindowHeight.Value, MinHeight, Math.Max(MinHeight, work.Height - 20));
+
+            double l = _settings.SettingsWindowLeft.Value;
+            double t = _settings.SettingsWindowTop.Value;
+            if (l >= vLeft - 80 && l < vRight - 140 && t >= vTop - 20 && t < vBottom - 100)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = l;
+                Top = t;
+                return;
+            }
+        }
+
+        WindowStartupLocation = Owner != null
+            ? WindowStartupLocation.CenterOwner
+            : WindowStartupLocation.CenterScreen;
+    }
+
+    private void ScheduleBoundsSave()
+    {
+        if (!_boundsReady || !_settings.RememberWindowBounds || WindowState != WindowState.Normal)
+            return;
+        _boundsSaveTimer.Stop();
+        _boundsSaveTimer.Start();
+    }
+
+    private void PersistCurrentWindowBounds()
+    {
+        if (!_boundsReady || !_settings.RememberWindowBounds || WindowState != WindowState.Normal)
+            return;
+
+        if (!double.IsNaN(Left) && !double.IsNaN(Top) && ActualWidth >= MinWidth && ActualHeight >= MinHeight)
+        {
+            _settings.SettingsWindowLeft = Math.Round(Left);
+            _settings.SettingsWindowTop = Math.Round(Top);
+            _settings.SettingsWindowWidth = Math.Round(ActualWidth);
+            _settings.SettingsWindowHeight = Math.Round(ActualHeight);
+            _onSaveBoundsOnly();
+        }
+    }
+
+    private void NavCategory_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (sender is not FrameworkElement fe || fe.Tag is not string category) return;
+        StopHotkeyRecording();
+        ShowCategory(category);
+    }
+
+    private void ShowCategory(string category)
+    {
+        PageGeneral.Visibility = category == "General" ? Visibility.Visible : Visibility.Collapsed;
+        PageCapture.Visibility = category == "Capture" ? Visibility.Visible : Visibility.Collapsed;
+        PageHotkeys.Visibility = category == "Hotkeys" ? Visibility.Visible : Visibility.Collapsed;
+        PageSave.Visibility = category == "Save" ? Visibility.Visible : Visibility.Collapsed;
+        PageVideo.Visibility = category == "Video" ? Visibility.Visible : Visibility.Collapsed;
+        PageUpdates.Visibility = category == "Updates" ? Visibility.Visible : Visibility.Collapsed;
+
+        ContentScrollViewer.ScrollToVerticalOffset(0);
     }
 
     private async Task CheckLegacyTaskBannerAsync()
@@ -84,20 +190,42 @@ public partial class SettingsWindow : Window
         bool installed = VideoAddonService.IsInstalled();
         BtnVideoAddonDownload.Visibility = installed ? Visibility.Collapsed : Visibility.Visible;
         BtnVideoAddonRemove.Visibility = installed ? Visibility.Visible : Visibility.Collapsed;
+        VideoLockedBanner.Visibility = installed ? Visibility.Collapsed : Visibility.Visible;
+
+        // Lock & dim ALL video settings until the Video Addon is downloaded; unlock immediately once installed!
+        VideoSettingsPanel.IsEnabled = installed;
+        VideoSettingsPanel.Opacity = installed ? 1.0 : 0.42;
 
         if (installed)
         {
             double mb = VideoAddonService.GetInstalledSizeBytes() / (1024.0 * 1024.0);
             TxtVideoAddonStatus.Text = string.Format(_loc["VideoAddonStatusInstalled"], mb);
             if (TryFindResource("SuccessBrush") is System.Windows.Media.Brush okBrush)
+            {
                 TxtVideoAddonStatus.Foreground = okBrush;
+                NavVideoStatusDot.Fill = okBrush;
+                NavVideoStatusDot.Opacity = 0.95;
+            }
         }
         else
         {
             TxtVideoAddonStatus.Text = _loc["VideoAddonStatusMissing"];
             if (TryFindResource("TextSecondaryBrush") is System.Windows.Media.Brush secBrush)
+            {
                 TxtVideoAddonStatus.Foreground = secBrush;
+                NavVideoStatusDot.Fill = secBrush;
+                NavVideoStatusDot.Opacity = 0.45;
+            }
         }
+
+        UpdateVideoAudioGroupState();
+    }
+
+    private void UpdateVideoAudioGroupState()
+    {
+        bool isGif = _settings.VideoFormat == VideoOutputFormat.Gif;
+        VideoAudioSettingsGroup.IsEnabled = !isGif;
+        VideoAudioSettingsGroup.Opacity = isGif ? 0.50 : 1.0;
     }
 
     private void UpdateAdminModeUi()
@@ -117,6 +245,7 @@ public partial class SettingsWindow : Window
         try
         {
             _settings.EnsureHotkeysInitialized(migratedFromLegacy: false);
+            _settings.EnsureDefaultsValid();
 
             SelectComboByTag(ComboLanguage, _settings.Language);
             SelectComboByTag(ComboTheme, _settings.Theme.ToString());
@@ -150,11 +279,21 @@ public partial class SettingsWindow : Window
 
             ToggleAutoCheckUpdates.IsChecked = _settings.AutoCheckUpdates;
 
+            // Video settings
+            SelectComboByTag(ComboVideoCaptureMode, _settings.VideoCaptureMode.ToString());
+            SelectComboByTag(ComboVideoStartDelay, _settings.VideoStartDelaySeconds.ToString());
+            TxtVideoSaveFolder.Text = _settings.VideoSaveFolder;
             SelectComboByTag(ComboVideoFormat, _settings.VideoFormat.ToString());
             SelectComboByTag(ComboVideoFps, _settings.VideoFps.ToString());
+            SelectComboByTag(ComboVideoQuality, _settings.VideoQuality.ToString());
+            SelectComboByTag(ComboVideoPreset, _settings.VideoEncoderPreset.ToString());
+            SelectComboByTag(ComboVideoAudioBitrate, _settings.VideoAudioBitrateKbps.ToString());
             ToggleVideoSysAudio.IsChecked = _settings.VideoRecordSystemAudio;
             ToggleVideoMic.IsChecked = _settings.VideoRecordMicrophone;
             ToggleVideoCursor.IsChecked = _settings.VideoDrawCursor;
+            ToggleVideoShowFrame.IsChecked = _settings.VideoShowRecordingFrame;
+            ToggleVideoCopyClip.IsChecked = _settings.VideoCopyToClipboard;
+            ToggleVideoShowToast.IsChecked = _settings.VideoShowToast;
             UpdateVideoAddonUi();
         }
         finally
@@ -206,7 +345,6 @@ public partial class SettingsWindow : Window
         _recordingTarget = target;
         RefreshHotkeyButtons();
 
-        // Use WH_KEYBOARD_LL directly so ANY key & ANY modifier combo (including PrintScreen, Win+*, Alt+F4, Backspace, Delete, F1-F24, Media, OEM) records reliably!
         _keyboardHook.BeginRecording(
             onRecorded: captured =>
             {
@@ -256,6 +394,23 @@ public partial class SettingsWindow : Window
         StopHotkeyRecording();
         AssignRecordedHotkey(target, new HotkeyBinding());
         RefreshHotkeyButtons();
+    }
+
+    private void BtnResetHotkeys_Click(object sender, RoutedEventArgs e)
+    {
+        StopHotkeyRecording();
+        _settings.ResetHotkeysToDefault();
+        _isLoading = true;
+        try
+        {
+            TogglePrintScreen.IsChecked = _settings.CaptureOnPrintScreen;
+            RefreshHotkeyButtons();
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+        _onSettingsChanged();
     }
 
     private static void SelectComboByTag(System.Windows.Controls.ComboBox combo, string tag)
@@ -309,13 +464,29 @@ public partial class SettingsWindow : Window
 
         _settings.AutoCheckUpdates = ToggleAutoCheckUpdates.IsChecked == true;
 
+        // Video settings
+        if (Enum.TryParse<VideoCaptureMode>(GetSelectedTag(ComboVideoCaptureMode), out var vMode))
+            _settings.VideoCaptureMode = vMode;
+        if (int.TryParse(GetSelectedTag(ComboVideoStartDelay), out int vDelay))
+            _settings.VideoStartDelaySeconds = vDelay;
         if (Enum.TryParse<VideoOutputFormat>(GetSelectedTag(ComboVideoFormat), out var vFmt))
             _settings.VideoFormat = vFmt;
         if (int.TryParse(GetSelectedTag(ComboVideoFps), out int vFps))
             _settings.VideoFps = vFps;
+        if (Enum.TryParse<VideoQuality>(GetSelectedTag(ComboVideoQuality), out var vQual))
+            _settings.VideoQuality = vQual;
+        if (Enum.TryParse<VideoEncoderPreset>(GetSelectedTag(ComboVideoPreset), out var vPreset))
+            _settings.VideoEncoderPreset = vPreset;
+        if (int.TryParse(GetSelectedTag(ComboVideoAudioBitrate), out int vAudioBitrate))
+            _settings.VideoAudioBitrateKbps = vAudioBitrate;
+
         _settings.VideoRecordSystemAudio = ToggleVideoSysAudio.IsChecked == true;
         _settings.VideoRecordMicrophone = ToggleVideoMic.IsChecked == true;
         _settings.VideoDrawCursor = ToggleVideoCursor.IsChecked == true;
+        _settings.VideoShowRecordingFrame = ToggleVideoShowFrame.IsChecked == true;
+        _settings.VideoCopyToClipboard = ToggleVideoCopyClip.IsChecked == true;
+        _settings.VideoShowToast = ToggleVideoShowToast.IsChecked == true;
+        UpdateVideoAudioGroupState();
 
         _onSettingsChanged();
     }
@@ -353,6 +524,11 @@ public partial class SettingsWindow : Window
     private void BtnResetLayout_Click(object sender, RoutedEventArgs e)
     {
         _onResetLayout();
+        var work = SystemParameters.WorkArea;
+        Width = Math.Min(800, work.Width - 40);
+        Height = Math.Min(640, work.Height - 40);
+        Left = work.Left + (work.Width - Width) * 0.5;
+        Top = work.Top + (work.Height - Height) * 0.5;
         ResetFeedbackText.Text = $"✓ {_loc["SettingsResetDone"]}";
     }
 
@@ -418,6 +594,41 @@ public partial class SettingsWindow : Window
             TxtSaveFolder.Text = dlg.SelectedPath;
             _onSettingsChanged();
         }
+    }
+
+    private void BtnBrowseVideoFolder_Click(object sender, RoutedEventArgs e)
+    {
+        string currentDir = string.IsNullOrWhiteSpace(_settings.VideoSaveFolder)
+            ? AppSettings.GetDefaultVideosFolder()
+            : _settings.VideoSaveFolder;
+        try { Directory.CreateDirectory(currentDir); } catch { }
+
+        using var dlg = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = _loc["SettingsVideoSaveFolder"],
+            InitialDirectory = currentDir,
+            UseDescriptionForTitle = true
+        };
+
+        if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
+        {
+            _settings.VideoSaveFolder = dlg.SelectedPath;
+            TxtVideoSaveFolder.Text = dlg.SelectedPath;
+            _onSettingsChanged();
+        }
+    }
+
+    private void BtnOpenVideoFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string dir = string.IsNullOrWhiteSpace(_settings.VideoSaveFolder)
+                ? AppSettings.GetDefaultVideosFolder()
+                : _settings.VideoSaveFolder;
+            Directory.CreateDirectory(dir);
+            Process.Start("explorer.exe", $"\"{dir}\"");
+        }
+        catch { }
     }
 
     private void BtnRemoveLegacyTask_Click(object sender, RoutedEventArgs e)
@@ -501,12 +712,11 @@ public partial class SettingsWindow : Window
         _onRestartAsAdmin();
     }
 
-    private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();
-
     private void Window_PreviewKeyDown(object sender, WpfKeyEventArgs e)
     {
         if (_recordingTarget != null)
         {
+            // Swallow key navigation while WH_KEYBOARD_LL is actively recording any key/combo
             e.Handled = true;
             return;
         }
@@ -516,5 +726,10 @@ public partial class SettingsWindow : Window
             Close();
             e.Handled = true;
         }
+    }
+
+    private void BtnClose_Click(object sender, RoutedEventArgs e)
+    {
+        Close();
     }
 }

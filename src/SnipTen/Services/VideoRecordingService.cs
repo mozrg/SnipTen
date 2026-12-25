@@ -13,6 +13,29 @@ public enum VideoOutputFormat
     Webm
 }
 
+public enum VideoCaptureMode
+{
+    SelectRegion = 0,
+    ActiveMonitor = 1,
+    PrimaryMonitor = 2,
+    AllMonitors = 3
+}
+
+public enum VideoQuality
+{
+    Low = 0,
+    Medium = 1,
+    High = 2,
+    Ultra = 3
+}
+
+public enum VideoEncoderPreset
+{
+    Ultrafast = 0,
+    Veryfast = 1,
+    Fast = 2
+}
+
 public sealed record VideoRecordingOptions(
     int PhysicalLeft,
     int PhysicalTop,
@@ -24,7 +47,11 @@ public sealed record VideoRecordingOptions(
     bool RecordMicrophone,
     bool DrawMouseCursor,
     string OutputFolder,
-    string FilePrefix);
+    string FilePrefix,
+    VideoQuality Quality = VideoQuality.High,
+    VideoEncoderPreset Preset = VideoEncoderPreset.Veryfast,
+    int AudioBitrateKbps = 192,
+    bool ShowRecordingFrame = true);
 
 public sealed record VideoRecordingResult(
     bool Success,
@@ -75,11 +102,24 @@ public sealed class VideoRecordingService : IDisposable
     {
         int w = Math.Max(16, opt.PhysicalWidth & ~1); // Even width required for yuv420p
         int h = Math.Max(16, opt.PhysicalHeight & ~1);
-        int fps = opt.Format == VideoOutputFormat.Gif ? Math.Min(opt.Fps, 20) : Math.Clamp(opt.Fps, 10, 60);
+        int fps = opt.Format == VideoOutputFormat.Gif ? Math.Clamp(opt.Fps, 10, 20) : Math.Clamp(opt.Fps, 10, 60);
         int drawMouse = opt.DrawMouseCursor ? 1 : 0;
+        int crf = opt.Quality switch
+        {
+            VideoQuality.Low => 28,
+            VideoQuality.Medium => 23,
+            VideoQuality.Ultra => 14,
+            _ => 18
+        };
+        string preset = opt.Preset switch
+        {
+            VideoEncoderPreset.Ultrafast => "ultrafast",
+            VideoEncoderPreset.Fast => "fast",
+            _ => "veryfast"
+        };
 
         return string.Create(CultureInfo.InvariantCulture,
-            $"-y -hide_banner -loglevel error -f gdigrab -framerate {fps} -draw_mouse {drawMouse} -offset_x {opt.PhysicalLeft} -offset_y {opt.PhysicalTop} -video_size {w}x{h} -i desktop -c:v libx264 -preset ultrafast -crf 20 -pix_fmt yuv420p \"{outputSegmentPath}\"");
+            $"-y -hide_banner -loglevel error -f gdigrab -framerate {fps} -draw_mouse {drawMouse} -offset_x {opt.PhysicalLeft} -offset_y {opt.PhysicalTop} -video_size {w}x{h} -i desktop -c:v libx264 -preset {preset} -crf {crf} -pix_fmt yuv420p \"{outputSegmentPath}\"");
     }
 
     public bool Start(out string? errorMessage)
@@ -272,10 +312,19 @@ public sealed class VideoRecordingService : IDisposable
 
     private async Task FinalizeOutputAsync(string videoInput, string outputPath, string? sysWav, string? micWav)
     {
+        int audioBitrate = _options.AudioBitrateKbps is 128 or 192 or 256 or 320 ? _options.AudioBitrateKbps : 192;
+
         if (_options.Format == VideoOutputFormat.Gif)
         {
-            int gifFps = Math.Clamp(_options.Fps, 10, 15);
-            string filter = $"fps={gifFps},scale='min(1280,iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3";
+            int gifFps = Math.Clamp(_options.Fps, 10, 20);
+            int maxWidth = _options.Quality switch
+            {
+                VideoQuality.Low => 720,
+                VideoQuality.Medium => 960,
+                VideoQuality.Ultra => 1920,
+                _ => 1280
+            };
+            string filter = $"fps={gifFps},scale='min({maxWidth},iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3";
             string args = $"-y -hide_banner -loglevel error -i \"{videoInput}\" -vf \"{filter}\" -loop 0 \"{outputPath}\"";
             await RunFfmpegAsync(args);
             return;
@@ -283,14 +332,21 @@ public sealed class VideoRecordingService : IDisposable
 
         if (_options.Format == VideoOutputFormat.Webm)
         {
+            string vp8Quality = _options.Quality switch
+            {
+                VideoQuality.Low => "-b:v 1.5M -crf 30",
+                VideoQuality.Medium => "-b:v 3M -crf 24",
+                VideoQuality.Ultra => "-b:v 10M -crf 14",
+                _ => "-b:v 6M -crf 18"
+            };
             string args = BuildMuxArgs(videoInput, outputPath, sysWav, micWav,
-                videoCodec: "-c:v libvpx -b:v 2.5M -crf 24 -deadline realtime -cpu-used 5",
-                audioCodec: "-c:a libopus -b:a 128k");
+                videoCodec: $"-c:v libvpx {vp8Quality} -deadline realtime -cpu-used 5",
+                audioCodec: $"-c:a libopus -b:a {audioBitrate}k");
             await RunFfmpegAsync(args);
             return;
         }
 
-        // MP4: faststream copy when no re-encode needed, plus AAC audio muxing
+        // MP4: fast stream copy when no re-encode needed, plus AAC audio muxing
         if (sysWav == null && micWav == null)
         {
             string args = $"-y -hide_banner -loglevel error -i \"{videoInput}\" -c copy -movflags +faststart \"{outputPath}\"";
@@ -300,7 +356,7 @@ public sealed class VideoRecordingService : IDisposable
         {
             string args = BuildMuxArgs(videoInput, outputPath, sysWav, micWav,
                 videoCodec: "-c:v copy",
-                audioCodec: "-c:a aac -b:a 192k -movflags +faststart");
+                audioCodec: $"-c:a aac -b:a {audioBitrate}k -movflags +faststart");
             await RunFfmpegAsync(args);
         }
     }

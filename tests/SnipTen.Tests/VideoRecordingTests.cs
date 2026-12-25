@@ -107,4 +107,131 @@ public sealed class VideoRecordingTests
             if (File.Exists(tempFile)) File.Delete(tempFile);
         }
     }
+
+    [Fact]
+    public void BuildGdigrabSegmentArgsAppliesQualityAndCpuPreset()
+    {
+        var ultraFast = new VideoRecordingOptions(
+            0, 0, 1920, 1080, VideoOutputFormat.Mp4, 60,
+            true, false, true, "C:\\Videos", "Rec",
+            Quality: VideoQuality.Ultra, Preset: VideoEncoderPreset.Ultrafast);
+        string args1 = VideoRecordingService.BuildGdigrabSegmentArgs(ultraFast, "C:\\tmp\\s1.mp4");
+        Assert.Contains("-crf 14", args1);
+        Assert.Contains("-preset ultrafast", args1);
+
+        var lowFast = new VideoRecordingOptions(
+            0, 0, 1920, 1080, VideoOutputFormat.Mp4, 30,
+            true, false, true, "C:\\Videos", "Rec",
+            Quality: VideoQuality.Low, Preset: VideoEncoderPreset.Fast);
+        string args2 = VideoRecordingService.BuildGdigrabSegmentArgs(lowFast, "C:\\tmp\\s2.mp4");
+        Assert.Contains("-crf 28", args2);
+        Assert.Contains("-preset fast", args2);
+    }
+
+    [Fact]
+    public void SettingsServicePreservesAllUserSettingsAndRecoversFromBackup()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"snipten_cfg_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string cfgPath = Path.Combine(tempDir, "settings.json");
+        try
+        {
+            var svc = new SettingsService(cfgPath);
+            var s = svc.Current;
+            s.Language = "de";
+            s.ShowMagnifierLoupe = false;
+            s.ToastDurationSeconds = 8;
+            s.StartWithWindows = true;
+            s.SettingsWindowLeft = 240;
+            s.SettingsWindowTop = 180;
+            s.SettingsWindowWidth = 820;
+            s.SettingsWindowHeight = 660;
+            s.VideoCaptureMode = VideoCaptureMode.ActiveMonitor;
+            s.VideoStartDelaySeconds = 3;
+            s.VideoSaveFolder = @"D:\MyVideos";
+            s.VideoQuality = VideoQuality.Ultra;
+            s.VideoEncoderPreset = VideoEncoderPreset.Ultrafast;
+            s.VideoAudioBitrateKbps = 256;
+            s.VideoShowRecordingFrame = false;
+            s.VideoCopyToClipboard = false;
+            s.VideoShowToast = false;
+            s.CustomCaptureHotkey = new Models.HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x46 };
+            svc.Save();
+            // Second save creates .bak backup
+            svc.SaveBoundsOnly();
+
+            // Reload normally -> every single setting must match
+            var reloaded = new SettingsService(cfgPath).Current;
+            Assert.Equal("de", reloaded.Language);
+            Assert.False(reloaded.ShowMagnifierLoupe);
+            Assert.Equal(8, reloaded.ToastDurationSeconds);
+            Assert.True(reloaded.StartWithWindows);
+            Assert.Equal(240, reloaded.SettingsWindowLeft);
+            Assert.Equal(180, reloaded.SettingsWindowTop);
+            Assert.Equal(820, reloaded.SettingsWindowWidth);
+            Assert.Equal(660, reloaded.SettingsWindowHeight);
+            Assert.Equal(VideoCaptureMode.ActiveMonitor, reloaded.VideoCaptureMode);
+            Assert.Equal(3, reloaded.VideoStartDelaySeconds);
+            Assert.Equal(@"D:\MyVideos", reloaded.VideoSaveFolder);
+            Assert.Equal(VideoQuality.Ultra, reloaded.VideoQuality);
+            Assert.Equal(VideoEncoderPreset.Ultrafast, reloaded.VideoEncoderPreset);
+            Assert.Equal(256, reloaded.VideoAudioBitrateKbps);
+            Assert.False(reloaded.VideoShowRecordingFrame);
+            Assert.False(reloaded.VideoCopyToClipboard);
+            Assert.False(reloaded.VideoShowToast);
+            Assert.Equal(0x46, reloaded.CustomCaptureHotkey!.VirtualKey);
+
+            // Simulate truncated settings.json (e.g. abrupt kill during update) -> must recover from .bak!
+            File.WriteAllText(cfgPath, "{ \"Language\": ");
+            var recovered = new SettingsService(cfgPath).Current;
+            Assert.Equal("de", recovered.Language);
+            Assert.Equal(240, recovered.SettingsWindowLeft);
+            Assert.Equal(VideoCaptureMode.ActiveMonitor, recovered.VideoCaptureMode);
+            Assert.Equal(@"D:\MyVideos", recovered.VideoSaveFolder);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void SettingsServiceMigratesLegacyV106JsonWithoutResettingExistingFields()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"snipten_mig_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string cfgPath = Path.Combine(tempDir, "settings.json");
+        try
+        {
+            // Minimal v1.0.6 JSON without any v1.0.8 video/settings-bounds fields
+            File.WriteAllText(cfgPath, """
+            {
+              "Language": "ru",
+              "ShowMagnifierLoupe": false,
+              "PostCaptureBehavior": 1,
+              "ToastDurationSeconds": 3,
+              "StartWithWindows": true,
+              "AutoSaveFolder": "C:\\Users\\Test\\Shots",
+              "CustomCaptureHotkey": { "VirtualKey": 70, "Ctrl": true, "Shift": true, "Alt": false, "Win": false }
+            }
+            """);
+
+            var loaded = new SettingsService(cfgPath).Current;
+            Assert.Equal("ru", loaded.Language);
+            Assert.False(loaded.ShowMagnifierLoupe);
+            Assert.Equal(Models.PostCaptureBehavior.QuietToast, loaded.PostCaptureBehavior);
+            Assert.Equal(3, loaded.ToastDurationSeconds);
+            Assert.True(loaded.StartWithWindows);
+            Assert.Equal(@"C:\Users\Test\Shots", loaded.AutoSaveFolder);
+            Assert.Equal(70, loaded.CustomCaptureHotkey!.VirtualKey);
+            // New v1.0.8 defaults populated cleanly
+            Assert.False(string.IsNullOrWhiteSpace(loaded.VideoSaveFolder));
+            Assert.Equal(VideoQuality.High, loaded.VideoQuality);
+            Assert.Equal(VideoCaptureMode.SelectRegion, loaded.VideoCaptureMode);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
 }

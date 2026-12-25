@@ -33,6 +33,11 @@ public partial class MainWindow : Window
     private PreConfigHotkey _hkCapture = new() { Ctrl = true, Shift = true, VirtualKey = 0x53 };
     private PreConfigHotkey _hkRepeat = new() { Ctrl = true, Shift = true, VirtualKey = 0x52 };
     private string? _recordingHkTarget;
+    private bool _hasExistingSettings;
+    private bool _userChangedLanguage;
+    private bool _userChangedAutostart;
+    private bool _userVisitedPreConfig;
+    private bool _userChangedSmoothAnim;
 
     public MainWindow(SetupMode mode, string? dirArg, int? oldPid, bool silent)
     {
@@ -50,10 +55,15 @@ public partial class MainWindow : Window
         VersionBadgeText.Text = $"v{InstallEngine.InstallerVersion}";
 
         var existingCfg = InstallEngine.LoadExistingAppSettings();
+        _hasExistingSettings = existingCfg.HasExistingSettings;
         _saveFolder = existingCfg.AutoSaveFolder;
-        _selectedLanguage = File.Exists(InstallEngine.SettingsFilePath)
+        _selectedLanguage = existingCfg.HasExistingSettings
             ? InstallerLocalization.Normalize(existingCfg.Language)
             : InstallerLocalization.Normalize(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName);
+
+        ChkAutostart.IsChecked = existingCfg.StartWithWindows;
+        ChkAutostart.Click += (_, _) => _userChangedAutostart = true;
+        ChkSmoothAndAnim.Click += (_, _) => _userChangedSmoothAnim = true;
 
         ApplyPreConfigToUi(existingCfg);
         SelectLanguageCard(_selectedLanguage);
@@ -160,6 +170,7 @@ public partial class MainWindow : Window
         if (sender is FrameworkElement fe && fe.Tag is string code)
         {
             _selectedLanguage = InstallerLocalization.Normalize(code);
+            _userChangedLanguage = true;
             ApplyLanguageUi();
         }
     }
@@ -282,6 +293,7 @@ public partial class MainWindow : Window
     {
         StopRecording();
         _installStep = Math.Clamp(step, 0, 2);
+        if (_installStep == 2) _userVisitedPreConfig = true;
         TabStepLang.IsChecked = _installStep == 0;
         TabStepInstall.IsChecked = _installStep == 1;
         TabStepConfig.IsChecked = _installStep == 2;
@@ -407,6 +419,10 @@ public partial class MainWindow : Window
             StartWithWindows = ChkAutostart.IsChecked == true,
             LaunchAfterInstall = ChkLaunch.IsChecked == true,
             InstallVideoAddon = ChkVideoAddon.IsChecked == true,
+            PreserveExistingSettings = _hasExistingSettings && !_userVisitedPreConfig,
+            LanguageWasChanged = _userChangedLanguage,
+            AutostartWasChanged = _userChangedAutostart,
+            SmoothAnimWasChanged = _userChangedSmoothAnim,
             AppConfig = ReadPreConfigFromUi()
         };
 

@@ -61,6 +61,12 @@ public sealed class AppSettings
     public double EditorHeight { get; set; } = 720;
     public bool EditorMaximized { get; set; } = false;
 
+    // Settings window bounds persistence (works when opened from tray or main window)
+    public double? SettingsWindowLeft { get; set; }
+    public double? SettingsWindowTop { get; set; }
+    public double? SettingsWindowWidth { get; set; }
+    public double? SettingsWindowHeight { get; set; }
+
     // Last captured physical region for Repeat Last Region hotkey
     public SavedRegion? LastCaptureRegion { get; set; }
 
@@ -107,11 +113,20 @@ public sealed class AppSettings
     public int BeautifyAspectIndex { get; set; } = 0; // 0=Auto, 1=16:9, 2=4:3, 3=1:1
 
     // Video Recording Addon preferences (optional module)
+    public Services.VideoCaptureMode VideoCaptureMode { get; set; } = Services.VideoCaptureMode.SelectRegion;
+    public int VideoStartDelaySeconds { get; set; } = 0;
+    public string VideoSaveFolder { get; set; } = GetDefaultVideosFolder();
     public Services.VideoOutputFormat VideoFormat { get; set; } = Services.VideoOutputFormat.Mp4;
     public int VideoFps { get; set; } = 30;
+    public Services.VideoQuality VideoQuality { get; set; } = Services.VideoQuality.High;
+    public Services.VideoEncoderPreset VideoEncoderPreset { get; set; } = Services.VideoEncoderPreset.Veryfast;
+    public int VideoAudioBitrateKbps { get; set; } = 192;
     public bool VideoRecordSystemAudio { get; set; } = true;
     public bool VideoRecordMicrophone { get; set; } = false;
     public bool VideoDrawCursor { get; set; } = true;
+    public bool VideoShowRecordingFrame { get; set; } = true;
+    public bool VideoCopyToClipboard { get; set; } = true;
+    public bool VideoShowToast { get; set; } = true;
 
     public void EnsureHotkeysInitialized(bool migratedFromLegacy)
     {
@@ -147,6 +162,32 @@ public sealed class AppSettings
         return EnabledSaveFormats.Distinct().ToList();
     }
 
+    public void EnsureDefaultsValid()
+    {
+        if (string.IsNullOrWhiteSpace(Language))
+            Language = "ru";
+        if (string.IsNullOrWhiteSpace(AutoSaveFolder))
+            AutoSaveFolder = GetDefaultScreenshotsFolder();
+        if (string.IsNullOrWhiteSpace(VideoSaveFolder))
+            VideoSaveFolder = GetDefaultVideosFolder();
+        if (EnabledSaveFormats == null || EnabledSaveFormats.Count == 0)
+            EnabledSaveFormats = [DefaultSaveFormat];
+        ToastDurationSeconds = Math.Clamp(ToastDurationSeconds, 3, 30);
+        VideoFps = VideoFps is 15 or 24 or 30 or 60 ? VideoFps : 30;
+        VideoStartDelaySeconds = VideoStartDelaySeconds is 0 or 3 or 5 ? VideoStartDelaySeconds : 0;
+        VideoAudioBitrateKbps = VideoAudioBitrateKbps is 128 or 192 or 256 or 320 ? VideoAudioBitrateKbps : 192;
+    }
+
+    public void ResetHotkeysToDefault()
+    {
+        CaptureOnPrintScreen = true;
+        CustomCaptureHotkey = new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x53 };
+        CustomRepeatHotkey = new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x52 };
+        CustomRulerHotkey = new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x4D };
+        CustomQrHotkey = new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x51 };
+        CustomVideoHotkey = new HotkeyBinding { Ctrl = true, Shift = true, VirtualKey = 0x56 };
+    }
+
     public void ResetWindowBoundsToDefault()
     {
         WindowLeft = null;
@@ -154,6 +195,18 @@ public sealed class AppSettings
         EditorWidth = 1080;
         EditorHeight = 720;
         EditorMaximized = false;
+        SettingsWindowLeft = null;
+        SettingsWindowTop = null;
+        SettingsWindowWidth = null;
+        SettingsWindowHeight = null;
+    }
+
+    public static string GetDefaultVideosFolder()
+    {
+        var videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+        if (string.IsNullOrWhiteSpace(videos))
+            return GetDefaultScreenshotsFolder();
+        return Path.Combine(videos, "SnipTen");
     }
 
     public static string GetDefaultScreenshotsFolder()

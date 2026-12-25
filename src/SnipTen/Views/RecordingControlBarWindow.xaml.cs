@@ -19,7 +19,7 @@ public partial class RecordingControlBarWindow : Window
     private readonly Action<VideoRecordingResult> _onCompleted;
     private readonly Action _onCancelled;
     private readonly DispatcherTimer _uiTimer;
-    private readonly RecordingRegionFrameWindow _frameWindow;
+    private readonly RecordingRegionFrameWindow? _frameWindow;
     private bool _finishing;
     private bool _blinkPhase;
 
@@ -38,11 +38,14 @@ public partial class RecordingControlBarWindow : Window
         _onCancelled = onCancelled;
 
         FormatBadgeText.Text = options.Format == VideoOutputFormat.Gif
-            ? $"GIF • {Math.Min(options.Fps, 15)}"
+            ? $"GIF • {Math.Clamp(options.Fps, 10, 20)}"
             : $"{options.Format.ToString().ToUpperInvariant()} • {options.Fps}";
 
-        _frameWindow = new RecordingRegionFrameWindow(
-            options.PhysicalLeft, options.PhysicalTop, options.PhysicalWidth, options.PhysicalHeight);
+        if (options.ShowRecordingFrame)
+        {
+            _frameWindow = new RecordingRegionFrameWindow(
+                options.PhysicalLeft, options.PhysicalTop, options.PhysicalWidth, options.PhysicalHeight);
+        }
 
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
         _uiTimer.Tick += UiTimer_Tick;
@@ -65,7 +68,7 @@ public partial class RecordingControlBarWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         PositionNearRecordingArea();
-        _frameWindow.Show();
+        _frameWindow?.Show();
         _uiTimer.Start();
     }
 
@@ -122,7 +125,7 @@ public partial class RecordingControlBarWindow : Window
             if (TryFindResource("IconPause") is Geometry pauseGeo)
                 PausePlayGlyph.Data = pauseGeo;
             BtnPauseResume.ToolTip = _loc["VideoPause"];
-            _frameWindow.SetPausedVisual(false);
+            _frameWindow?.SetPausedVisual(false);
         }
         else
         {
@@ -130,7 +133,7 @@ public partial class RecordingControlBarWindow : Window
             if (TryFindResource("IconPlay") is Geometry playGeo)
                 PausePlayGlyph.Data = playGeo;
             BtnPauseResume.ToolTip = _loc["VideoResume"];
-            _frameWindow.SetPausedVisual(true);
+            _frameWindow?.SetPausedVisual(true);
         }
     }
 
@@ -146,7 +149,7 @@ public partial class RecordingControlBarWindow : Window
         RecDot.Fill = new SolidColorBrush(MediaColor.FromRgb(0x60, 0xCD, 0xFF));
         RecDot.Opacity = 1.0;
 
-        try { _frameWindow.Close(); } catch { }
+        try { _frameWindow?.Close(); } catch { }
 
         var result = await _recorder.StopAndFinalizeAsync();
         Close();
@@ -160,7 +163,7 @@ public partial class RecordingControlBarWindow : Window
         if (_finishing) return;
         _finishing = true;
         _uiTimer.Stop();
-        try { _frameWindow.Close(); } catch { }
+        try { _frameWindow?.Close(); } catch { }
         _recorder.Cancel();
         Close();
         _onCancelled();
@@ -177,7 +180,7 @@ public partial class RecordingControlBarWindow : Window
     private void OnClosed(object? sender, EventArgs e)
     {
         _uiTimer.Stop();
-        try { _frameWindow.Close(); } catch { }
+        try { _frameWindow?.Close(); } catch { }
         if (!_finishing)
         {
             _finishing = true;

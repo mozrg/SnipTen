@@ -86,6 +86,7 @@ public partial class CaptureOverlayWindow : Window
     private readonly bool _directQrMode;
     private bool _videoSelectMode;
     private HwndSource? _hwndSource;
+    private bool _overlayRevealed;
 
     private CaptureMode _activeMode;
     private bool _quickMarkupEnabled;
@@ -191,10 +192,23 @@ public partial class CaptureOverlayWindow : Window
 
         BuildQuickColorSwatches();
 
+        // Pre-position window at exact logical virtual-screen bounds BEFORE CreateWindowEx so Windows never
+        // paints an intermediate CW_USEDEFAULT dark rectangle and stretches it to full resolution!
+        NativeMethods.GetPrimaryDpiScale(out double initScaleX, out double initScaleY);
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = snapshot.VirtualLeft / initScaleX;
+        Top = snapshot.VirtualTop / initScaleY;
+        Width = snapshot.VirtualWidth / initScaleX;
+        Height = snapshot.VirtualHeight / initScaleY;
+
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
+        ContentRendered += (_, _) => RevealOverlayOnce();
         Closed += (_, _) =>
         {
+            var closedHwnd = new WindowInteropHelper(this).Handle;
+            if (closedHwnd != IntPtr.Zero)
+                NativeMethods.SetWindowCloaked(closedHwnd, false);
             if (_hwndSource != null)
             {
                 try { _hwndSource.RemoveHook(OverlayWndProc); } catch { }
@@ -278,7 +292,12 @@ public partial class CaptureOverlayWindow : Window
         _hwndSource = HwndSource.FromHwnd(hwnd);
         _hwndSource?.AddHook(OverlayWndProc);
 
-        NativeMethods.ForceForegroundTopmost(
+        // 1. Kill Windows 10 DWM open/close stretch animation completely
+        NativeMethods.DisableDwmTransitions(hwnd);
+        // 2. Keep the window cloaked in DWM until the first full-resolution GPU frame is rendered
+        NativeMethods.SetWindowCloaked(hwnd, true);
+        // 3. Snap exact physical virtual-screen bounds WITHOUT showing an unrendered black frame early
+        NativeMethods.PositionTopmostNoShow(
             hwnd,
             _snapshot.VirtualLeft,
             _snapshot.VirtualTop,
@@ -298,7 +317,7 @@ public partial class CaptureOverlayWindow : Window
         return IntPtr.Zero;
     }
 
-    private void EnsureOverlayCoversVirtualScreen()
+    private void EnsureOverlayCoversVirtualScreen(bool showWindow = true)
     {
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
@@ -309,20 +328,49 @@ public partial class CaptureOverlayWindow : Window
             rect.Width != _snapshot.VirtualWidth ||
             rect.Height != _snapshot.VirtualHeight)
         {
-            NativeMethods.ForceForegroundTopmost(
-                hwnd,
-                _snapshot.VirtualLeft,
-                _snapshot.VirtualTop,
-                _snapshot.VirtualWidth,
-                _snapshot.VirtualHeight);
+            if (showWindow)
+            {
+                NativeMethods.ActivateTopmostNoResize(
+                    hwnd,
+                    _snapshot.VirtualLeft,
+                    _snapshot.VirtualTop,
+                    _snapshot.VirtualWidth,
+                    _snapshot.VirtualHeight);
+            }
+            else
+            {
+                NativeMethods.PositionTopmostNoShow(
+                    hwnd,
+                    _snapshot.VirtualLeft,
+                    _snapshot.VirtualTop,
+                    _snapshot.VirtualWidth,
+                    _snapshot.VirtualHeight);
+            }
         }
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        EnsureOverlayCoversVirtualScreen();
+        EnsureOverlayCoversVirtualScreen(showWindow: false);
+        PositionFloatingToolbar();
+        SetMode(_activeMode, triggerFullscreenImmediately: false, notifyChange: false);
+        if (_loupeEnabled)
+            UpdateLoupeAtCursor();
+        UpdateLayout();
+
+        // Safety fallback: ensure overlay uncloaks immediately after WPF's first render pass
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, RevealOverlayOnce);
+    }
+
+    private void RevealOverlayOnce()
+    {
+        if (_overlayRevealed) return;
+        _overlayRevealed = true;
+
         var hwnd = new WindowInteropHelper(this).Handle;
-        NativeMethods.ForceForegroundTopmost(
+        EnsureOverlayCoversVirtualScreen(showWindow: false);
+        NativeMethods.SetWindowCloaked(hwnd, false);
+        NativeMethods.ActivateTopmostNoResize(
             hwnd,
             _snapshot.VirtualLeft,
             _snapshot.VirtualTop,
@@ -330,10 +378,6 @@ public partial class CaptureOverlayWindow : Window
             _snapshot.VirtualHeight);
         Activate();
         Focus();
-        PositionFloatingToolbar();
-        SetMode(_activeMode, triggerFullscreenImmediately: false, notifyChange: false);
-        if (_loupeEnabled)
-            UpdateLoupeAtCursor();
     }
 
     private void BuildQuickColorSwatches()

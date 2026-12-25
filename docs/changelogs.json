@@ -1,4 +1,48 @@
 {
+  "v1.0.8": {
+    "ru": [
+      "Полностью убрано мерцание и растягивание оверлея скриншота: точные координаты до создания окна, отключение DWM-анимации и показ через DWMWA_CLOAK только после первого готового кадра 1:1.",
+      "Окно Параметров теперь запоминает расположение и размер, включая открытие из системного трея.",
+      "Исправлено сохранение всех пользовательских настроек при обновлении: атомарная запись settings.json + бэкап .bak, сохранение автозапуска и всех параметров при установке поверх старой версии.",
+      "Параметры разделены на категории с боковым меню, включая отдельные категории «Горячие клавиши» и «Запись видео».",
+      "В категории «Запись видео» настройки неактивны до скачивания аддона и сразу открываются после установки; добавлены мгновенная запись полного монитора/всех мониторов без оверлея, своя папка сохранения, задержка старта, качество видео, пресет ЦП и битрейт звука."
+    ],
+    "en": [
+      "Eliminated screenshot overlay flicker and stretch completely: exact pre-creation bounds, DWM transitions disabled, and DWMWA_CLOAK uncloaked only after the first full-resolution frame is rendered.",
+      "Settings window now remembers its exact position and size whether opened from the system tray or the main window.",
+      "Hardened settings persistence across updates: atomic settings.json writes with .bak recovery, autostart preservation, and zero overwrites when updating via SnipTenSetup.exe.",
+      "Redesigned Settings with sidebar categories including dedicated Hotkeys and Video Recording tabs.",
+      "Video settings stay grayed out until the Video Addon is installed and unlock immediately afterward; added instant full-monitor / all-monitors recording modes, custom video save folder, start delay, video quality, CPU encoder preset, and audio bitrate."
+    ],
+    "uk": [
+      "Повністю прибрано мерехтіння й розтягування оверлея скриншота: точні координати до створення вікна, вимкнена DWM-анімація та показ через DWMWA_CLOAK після першого готового кадра 1:1.",
+      "Вікно Параметрів тепер запам'ятовує розташування та розмір навіть при відкритті з трею.",
+      "Виправлено збереження всіх налаштувань під час оновлення: атомарний запис settings.json + резервна копія .bak і збереження всіх параметрів у інсталяторі.",
+      "Параметри поділено на категорії з боковим меню, включаючи окремі розділи «Гарячі клавіші» та «Запис відео».",
+      "Налаштування відео неактивні до завантаження аддона й миттєво відкриваються після встановлення; додано миттєвий запис повного екрана без оверлея, власну папку відео, затримку, якість, пресет ЦП та бітрейт звуку."
+    ],
+    "de": [
+      "Flackern und Dehnen des Aufnahme-Overlays vollständig beseitigt: exakte Größe vor Fenstererstellung, DWM-Animation deaktiviert und Anzeige via DWMWA_CLOAK erst nach dem ersten fertigen Frame.",
+      "Das Einstellungsfenster merkt sich Position und Größe nun auch beim Öffnen über das Tray-Menü.",
+      "Speicherung aller Nutzereinstellungen bei Updates abgesichert: atomares Schreiben von settings.json mit .bak-Backup und Schutz beim Drüberinstallieren.",
+      "Einstellungen in Seitenleisten-Kategorien neu gegliedert – inkl. eigener Bereiche für Tastenkürzel und Videoaufnahme.",
+      "Video-Einstellungen bleiben bis zur Add-on-Installation ausgegraut; neu: sofortige Vollbild-/Alle-Monitore-Aufnahme ohne Overlay, eigener Video-Ordner, Countdown, Videoqualität, CPU-Preset und Audio-Bitrate."
+    ],
+    "es": [
+      "Eliminado el parpadeo y estiramiento del overlay de captura: coordenadas exactas antes de crear la ventana, animación DWM desactivada y DWMWA_CLOAK hasta el primer fotograma completo.",
+      "La ventana de Ajustes ahora recuerda su posición y tamaño incluso al abrirse desde la bandeja.",
+      "Conservación total de ajustes al actualizar: escritura atómica de settings.json con copia .bak y preservación intacta al reinstalar.",
+      "Ajustes reorganizados por categorías con menú lateral, incluyendo secciones propias para Atajos y Vídeo.",
+      "Los ajustes de vídeo permanecen desactivados hasta descargar el complemento; añadidos grabación instantánea de pantalla completa, carpeta de vídeos, cuenta atrás, calidad, preajuste CPU y tasa de bits de audio."
+    ],
+    "fr": [
+      "Suppression totale du scintillement et de l'étirement de l'overlay : dimensions exactes avant création, transitions DWM désactivées et DWMWA_CLOAK levé uniquement après la première image 1:1.",
+      "La fenêtre Paramètres mémorise désormais sa position et sa taille même ouverte depuis la barre des tâches.",
+      "Sauvegarde fiable de tous les réglages lors des mises à jour : écriture atomique de settings.json avec secours .bak et préservation complète via l'installeur.",
+      "Paramètres réorganisés en catégories latérales, dont des sections dédiées Raccourcis et Vidéo.",
+      "Les options vidéo restent grisées tant que le module n'est pas installé ; ajout de l'enregistrement plein écran instantané sans overlay, dossier vidéo dédié, compte à rebours, qualité, préréglage CPU et débit audio."
+    ]
+  },
   "v1.0.7": {
     "ru": [
       "Добавлен модульный скачиваемый аддон записи видео (MP4, GIF, WebM, 30/60 FPS, пауза, системный звук WASAPI и микрофон, ~32 МБ) с проверкой SHA-256 — базовое приложение остаётся ~7 МБ и ~6 МБ ОЗУ в трее.",

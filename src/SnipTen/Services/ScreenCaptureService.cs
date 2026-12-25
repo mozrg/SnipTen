@@ -37,6 +37,38 @@ internal sealed class VirtualScreenSnapshot
 
 public static class ScreenCaptureService
 {
+    public static Int32Rect GetActiveMonitorPhysicalRect()
+    {
+        NativeMethods.GetCursorPos(out var pt);
+        var hMon = NativeMethods.MonitorFromPoint(pt, NativeMethods.MONITOR_DEFAULTTONEAREST);
+        var mi = new NativeMethods.MONITORINFO { cbSize = Marshal.SizeOf<NativeMethods.MONITORINFO>() };
+        if (NativeMethods.GetMonitorInfo(hMon, ref mi) && mi.rcMonitor.Width >= 32 && mi.rcMonitor.Height >= 32)
+            return new Int32Rect(mi.rcMonitor.Left, mi.rcMonitor.Top, mi.rcMonitor.Width, mi.rcMonitor.Height);
+
+        return GetPrimaryMonitorPhysicalRect();
+    }
+
+    public static Int32Rect GetPrimaryMonitorPhysicalRect()
+    {
+        var hMon = NativeMethods.MonitorFromPoint(new NativeMethods.POINT { X = 0, Y = 0 }, NativeMethods.MONITOR_DEFAULTTOPRIMARY);
+        var mi = new NativeMethods.MONITORINFO { cbSize = Marshal.SizeOf<NativeMethods.MONITORINFO>() };
+        if (NativeMethods.GetMonitorInfo(hMon, ref mi) && mi.rcMonitor.Width >= 32 && mi.rcMonitor.Height >= 32)
+            return new Int32Rect(mi.rcMonitor.Left, mi.rcMonitor.Top, mi.rcMonitor.Width, mi.rcMonitor.Height);
+
+        int w = Math.Max(32, NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSCREEN));
+        int h = Math.Max(32, NativeMethods.GetSystemMetrics(NativeMethods.SM_CYSCREEN));
+        return new Int32Rect(0, 0, w, h);
+    }
+
+    public static Int32Rect GetVirtualScreenPhysicalRect()
+    {
+        int x = NativeMethods.GetSystemMetrics(NativeMethods.SM_XVIRTUALSCREEN);
+        int y = NativeMethods.GetSystemMetrics(NativeMethods.SM_YVIRTUALSCREEN);
+        int w = Math.Max(32, NativeMethods.GetSystemMetrics(NativeMethods.SM_CXVIRTUALSCREEN));
+        int h = Math.Max(32, NativeMethods.GetSystemMetrics(NativeMethods.SM_CYVIRTUALSCREEN));
+        return new Int32Rect(x, y, w, h);
+    }
+
     /// <summary>
     /// Fast single-copy virtual screen capture using a 32-bit top-down DIBSection so pressing PrintScreen
     /// opens the frozen capture overlay immediately without multi-buffer lag.

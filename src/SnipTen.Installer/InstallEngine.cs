@@ -101,6 +101,8 @@ internal sealed class PreConfigSettings
     public bool RememberWindowBounds { get; set; } = true;
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool AutoCheckUpdates { get; set; } = true;
+    public bool StartWithWindows { get; set; } = true;
+    public bool HasExistingSettings { get; set; } = false;
 
     public static string GetDefaultScreenshotsFolder()
     {
@@ -119,6 +121,10 @@ internal sealed class InstallOptions
     public bool StartWithWindows { get; set; } = true;
     public bool LaunchAfterInstall { get; set; } = true;
     public bool InstallVideoAddon { get; set; } = false;
+    public bool PreserveExistingSettings { get; set; } = false;
+    public bool LanguageWasChanged { get; set; } = false;
+    public bool AutostartWasChanged { get; set; } = false;
+    public bool SmoothAnimWasChanged { get; set; } = false;
     public PreConfigSettings AppConfig { get; set; } = new();
 }
 
@@ -178,6 +184,8 @@ internal static class InstallEngine
             var root = JsonNode.Parse(File.ReadAllText(SettingsFilePath))?.AsObject();
             if (root == null) return cfg;
 
+            cfg.HasExistingSettings = true;
+
             if (root["Language"]?.GetValue<string>() is string lang && !string.IsNullOrWhiteSpace(lang))
                 cfg.Language = lang;
             if (root["Theme"] is JsonValue tv && tv.TryGetValue<int>(out int theme))
@@ -210,6 +218,10 @@ internal static class InstallEngine
                 cfg.MinimizeToTrayOnClose = tray;
             if (root["AutoCheckUpdates"] is JsonValue au && au.TryGetValue<bool>(out bool upd))
                 cfg.AutoCheckUpdates = upd;
+            if (root["StartWithWindows"] is JsonValue sw && sw.TryGetValue<bool>(out bool swb))
+                cfg.StartWithWindows = swb;
+            else
+                cfg.StartWithWindows = IsAutostartInRegistry();
 
             if (root["EnabledSaveFormats"] is JsonArray arr && arr.Count > 0)
             {
@@ -254,39 +266,77 @@ internal static class InstallEngine
             }
 
             var c = options.AppConfig;
-            var formats = c.EnabledSaveFormats.Count > 0 ? c.EnabledSaveFormats.Distinct().ToList() : [0];
+            bool hadExisting = File.Exists(SettingsFilePath) && root.Count > 0;
 
-            root["Language"] = c.Language;
-            root["Theme"] = c.Theme;
-            root["PostCaptureBehavior"] = c.PostCaptureBehavior;
-            root["CaptureOnPrintScreen"] = c.CaptureOnPrintScreen;
-            root["CustomCaptureHotkey"] = c.CustomCaptureHotkey.ToJson();
-            root["CustomRepeatHotkey"] = c.CustomRepeatHotkey.ToJson();
-            root["ShowMagnifierLoupe"] = c.ShowMagnifierLoupe;
-            root["AutoRedactPersonalDataEnabled"] = c.AutoRedactPersonalDataEnabled;
-            root["AutoCopyToClipboard"] = c.AutoCopyToClipboard;
-            root["AutoSaveScreenshots"] = c.AutoSaveScreenshots;
-            root["AutoSaveFolder"] = string.IsNullOrWhiteSpace(c.AutoSaveFolder)
-                ? PreConfigSettings.GetDefaultScreenshotsFolder()
-                : c.AutoSaveFolder.Trim();
-            root["DefaultSaveFormat"] = formats[0];
+            // When updating over an existing installation without opening Step 2 (Pre-Config),
+            // preserve EVERY user setting untouched — only apply explicit Step 0/1 overrides!
+            if (hadExisting && options.PreserveExistingSettings)
+            {
+                if (options.LanguageWasChanged)
+                    root["Language"] = c.Language;
+                if (options.AutostartWasChanged)
+                    root["StartWithWindows"] = options.StartWithWindows;
+            }
+            else
+            {
+                var formats = c.EnabledSaveFormats.Count > 0 ? c.EnabledSaveFormats.Distinct().ToList() : [0];
 
-            var fmtArr = new JsonArray();
-            foreach (int f in formats)
-                fmtArr.Add(f);
-            root["EnabledSaveFormats"] = fmtArr;
+                root["Language"] = c.Language;
+                root["Theme"] = c.Theme;
+                root["PostCaptureBehavior"] = c.PostCaptureBehavior;
+                root["CaptureOnPrintScreen"] = c.CaptureOnPrintScreen;
+                root["CustomCaptureHotkey"] = c.CustomCaptureHotkey.ToJson();
+                root["CustomRepeatHotkey"] = c.CustomRepeatHotkey.ToJson();
+                root["ShowMagnifierLoupe"] = c.ShowMagnifierLoupe;
+                root["AutoRedactPersonalDataEnabled"] = c.AutoRedactPersonalDataEnabled;
+                root["AutoCopyToClipboard"] = c.AutoCopyToClipboard;
+                root["AutoSaveScreenshots"] = c.AutoSaveScreenshots;
+                root["AutoSaveFolder"] = string.IsNullOrWhiteSpace(c.AutoSaveFolder)
+                    ? PreConfigSettings.GetDefaultScreenshotsFolder()
+                    : c.AutoSaveFolder.Trim();
 
-            root["SmoothScrolling"] = c.SmoothScrolling;
-            root["EnableAnimations"] = c.EnableAnimations;
-            root["RememberWindowBounds"] = c.RememberWindowBounds;
-            root["MinimizeToTrayOnClose"] = c.MinimizeToTrayOnClose;
-            root["AutoCheckUpdates"] = c.AutoCheckUpdates;
-            root["StartWithWindows"] = options.StartWithWindows;
+                // Preserve existing DefaultSaveFormat if it is still among selected formats
+                int existingDef = root["DefaultSaveFormat"] is JsonValue dv && dv.TryGetValue<int>(out int d) ? d : -1;
+                root["DefaultSaveFormat"] = formats.Contains(existingDef) ? existingDef : formats[0];
 
+                var fmtArr = new JsonArray();
+                foreach (int f in formats)
+                    fmtArr.Add(f);
+                root["EnabledSaveFormats"] = fmtArr;
+
+                if (!hadExisting || options.SmoothAnimWasChanged)
+                {
+                    root["SmoothScrolling"] = c.SmoothScrolling;
+                    root["EnableAnimations"] = c.EnableAnimations;
+                }
+                root["RememberWindowBounds"] = c.RememberWindowBounds;
+                root["MinimizeToTrayOnClose"] = c.MinimizeToTrayOnClose;
+                root["AutoCheckUpdates"] = c.AutoCheckUpdates;
+                root["StartWithWindows"] = options.StartWithWindows;
+            }
+
+            // Atomic write with .bak backup so settings.json can never be truncated
             var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(SettingsFilePath, json);
+            string tmpPath = SettingsFilePath + ".tmp";
+            string bakPath = SettingsFilePath + ".bak";
+            File.WriteAllText(tmpPath, json, new System.Text.UTF8Encoding(false));
+            if (File.Exists(SettingsFilePath))
+            {
+                try { File.Copy(SettingsFilePath, bakPath, overwrite: true); } catch { }
+            }
+            File.Move(tmpPath, SettingsFilePath, overwrite: true);
         }
         catch { }
+    }
+
+    private static bool IsAutostartInRegistry()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunRegKey, writable: false);
+            return !string.IsNullOrWhiteSpace(key?.GetValue(AppName) as string);
+        }
+        catch { return false; }
     }
 
     public static async Task InstallAsync(InstallOptions options, IProgress<(int Percent, string Status)> progress)
@@ -363,6 +413,17 @@ internal static class InstallEngine
 
         progress.Report((80, "Очистка устаревших задач..."));
         RemoveLegacyElevatedAutostartTask();
+
+        // Preserve user's StartWithWindows preference if enabled in settings.json or registry
+        try
+        {
+            var existing = LoadExistingAppSettings();
+            if ((existing.HasExistingSettings && existing.StartWithWindows) || IsAutostartInRegistry())
+            {
+                SetAutostart(exePath, enabled: true);
+            }
+        }
+        catch { }
 
         progress.Report((90, "Запуск обновлённого SnipTen..."));
         LaunchApp(exePath);
