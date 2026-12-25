@@ -436,7 +436,7 @@ public partial class App : WpfApplication
 
             var cropped = ApplyAutoWatermarkIfEnabled(
                 ScreenCaptureService.CropBitmap(snapshot.FullScreenBitmap, new Int32Rect(x, y, w, h)));
-            ShutterSoundService.PlayIfEnabled(_settingsService.Current.PlayShutterSound);
+            ShutterSoundService.PlayIfEnabled(_settingsService.Current);
 
             var result = new CaptureResult
             {
@@ -609,7 +609,7 @@ public partial class App : WpfApplication
                 return;
             }
 
-            ShutterSoundService.PlayIfEnabled(_settingsService.Current.PlayShutterSound);
+            ShutterSoundService.PlayIfEnabled(_settingsService.Current);
             if (outcome is not (CaptureOverlayOutcome.QuickOcr or CaptureOverlayOutcome.QuickQr))
                 capturedBitmap = ApplyAutoWatermarkIfEnabled(capturedBitmap);
 
@@ -965,7 +965,10 @@ public partial class App : WpfApplication
             KeystrokeCustomY: s.VideoKeystrokeCustomY,
             FileNameTemplate: s.FileNameTemplate,
             OrganizeByYearMonth: s.OrganizeByYearMonth,
-            ForegroundAppName: NativeMethods.GetForegroundProcessFriendlyName());
+            ForegroundAppName: NativeMethods.GetForegroundProcessFriendlyName(),
+            HardwareEncoder: s.VideoHardwareEncoder,
+            SystemAudioVolumePercent: s.VideoSystemAudioVolumePercent,
+            MicrophoneVolumePercent: s.VideoMicrophoneVolumePercent);
 
         var recorder = new VideoRecordingService(opts, ffmpegPath);
         if (!recorder.Start(out string? err))
@@ -981,7 +984,7 @@ public partial class App : WpfApplication
 
         _activeRecorder = recorder;
 
-        if (s.VideoShowRecordingFrame)
+        if (s.VideoShowRecordingFrame && ShouldShowRecordingFrameForRegion(opts))
         {
             _activeRecordingFrame = new RecordingRegionFrameWindow(
                 opts.PhysicalLeft, opts.PhysicalTop, opts.PhysicalWidth, opts.PhysicalHeight);
@@ -1070,6 +1073,28 @@ public partial class App : WpfApplication
         }
     }
 
+    private static bool ShouldShowRecordingFrameForRegion(VideoRecordingOptions opts)
+    {
+        // Never place a full-monitor transparent WPF layered window over full-screen displays/games:
+        // its 2px outer border would be off-screen anyway AND it breaks Windows DirectFlip/MPO, costing game FPS.
+        try
+        {
+            foreach (var mon in ScreenCaptureService.ListDisplayMonitors())
+            {
+                var b = mon.PhysicalBounds;
+                if (opts.PhysicalLeft <= b.X + 4 &&
+                    opts.PhysicalTop <= b.Y + 4 &&
+                    opts.PhysicalWidth >= b.Width - 8 &&
+                    opts.PhysicalHeight >= b.Height - 8)
+                {
+                    return false;
+                }
+            }
+        }
+        catch { }
+        return true;
+    }
+
     private void ToggleActiveRecordingPauseResume()
     {
         if (_activeRecorder == null || _isStoppingRecording) return;
@@ -1093,13 +1118,33 @@ public partial class App : WpfApplication
 
         var recorder = _activeRecorder;
         var opts = recorder.Options;
+        bool willReencode = recorder.RequiresReencodeOnStop;
         _activeRecordingBar?.ShowFinalizingState();
         CleanupRecordingOverlaysOnly();
         _trayIcon.SetActiveRecording(null);
 
+        ToastNotificationWindow? finalizingToast = null;
+        if (willReencode && _settingsService.Current.VideoShowToast && !ShouldSuppressToastNotification())
+        {
+            try { _activeToast?.Close(); } catch { }
+            finalizingToast = ToastNotificationWindow.CreateRecordingStartedToast(
+                _localization["VideoFinalizing"],
+                _localization["VideoTrimWorking"],
+                $"{opts.Format.ToString().ToUpperInvariant()} • {opts.PhysicalWidth} × {opts.PhysicalHeight}",
+                _localization,
+                durationSeconds: 120);
+            _activeToast = finalizingToast;
+            finalizingToast.Closed += (_, _) => { if (_activeToast == finalizingToast) _activeToast = null; };
+            finalizingToast.Show();
+        }
+
         try
         {
             var result = await recorder.StopAndFinalizeAsync();
+            if (finalizingToast != null)
+            {
+                try { finalizingToast.Close(); } catch { }
+            }
             _activeRecorder = null;
             recorder.Dispose();
             try { _activeRecordingBar?.Close(); } catch { }

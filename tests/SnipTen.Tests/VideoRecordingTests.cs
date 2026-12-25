@@ -1237,4 +1237,316 @@ public sealed class VideoRecordingTests
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void ShutterSoundServiceLoadsAllThreeCalmEmbeddedWavPresets()
+    {
+        foreach (var preset in new[]
+        {
+            Models.ShutterSoundPreset.SoftShutter,
+            Models.ShutterSoundPreset.CalmClick,
+            Models.ShutterSoundPreset.SoftTap
+        })
+        {
+            byte[] wav = ShutterSoundService.BuildShutterWav(preset);
+            Assert.True(wav.Length > 1000);
+            Assert.Equal((byte)'R', wav[0]);
+            Assert.Equal((byte)'I', wav[1]);
+            Assert.Equal((byte)'F', wav[2]);
+            Assert.Equal((byte)'F', wav[3]);
+            Assert.Equal((byte)'W', wav[8]);
+            Assert.Equal((byte)'A', wav[9]);
+            Assert.Equal((byte)'V', wav[10]);
+            Assert.Equal((byte)'E', wav[11]);
+        }
+    }
+
+    [Theory]
+    [InlineData(VideoHardwareEncoder.Cpu, "libx264", "-crf")]
+    [InlineData(VideoHardwareEncoder.Nvenc, "h264_nvenc", "-cq")]
+    [InlineData(VideoHardwareEncoder.Amf, "h264_amf", "-qp_i")]
+    [InlineData(VideoHardwareEncoder.Qsv, "h264_qsv", "-global_quality")]
+    public void BuildVideoCodecArgsMapsAllHardwareAndCpuEncoders(
+        VideoHardwareEncoder encoder, string expectedCodec, string expectedQualityFlag)
+    {
+        var args = VideoRecordingService.BuildVideoCodecArgs(encoder, 18, "veryfast");
+        Assert.Contains(expectedCodec, args);
+        Assert.Contains(expectedQualityFlag, args);
+        Assert.Contains("yuv420p", args);
+    }
+
+    [Fact]
+    public void BuildDdagrabSegmentArgListUsesZeroCopyD3d11VramPipelineForNvencAndAmf()
+    {
+        var opt = new VideoRecordingOptions(0, 0, 1920, 1080, VideoOutputFormat.Mp4, 60, true, false, true, "C:\\tmp", "Video");
+
+        var nvArgs = VideoRecordingService.BuildDdagrabSegmentArgList(opt, 0, 0, 0, "seg.mp4", VideoHardwareEncoder.Nvenc);
+        string nvFilter = nvArgs[nvArgs.IndexOf("-filter_complex") + 1];
+        Assert.DoesNotContain("hwdownload", nvFilter);
+        Assert.DoesNotContain("-pix_fmt", nvArgs);
+        Assert.Contains("h264_nvenc", nvArgs);
+        Assert.Contains("-rgb_mode", nvArgs);
+        Assert.Contains("yuv420", nvArgs);
+        Assert.Contains("-tune", nvArgs);
+        Assert.Contains("ull", nvArgs);
+        Assert.Contains("-multipass", nvArgs);
+        Assert.Contains("disabled", nvArgs);
+        Assert.Contains("-rc-lookahead", nvArgs);
+        Assert.Contains("-surfaces", nvArgs);
+        Assert.Contains("4", nvArgs);
+
+        var amfArgs = VideoRecordingService.BuildDdagrabSegmentArgList(opt, 0, 0, 0, "seg.mp4", VideoHardwareEncoder.Amf);
+        string amfFilter = amfArgs[amfArgs.IndexOf("-filter_complex") + 1];
+        Assert.DoesNotContain("hwdownload", amfFilter);
+        Assert.DoesNotContain("-pix_fmt", amfArgs);
+        Assert.Contains("h264_amf", amfArgs);
+        Assert.Contains("ultralowlatency", amfArgs);
+
+        var cpuArgs = VideoRecordingService.BuildDdagrabSegmentArgList(opt, 0, 0, 0, "seg.mp4", VideoHardwareEncoder.Cpu);
+        string cpuFilter = cpuArgs[cpuArgs.IndexOf("-filter_complex") + 1];
+        Assert.Contains("hwdownload,format=bgra,format=yuv420p", cpuFilter);
+        Assert.Contains("libx264", cpuArgs);
+    }
+
+    [Fact]
+    public void BuildMuxArgListAppliesPerTrackVolumesNormalizeZeroAndLimiter()
+    {
+        var dualArgs = VideoRecordingService.BuildMuxArgList(
+            "video.mp4", "out.mp4", "sys.wav", "mic.wav",
+            ["-c:v", "copy"], ["-c:a", "aac"],
+            videoFilter: null,
+            systemAudioVolumePercent: 45,
+            microphoneVolumePercent: 140);
+
+        int fcIdx = dualArgs.IndexOf("-filter_complex");
+        Assert.True(fcIdx >= 0);
+        string graph = dualArgs[fcIdx + 1];
+        Assert.Contains("[1:a]volume=0.45[asys];[2:a]volume=1.40[amic];", graph);
+        Assert.Contains("amix=inputs=2:duration=longest:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]", graph);
+
+        var singleArgs = VideoRecordingService.BuildMuxArgList(
+            "video.mp4", "out.mp4", null, "mic.wav",
+            ["-c:v", "copy"], ["-c:a", "aac"],
+            videoFilter: null,
+            systemAudioVolumePercent: 100,
+            microphoneVolumePercent: 150);
+
+        int afIdx = singleArgs.IndexOf("-af");
+        Assert.True(afIdx >= 0);
+        Assert.Equal("volume=1.50", singleArgs[afIdx + 1]);
+    }
+
+    [Fact]
+    public void CanvasTransformsRotateFlipResizeAndAutoTrimSolidBordersCleanly()
+    {
+        // Build 100x60 bitmap with dark border (20px on left/right, 10px on top/bottom) and bright center block
+        int w = 100, h = 60;
+        byte[] px = new byte[w * h * 4];
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int i = (y * w + x) * 4;
+                bool inside = x >= 20 && x < 80 && y >= 10 && y < 50;
+                px[i] = inside ? (byte)240 : (byte)20;
+                px[i + 1] = inside ? (byte)220 : (byte)20;
+                px[i + 2] = inside ? (byte)80 : (byte)20;
+                px[i + 3] = 255;
+            }
+        }
+        var bmp = System.Windows.Media.Imaging.BitmapSource.Create(w, h, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, w * 4);
+        bmp.Freeze();
+
+        var rot = ImageExportService.Rotate90(bmp, clockwise: true);
+        Assert.Equal(60, rot.PixelWidth);
+        Assert.Equal(100, rot.PixelHeight);
+
+        var flipped = ImageExportService.Flip(bmp, horizontal: true);
+        Assert.Equal(100, flipped.PixelWidth);
+        Assert.Equal(60, flipped.PixelHeight);
+
+        var resized = ImageExportService.ResizeBitmap(bmp, 50, 30);
+        Assert.Equal(50, resized.PixelWidth);
+        Assert.Equal(30, resized.PixelHeight);
+
+        Assert.Equal((200, 120), ImageExportService.FitSizeKeepingAspect(100, 60, 200, null));
+        Assert.Equal((50, 30), ImageExportService.FitSizeKeepingAspect(100, 60, null, 30));
+
+        var trimmed = ImageExportService.AutoTrimSolidBorders(bmp, tolerance: 10, paddingPx: 2);
+        Assert.NotNull(trimmed);
+        // Content is 60x40 + 2px padding on each side = 64x44
+        Assert.Equal(64, trimmed!.PixelWidth);
+        Assert.Equal(44, trimmed.PixelHeight);
+    }
+
+    [Fact]
+    public void ImageCollageServiceSupportsCustomGapBackgroundAndBeforeAfterBadges()
+    {
+        byte[] pxA = new byte[160 * 120 * 4];
+        byte[] pxB = new byte[160 * 120 * 4];
+        for (int i = 0; i < pxA.Length; i += 4)
+        {
+            pxA[i] = 30; pxA[i + 1] = 40; pxA[i + 2] = 60; pxA[i + 3] = 255;
+            pxB[i] = 50; pxB[i + 1] = 90; pxB[i + 2] = 40; pxB[i + 3] = 255;
+        }
+        var a = System.Windows.Media.Imaging.BitmapSource.Create(160, 120, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, pxA, 160 * 4);
+        var b = System.Windows.Media.Imaging.BitmapSource.Create(160, 120, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, pxB, 160 * 4);
+        a.Freeze();
+        b.Freeze();
+
+        var stitched = ImageCollageService.Stitch(
+            a, b, Models.StitchDirection.Right,
+            gapPx: 16,
+            backgroundColor: ImageCollageService.GetBackgroundColor(StitchBackground.Transparent),
+            firstBadge: "До",
+            secondBadge: "После");
+
+        Assert.Equal(160 + 16 + 160, stitched.PixelWidth);
+        Assert.Equal(120, stitched.PixelHeight);
+    }
+
+    [Fact]
+    public void VideoGpuEncoderAudioVolumesAndStitchSettingsPersistCleanly()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"SnipTen_v1016_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string cfg = Path.Combine(tempDir, "settings.json");
+            var svc = new SettingsService(cfg);
+            svc.Current.VideoHardwareEncoder = VideoHardwareEncoder.Nvenc;
+            svc.Current.VideoSystemAudioVolumePercent = 65;
+            svc.Current.VideoMicrophoneVolumePercent = 135;
+            svc.Current.StitchGapPx = 16;
+            svc.Current.StitchBackground = StitchBackground.Light;
+            svc.Current.StitchBeforeAfterBadges = true;
+            svc.Save();
+
+            var loaded = new SettingsService(cfg).Current;
+            Assert.Equal(VideoHardwareEncoder.Nvenc, loaded.VideoHardwareEncoder);
+            Assert.Equal(65, loaded.VideoSystemAudioVolumePercent);
+            Assert.Equal(135, loaded.VideoMicrophoneVolumePercent);
+            Assert.Equal(16, loaded.StitchGapPx);
+            Assert.Equal(StitchBackground.Light, loaded.StitchBackground);
+            Assert.True(loaded.StitchBeforeAfterBadges);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void RenderArrowHandlesVeryShortArrowsWithoutClampException()
+    {
+        byte[] px = new byte[64 * 64 * 4];
+        var bmp = System.Windows.Media.Imaging.BitmapSource.Create(64, 64, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, 64 * 4);
+        bmp.Freeze();
+
+        var tinyArrow = new Models.ShapeAnnotation
+        {
+            Kind = Models.ShapeKind.Arrow,
+            Start = new System.Windows.Point(10, 10),
+            End = new System.Windows.Point(14, 13), // length = 5px (< 14px!)
+            StrokeColor = System.Windows.Media.Colors.Red,
+            Thickness = 4
+        };
+
+        var rendered = ImageExportService.RenderComposite(bmp, [tinyArrow]);
+        Assert.Equal(64, rendered.PixelWidth);
+        Assert.Equal(64, rendered.PixelHeight);
+    }
+
+    [Fact]
+    public void NativeDxgiRecorderEligibilityMatchesFormatBackendAndEncoder()
+    {
+        var baseOpts = new VideoRecordingOptions(
+            0, 0, 1920, 1080, VideoOutputFormat.Mp4, 60,
+            true, false, true, "C:\\Videos", "Rec",
+            Backend: VideoCaptureBackend.Auto,
+            HardwareEncoder: VideoHardwareEncoder.Auto);
+
+        Assert.True(NativeDxgiVideoRecorder.CanUseNativeRecorder(baseOpts));
+        Assert.True(NativeDxgiVideoRecorder.CanUseNativeRecorder(baseOpts with { Backend = VideoCaptureBackend.DdaGrab, HardwareEncoder = VideoHardwareEncoder.Nvenc }));
+        Assert.True(NativeDxgiVideoRecorder.CanUseNativeRecorder(baseOpts with { HardwareEncoder = VideoHardwareEncoder.Amf }));
+        Assert.True(NativeDxgiVideoRecorder.CanUseNativeRecorder(baseOpts with { HardwareEncoder = VideoHardwareEncoder.Qsv }));
+
+        // Explicit CPU x264, GdiGrab, GIF, and WebM route to FFmpeg directly
+        Assert.False(NativeDxgiVideoRecorder.CanUseNativeRecorder(baseOpts with { HardwareEncoder = VideoHardwareEncoder.Cpu }));
+        Assert.False(NativeDxgiVideoRecorder.CanUseNativeRecorder(baseOpts with { Backend = VideoCaptureBackend.GdiGrab }));
+        Assert.False(NativeDxgiVideoRecorder.CanUseNativeRecorder(baseOpts with { Format = VideoOutputFormat.Gif }));
+        Assert.False(NativeDxgiVideoRecorder.CanUseNativeRecorder(baseOpts with { Format = VideoOutputFormat.Webm }));
+    }
+
+    [Fact]
+    public void NativeDxgiRecorderBitrateKeystrokeLayoutFadeAndCursorHelpersWorkCleanly()
+    {
+        uint lowBr = NativeDxgiVideoRecorder.ComputeTargetVideoBitrate(1920, 1080, 60, VideoQuality.Low);
+        uint highBr = NativeDxgiVideoRecorder.ComputeTargetVideoBitrate(1920, 1080, 60, VideoQuality.High);
+        uint ultraBr = NativeDxgiVideoRecorder.ComputeTargetVideoBitrate(1920, 1080, 60, VideoQuality.Ultra);
+        Assert.True(lowBr < highBr && highBr < ultraBr);
+        Assert.Equal(42u, NativeDxgiVideoRecorder.ComputeH264Level(1920, 1080, 60));
+        Assert.Equal(51u, NativeDxgiVideoRecorder.ComputeH264Level(2560, 1440, 60));
+        Assert.Equal(52u, NativeDxgiVideoRecorder.ComputeH264Level(3840, 2160, 60));
+        // Guard exact D3D11_VIDEO_PROCESSOR_COLOR_SPACE bitfield: Full RGB input (Nominal=2), Limited 16-235 BT.709 output (Matrix=1, Nominal=1)
+        Assert.Equal(0x20u, NativeDxgiVideoRecorder.VpColorSpaceFullRgbInput);
+        Assert.Equal(0x14u, NativeDxgiVideoRecorder.VpColorSpaceBt709LimitedOutput);
+
+        Assert.Equal(16000u, NativeDxgiVideoRecorder.ComputeMfAacBytesPerSecond(128));
+        Assert.Equal(24000u, NativeDxgiVideoRecorder.ComputeMfAacBytesPerSecond(192));
+        Assert.Equal(24000u, NativeDxgiVideoRecorder.ComputeMfAacBytesPerSecond(320)); // Inbox AAC MFT caps at 192 kbps
+
+        // Custom edge clamping prevents wide keystroke combos from clipping off-screen
+        var customEdge = NativeDxgiVideoRecorder.ComputeKeystrokePillRect(
+            1920, 1080, 260, 52, KeystrokeOverlayPosition.Custom, 0.01, 0.99);
+        Assert.True(customEdge.Left >= 8);
+        Assert.True(customEdge.Top + customEdge.Height <= 1072);
+
+        var bottomCenter = NativeDxgiVideoRecorder.ComputeKeystrokePillRect(
+            1920, 1080, 200, 50, KeystrokeOverlayPosition.BottomCenter, 0.5, 0.5);
+        Assert.Equal((1920 - 200) / 2, bottomCenter.Left);
+        Assert.True(bottomCenter.Top > 950);
+
+        // Hardware fade-in (75 ms) and fade-out (190 ms)
+        Assert.Equal(0f, NativeDxgiVideoRecorder.ComputeKeystrokeFadeAlpha(0.5, 1.0, 2.35));
+        Assert.InRange(NativeDxgiVideoRecorder.ComputeKeystrokeFadeAlpha(1.0375, 1.0, 2.35), 0.45f, 0.55f);
+        Assert.Equal(1f, NativeDxgiVideoRecorder.ComputeKeystrokeFadeAlpha(1.5, 1.0, 2.35));
+        Assert.InRange(NativeDxgiVideoRecorder.ComputeKeystrokeFadeAlpha(2.255, 1.0, 2.35), 0.45f, 0.55f);
+        Assert.Equal(0f, NativeDxgiVideoRecorder.ComputeKeystrokeFadeAlpha(2.40, 1.0, 2.35));
+
+        // Monochrome 8x2 cursor (fullHeight=4): row0 AND=10100000, XOR=00100000 -> px0 transparent, px1 black, px2 xor-white, px3 black
+        byte[] mono = [0b1010_0000, 0b1111_1111, 0b0010_0000, 0b0000_0000];
+        uint[] bgra = new uint[8 * 2];
+        NativeDxgiVideoRecorder.ConvertMonochromeCursorToBgra(mono, 8, 4, 1, bgra);
+        Assert.Equal(0x00000000u, bgra[0]); // AND=1, XOR=0 -> transparent
+        Assert.Equal(0xFF000000u, bgra[1]); // AND=0, XOR=0 -> black
+        Assert.Equal(0xFFFFFFFFu, bgra[2]); // AND=1, XOR=1 -> crisp white
+        Assert.Equal(0xFF000000u, bgra[3]); // AND=0, XOR=0 -> black
+    }
+
+    [Fact]
+    public void WasapiResamplerAndMixerScaleVolumesAndSoftLimitPeaks()
+    {
+        // 44.1 kHz -> 48 kHz resampling produces proportional frame count
+        short[] src441 = new short[441 * 2];
+        for (int i = 0; i < 441; i++)
+        {
+            src441[i * 2] = 10000;
+            src441[i * 2 + 1] = -10000;
+        }
+        short[] dst48 = new short[600 * 2];
+        int resampled = WasapiAudioRecorder.ResampleStereoPcm(src441, 441, 44100, 48000, dst48);
+        Assert.Equal(480, resampled);
+        Assert.Equal(10000, dst48[100 * 2]);
+        Assert.Equal(-10000, dst48[100 * 2 + 1]);
+
+        // Dual-track 200% + 200% peak mix must soft-limit smoothly without integer wraparound!
+        short[] sys = [28000, -28000, 10000, -10000];
+        short[] mic = [28000, -28000, 0, 0];
+        short[] mixed = new short[4];
+        WasapiAudioRecorder.MixStereoPcmWithLimiter(sys, mic, 4, 200, 200, mixed);
+        Assert.True(mixed[0] > 29000 && mixed[0] <= short.MaxValue);
+        Assert.True(mixed[1] < -29000 && mixed[1] >= short.MinValue);
+        Assert.InRange(mixed[2], 19500, 20500); // 10000 * 2.0
+    }
 }

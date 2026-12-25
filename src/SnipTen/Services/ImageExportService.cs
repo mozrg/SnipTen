@@ -169,6 +169,105 @@ public static class ImageExportService
         return new Int32Rect(x, y, nw, nh);
     }
 
+    // ==================== CANVAS TRANSFORMS (rotate / flip / resize / auto-trim) ====================
+
+    public static BitmapSource Rotate90(BitmapSource source, bool clockwise)
+    {
+        var tb = new TransformedBitmap(ScreenCaptureService.NormalizeTo96DpiBgra32(source), new RotateTransform(clockwise ? 90 : 270));
+        return ScreenCaptureService.NormalizeTo96DpiBgra32(tb);
+    }
+
+    public static BitmapSource Flip(BitmapSource source, bool horizontal)
+    {
+        var tb = new TransformedBitmap(
+            ScreenCaptureService.NormalizeTo96DpiBgra32(source),
+            new ScaleTransform(horizontal ? -1 : 1, horizontal ? 1 : -1));
+        return ScreenCaptureService.NormalizeTo96DpiBgra32(tb);
+    }
+
+    public static BitmapSource ResizeBitmap(BitmapSource source, int targetWidth, int targetHeight)
+    {
+        var src = ScreenCaptureService.NormalizeTo96DpiBgra32(source);
+        int w = Math.Clamp(targetWidth, 1, 16384);
+        int h = Math.Clamp(targetHeight, 1, 16384);
+        if (w == src.PixelWidth && h == src.PixelHeight) return src;
+
+        var visual = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawImage(src, new WpfRect(0, 0, w, h));
+        }
+        var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(visual);
+        return ScreenCaptureService.NormalizeTo96DpiBgra32(rtb);
+    }
+
+    /// <summary>
+    /// Computes the (w,h) for a resize that keeps aspect ratio when only one side is known.
+    /// </summary>
+    public static (int Width, int Height) FitSizeKeepingAspect(int srcW, int srcH, int? targetW, int? targetH)
+    {
+        srcW = Math.Max(1, srcW);
+        srcH = Math.Max(1, srcH);
+        if (targetW is > 0 && targetH is > 0) return (targetW.Value, targetH.Value);
+        if (targetW is > 0) return (targetW.Value, Math.Max(1, (int)Math.Round(targetW.Value * (double)srcH / srcW)));
+        if (targetH is > 0) return (Math.Max(1, (int)Math.Round(targetH.Value * (double)srcW / srcH)), targetH.Value);
+        return (srcW, srcH);
+    }
+
+    /// <summary>
+    /// Finds the content rectangle after removing uniform solid-colored borders (window chrome, white margins, etc.).
+    /// Returns null when nothing can be trimmed.
+    /// </summary>
+    public static Int32Rect? FindSolidBorderTrimRect(BitmapSource source, int tolerance = 14, int paddingPx = 2)
+    {
+        var src = ScreenCaptureService.NormalizeTo96DpiBgra32(source);
+        int w = src.PixelWidth, h = src.PixelHeight;
+        if (w < 4 || h < 4) return null;
+
+        int stride = w * 4;
+        var px = new byte[stride * h];
+        src.CopyPixels(px, stride, 0);
+
+        // Reference color = top-left pixel
+        byte rb = px[0], rg = px[1], rr = px[2], ra = px[3];
+        bool Same(int x, int y)
+        {
+            int i = y * stride + x * 4;
+            return Math.Abs(px[i] - rb) <= tolerance
+                && Math.Abs(px[i + 1] - rg) <= tolerance
+                && Math.Abs(px[i + 2] - rr) <= tolerance
+                && Math.Abs(px[i + 3] - ra) <= tolerance;
+        }
+        bool RowSolid(int y) { for (int x = 0; x < w; x++) if (!Same(x, y)) return false; return true; }
+        bool ColSolid(int x, int y0, int y1) { for (int y = y0; y <= y1; y++) if (!Same(x, y)) return false; return true; }
+
+        int top = 0; while (top < h && RowSolid(top)) top++;
+        if (top >= h) return null; // whole image is a single color
+        int bottom = h - 1; while (bottom > top && RowSolid(bottom)) bottom--;
+        int left = 0; while (left < w && ColSolid(left, top, bottom)) left++;
+        int right = w - 1; while (right > left && ColSolid(right, top, bottom)) right--;
+
+        int pad = Math.Max(0, paddingPx);
+        left = Math.Max(0, left - pad);
+        top = Math.Max(0, top - pad);
+        right = Math.Min(w - 1, right + pad);
+        bottom = Math.Min(h - 1, bottom + pad);
+
+        int cw = right - left + 1, ch = bottom - top + 1;
+        if (cw >= w && ch >= h) return null;
+        if (cw < 4 || ch < 4) return null;
+        return new Int32Rect(left, top, cw, ch);
+    }
+
+    public static BitmapSource? AutoTrimSolidBorders(BitmapSource source, int tolerance = 14, int paddingPx = 2)
+    {
+        var rect = FindSolidBorderTrimRect(source, tolerance, paddingPx);
+        if (rect == null) return null;
+        return ScreenCaptureService.CropBitmap(ScreenCaptureService.NormalizeTo96DpiBgra32(source), rect.Value);
+    }
+
     public static string GetExtension(SaveImageFormat format) => format switch
     {
         SaveImageFormat.Jpeg => ".jpg",

@@ -34,7 +34,9 @@ public sealed class AnnotationCanvas : FrameworkElement
         LineEnd,
         MagnifierSource,
         MagnifierCallout,
-        MagnifierResize
+        MagnifierResize,
+        TextResize,
+        StepResize
     }
 
     private BitmapSource? _baseImage;
@@ -105,6 +107,8 @@ public sealed class AnnotationCanvas : FrameworkElement
     private WpfPoint _dragOrigStart;
     private WpfPoint _dragOrigEnd;
     private double _dragOrigRadius;
+    private WpfRect _dragOrigBounds;
+    private List<WpfPoint>? _dragOrigPoints;
     private bool _isErasing;
     private bool _erasedAnyDuringDrag;
     private EditorSnapshot? _preInteractionSnapshot;
@@ -391,6 +395,42 @@ public sealed class AnnotationCanvas : FrameworkElement
         return true;
     }
 
+    public bool HasSelection => _selectedItem != null;
+
+    /// <summary>
+    /// Duplicates the selected annotation (Ctrl+D), offset by +18,+18 px; step markers get the next number.
+    /// </summary>
+    public bool DuplicateSelectedShape()
+    {
+        if (_selectedItem == null || _baseImage == null || _isCropping) return false;
+        PushUndoSnapshot();
+        var clone = CloneWithNewId(_selectedItem);
+        clone.Translate(18, 18);
+        if (clone is StepMarkerAnnotation sm)
+        {
+            sm.Number = NextStepNumber;
+            _stepCounterOverride = 0;
+        }
+        _annotations.Add(clone);
+        _selectedItem = clone;
+        InvalidateVisual();
+        HistoryChanged?.Invoke();
+        StepCounterChanged?.Invoke(NextStepNumber);
+        DocumentModified?.Invoke();
+        return true;
+    }
+
+    private static AnnotationItem CloneWithNewId(AnnotationItem item) => item switch
+    {
+        StrokeAnnotation s => new StrokeAnnotation { Points = [.. s.Points], Color = s.Color, Thickness = s.Thickness, IsHighlighter = s.IsHighlighter },
+        ShapeAnnotation s => new ShapeAnnotation { Kind = s.Kind, Start = s.Start, End = s.End, StrokeColor = s.StrokeColor, FillColor = s.FillColor, Thickness = s.Thickness },
+        TextAnnotation t => new TextAnnotation { Position = t.Position, Text = t.Text, Color = t.Color, FontSize = t.FontSize, IsBold = t.IsBold, HasBackgroundPill = t.HasBackgroundPill },
+        RedactionAnnotation r => new RedactionAnnotation { Kind = r.Kind, Start = r.Start, End = r.End, Strength = r.Strength },
+        StepMarkerAnnotation m => new StepMarkerAnnotation { Center = m.Center, Number = m.Number, Color = m.Color, Radius = m.Radius },
+        MagnifierCalloutAnnotation g => new MagnifierCalloutAnnotation { SourceCenter = g.SourceCenter, CalloutCenter = g.CalloutCenter, CalloutRadius = g.CalloutRadius, ZoomFactor = g.ZoomFactor, BorderColor = g.BorderColor, BorderThickness = g.BorderThickness },
+        _ => item.Clone()
+    };
+
     public void DeselectShape()
     {
         if (_selectedItem != null)
@@ -583,7 +623,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         }
 
         // Manipulate handles / body of already-selected item
-        if (_selectedItem != null && _activeTool is EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Magnifier or EditorTool.Spotlight)
+        if (_selectedItem != null && _activeTool is EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Magnifier or EditorTool.Spotlight or EditorTool.Text or EditorTool.StepMarker)
         {
             var handle = HitTestSelectedItemHandle(_selectedItem, pt);
             if (handle != HandleKind.None)
@@ -811,10 +851,18 @@ public sealed class AnnotationCanvas : FrameworkElement
             case TextAnnotation t:
                 _dragOrigStart = t.Position;
                 _dragOrigEnd = t.Position;
+                _dragOrigRadius = t.FontSize;
+                _dragOrigBounds = t.GetBounds();
                 break;
             case StepMarkerAnnotation sm:
                 _dragOrigStart = sm.Center;
                 _dragOrigEnd = sm.Center;
+                _dragOrigRadius = sm.Radius;
+                break;
+            case StrokeAnnotation st:
+                _dragOrigPoints = [.. st.Points];
+                _dragOrigStart = st.Points.Count > 0 ? st.Points[0] : pt;
+                _dragOrigEnd = _dragOrigStart;
                 break;
             case MagnifierCalloutAnnotation mag:
                 _dragOrigStart = mag.SourceCenter;
@@ -1081,8 +1129,9 @@ public sealed class AnnotationCanvas : FrameworkElement
                 ShapeAnnotation s => s.Start != _dragOrigStart || s.End != _dragOrigEnd,
                 RedactionAnnotation r => r.Start != _dragOrigStart || r.End != _dragOrigEnd,
                 SpotlightAnnotation sp => sp.Start != _dragOrigStart || sp.End != _dragOrigEnd,
-                TextAnnotation t => t.Position != _dragOrigStart,
-                StepMarkerAnnotation sm => sm.Center != _dragOrigStart,
+                TextAnnotation t => t.Position != _dragOrigStart || Math.Abs(t.FontSize - _dragOrigRadius) > 0.2,
+                StepMarkerAnnotation sm => sm.Center != _dragOrigStart || Math.Abs(sm.Radius - _dragOrigRadius) > 0.2,
+                StrokeAnnotation st => st.Points.Count > 0 && st.Points[0] != _dragOrigStart,
                 MagnifierCalloutAnnotation mag => mag.SourceCenter != _dragOrigStart || mag.CalloutCenter != _dragOrigEnd || Math.Abs(mag.CalloutRadius - _dragOrigRadius) > 0.5,
                 _ => false
             };
@@ -1152,6 +1201,9 @@ public sealed class AnnotationCanvas : FrameworkElement
             var item = _annotations[i];
             if (item is ShapeAnnotation or RedactionAnnotation or SpotlightAnnotation or TextAnnotation or StepMarkerAnnotation or MagnifierCalloutAnnotation && item.HitTest(pt, tol))
                 return item;
+            // Pen / highlighter strokes are selectable and movable only with the Select tool
+            if (_activeTool == EditorTool.Select && item is StrokeAnnotation && item.HitTest(pt, tol))
+                return item;
         }
         return null;
     }
@@ -1162,10 +1214,23 @@ public sealed class AnnotationCanvas : FrameworkElement
         double rSq = r * r;
 
         if (item is TextAnnotation text)
+        {
+            var tb = text.GetBounds();
+            if (StrokeAnnotation.DistanceSquared(pt, tb.BottomRight) <= rSq * 1.3)
+                return HandleKind.TextResize;
             return text.HitTest(pt, r * 0.5) ? HandleKind.Body : HandleKind.None;
+        }
 
         if (item is StepMarkerAnnotation sm)
+        {
+            var rp = new WpfPoint(sm.Center.X + sm.Radius + 4.0 / _zoomFactor, sm.Center.Y);
+            if (StrokeAnnotation.DistanceSquared(pt, rp) <= rSq * 1.2)
+                return HandleKind.StepResize;
             return sm.HitTest(pt, r * 0.4) ? HandleKind.Body : HandleKind.None;
+        }
+
+        if (item is StrokeAnnotation stroke)
+            return stroke.HitTest(pt, r) || stroke.GetBounds().Contains(pt) ? HandleKind.Body : HandleKind.None;
 
         if (item is MagnifierCalloutAnnotation mag)
         {
@@ -1220,13 +1285,33 @@ public sealed class AnnotationCanvas : FrameworkElement
 
         if (item is TextAnnotation text)
         {
+            if (_dragHandle == HandleKind.TextResize)
+            {
+                double origH = Math.Max(8.0, _dragOrigBounds.Height);
+                double newH = Math.Max(8.0, current.Y - _dragOrigBounds.Top);
+                text.FontSize = Math.Clamp(Math.Round(_dragOrigRadius * (newH / origH)), 10.0, 120.0);
+                return;
+            }
             text.Position = new WpfPoint(_dragOrigStart.X + dx, _dragOrigStart.Y + dy);
             return;
         }
 
         if (item is StepMarkerAnnotation sm)
         {
+            if (_dragHandle == HandleKind.StepResize)
+            {
+                double newR = Math.Sqrt(StrokeAnnotation.DistanceSquared(current, sm.Center));
+                sm.Radius = Math.Clamp(Math.Round(newR), 10.0, 48.0);
+                return;
+            }
             sm.Center = new WpfPoint(_dragOrigStart.X + dx, _dragOrigStart.Y + dy);
+            return;
+        }
+
+        if (item is StrokeAnnotation stroke && _dragOrigPoints != null)
+        {
+            for (int i = 0; i < stroke.Points.Count && i < _dragOrigPoints.Count; i++)
+                stroke.Points[i] = new WpfPoint(_dragOrigPoints[i].X + dx, _dragOrigPoints[i].Y + dy);
             return;
         }
 
@@ -1395,7 +1480,8 @@ public sealed class AnnotationCanvas : FrameworkElement
 
     private static System.Windows.Input.Cursor CursorForHandle(HandleKind kind) => kind switch
     {
-        HandleKind.TopLeft or HandleKind.BottomRight => WpfCursors.SizeNWSE,
+        HandleKind.TopLeft or HandleKind.BottomRight or HandleKind.TextResize => WpfCursors.SizeNWSE,
+        HandleKind.StepResize => WpfCursors.SizeWE,
         HandleKind.TopRight or HandleKind.BottomLeft => WpfCursors.SizeNESW,
         HandleKind.Top or HandleKind.Bottom => WpfCursors.SizeNS,
         HandleKind.Left or HandleKind.Right or HandleKind.MagnifierResize => WpfCursors.SizeWE,
@@ -1546,12 +1632,20 @@ public sealed class AnnotationCanvas : FrameworkElement
         {
             var b = text.GetBounds();
             dc.DrawRectangle(null, dashPen, b);
+            dc.DrawEllipse(WpfBrushes.White, handlePen, b.BottomRight, hr, hr);
             return;
         }
 
         if (item is StepMarkerAnnotation sm)
         {
             dc.DrawEllipse(null, dashPen, sm.Center, sm.Radius + 4 * inv, sm.Radius + 4 * inv);
+            dc.DrawEllipse(WpfBrushes.White, handlePen, new WpfPoint(sm.Center.X + sm.Radius + 4 * inv, sm.Center.Y), hr, hr);
+            return;
+        }
+
+        if (item is StrokeAnnotation stroke)
+        {
+            dc.DrawRectangle(null, dashPen, stroke.GetBounds());
             return;
         }
 

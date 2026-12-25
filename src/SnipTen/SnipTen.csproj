@@ -11,9 +11,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>SnipTen</AssemblyName>
     <RootNamespace>SnipTen</RootNamespace>
-    <Version>1.0.15</Version>
-    <AssemblyVersion>1.0.15.0</AssemblyVersion>
-    <FileVersion>1.0.15.0</FileVersion>
+    <Version>1.0.16</Version>
+    <AssemblyVersion>1.0.16.0</AssemblyVersion>
+    <FileVersion>1.0.16.0</FileVersion>
     <SnipTenBuildFlavor Condition="'$(SelfContained)' == 'true'">standalone</SnipTenBuildFlavor>
     <SnipTenBuildFlavor Condition="'$(SnipTenBuildFlavor)' == ''">framework</SnipTenBuildFlavor>
     <Product>SnipTen</Product>
@@ -34,6 +34,8 @@
     <AssemblyMetadata Include="SnipTenBuildFlavor" Value="$(SnipTenBuildFlavor)" />
     <InternalsVisibleTo Include="SnipTen.Tests" />
     <EmbeddedResource Include="Assets\shutter_soft.wav" LogicalName="SnipTen.Assets.shutter_soft.wav" />
+    <EmbeddedResource Include="Assets\shutter_click.wav" LogicalName="SnipTen.Assets.shutter_click.wav" />
+    <EmbeddedResource Include="Assets\shutter_tap.wav" LogicalName="SnipTen.Assets.shutter_tap.wav" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
   </ItemGroup>
 

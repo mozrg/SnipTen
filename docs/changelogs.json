@@ -1,4 +1,48 @@
 {
+  "v1.0.16": {
+    "ru": [
+      "Новый нативный GPU-движок записи видео (DXGI + D3D11 VideoProcessor + Media Foundation): стабильные 60 FPS в играх с минимальной нагрузкой на GPU/VRAM (~45 МБ), точные цвета BT.709, мгновенное сохранение (~0.1 с) даже с показом клавиш (вшиваются на GPU без окон поверх игры) и в 3.5–4× меньший размер файла.",
+      "Добавлен выбор аппаратного GPU-кодера (Авто / NVIDIA NVENC / AMD AMF / Intel QuickSync / ЦП) и раздельный баланс громкости системного звука и микрофона (10–200%) с лимитером.",
+      "Добавлен зум таймлайна в редакторе видео (1×–8×, Ctrl + колесо мыши) с полосой прокрутки для точной нарезки.",
+      "Обновлён редактор снимков: выделение, изменение размера и дублирование (Ctrl+D) объектов, поворот/отражение/ресайз/автообрезка холста и склейка «До / После» (отступ, фон, подписи).",
+      "Добавлены 3 спокойных звука снимка с предпрослушиванием и своим .wav, исправлен сбой на очень коротких стрелках и убран фоновый оверхед трея/клавиатуры в играх."
+    ],
+    "en": [
+      "New native GPU video recording engine (DXGI + D3D11 VideoProcessor + Media Foundation): locked 60 FPS in heavy games with minimal 3D GPU & VRAM (~45 MB) overhead, exact BT.709 colors, instant save (~0.1 s) even with keystrokes enabled (live GPU compositing with zero on-screen overlays), and 3.5–4× smaller files via Quality VBR.",
+      "Added hardware GPU encoder selector (Auto / NVIDIA NVENC / AMD AMF / Intel QuickSync / CPU) with auto-detection plus independent System Audio and Microphone volume sliders (10–200%) with soft limiter.",
+      "Added NLE video timeline zoom (1×–8× via buttons or Ctrl + scroll) with pan scrollbar for precise cutting.",
+      "Upgraded screenshot editor: select, move, resize (Text/Steps), and duplicate (Ctrl+D) annotations, canvas transforms (rotate 90°, flip, resize, auto-trim borders), and enhanced Before/After stitch (gap, background, badges).",
+      "Added 3 calm shutter sounds with preview and custom .wav support, fixed short-arrow crash, and eliminated background tray/hook overhead during game recording."
+    ],
+    "uk": [
+      "Новий нативний GPU-рушій запису відео (DXGI + D3D11 VideoProcessor + Media Foundation): стабільні 60 FPS в іграх із мінімальним навантаженням на GPU/VRAM (~45 МБ), точні кольори BT.709, миттєве збереження (~0.1 с) навіть із клавішами та в 3.5–4× менший розмір файлу.",
+      "Додано вибір апаратного GPU-кодера (Авто / NVIDIA NVENC / AMD AMF / Intel QuickSync / ЦП) і роздільний баланс гучності системи та мікрофона (10–200%).",
+      "Додано зум таймлайну у відеоредакторі (1×–8×, Ctrl + колесо миші) з прокруткою для точної нарізки.",
+      "Оновлено редактор знімків: виділення, зміна розміру та дублювання (Ctrl+D) об'єктів, поворот/віддзеркалення/ресайз/автообрізка полотна й склеювання «До / Після».",
+      "Додано 3 спокійні звуки знімка з прослуховуванням і власним .wav, виправлено збій на коротких стрілках та прибрано фоновий оверхед в іграх."
+    ],
+    "de": [
+      "Neue native GPU-Videoaufnahme-Engine (DXGI + D3D11 VideoProcessor + Media Foundation): stabile 60 FPS in Spielen bei minimaler GPU/VRAM-Last (~45 MB), präzise BT.709-Farben, sofortiges Speichern (~0,1 s) auch mit Tastenanzeige und 3,5–4× kleinere Dateien per Quality VBR.",
+      "Auswahl des Hardware-GPU-Encoders (Auto / NVIDIA NVENC / AMD AMF / Intel QuickSync / CPU) sowie getrennte Lautstärkeregler für Systemton und Mikrofon (10–200 %).",
+      "Timeline-Zoom im Video-Editor (1×–8× per Buttons oder Strg + Mausrad) mit Scrollleiste für präzises Schneiden.",
+      "Bildeditor erweitert: Objekte auswählen, skalieren und duplizieren (Strg+D), Leinwand drehen/spiegeln/skalieren/automatisch zuschneiden sowie Vorher/Nachher-Collage.",
+      "3 ruhige Auslösertöne mit Vorschau und eigenem .wav, Absturz bei sehr kurzen Pfeilen behoben und Hintergrund-Overhead beim Spielen entfernt."
+    ],
+    "es": [
+      "Nuevo motor nativo de grabación GPU (DXGI + D3D11 VideoProcessor + Media Foundation): 60 FPS estables en juegos con mínimo uso de GPU/VRAM (~45 MB), colores BT.709 exactos, guardado instantáneo (~0,1 s) incluso con teclas activas y archivos 3,5–4× más ligeros.",
+      "Selector de codificador GPU por hardware (Auto / NVIDIA NVENC / AMD AMF / Intel QuickSync / CPU) y balance independiente de audio del sistema y micrófono (10–200 %).",
+      "Zoom de línea de tiempo en el editor de vídeo (1×–8× con botones o Ctrl + rueda) con desplazamiento horizontal.",
+      "Editor de capturas mejorado: seleccionar, redimensionar y duplicar (Ctrl+D) anotaciones, transformar lienzo (rotar 90°, voltear, redimensionar, recortar bordes) y collage «Antes / Después».",
+      "3 sonidos de captura suaves con vista previa y .wav propio; corregido el fallo en flechas muy cortas y reducida la carga en segundo plano al grabar juegos."
+    ],
+    "fr": [
+      "Nouveau moteur natif d'enregistrement vidéo GPU (DXGI + D3D11 VideoProcessor + Media Foundation) : 60 FPS stables en jeu avec charge GPU/VRAM minimale (~45 Mo), couleurs BT.709 exactes, sauvegarde instantanée (~0,1 s) même avec l'affichage des touches et fichiers 3,5–4× plus légers.",
+      "Sélection de l'encodeur GPU matériel (Auto / NVIDIA NVENC / AMD AMF / Intel QuickSync / CPU) et balance séparée son système / microphone (10–200 %).",
+      "Zoom de timeline dans l'éditeur vidéo (1×–8× via boutons ou Ctrl + molette) avec barre de défilement.",
+      "Éditeur d'images enrichi : sélection, redimensionnement et duplication (Ctrl+D) des annotations, transformation du canevas (rotation 90°, miroir, redimensionnement, rognage auto) et collage « Avant / Après ».",
+      "3 sons de capture doux avec aperçu et .wav personnalisé ; plantage sur flèches très courtes corrigé et surcharge en arrière-plan supprimée en jeu."
+    ]
+  },
   "v1.0.15": {
     "ru": [
       "Установщик переведён на встроенный в Windows .NET Framework 4.8: теперь SnipTenSetup.exe (~7 МБ) открывается на любой Windows 10/11 без .NET 8 и при необходимости сам устанавливает официальный .NET 8 Desktop Runtime (с проверкой SHA-512), а SnipTenSetup-Standalone.exe похудел почти вдвое (~65 МБ).",

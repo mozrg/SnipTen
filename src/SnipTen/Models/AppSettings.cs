@@ -53,6 +53,8 @@ public sealed class AppSettings
     public bool GameDndMode { get; set; } = false;
     public bool IncludeCursorInScreenshots { get; set; } = false;
     public bool PlayShutterSound { get; set; } = false;
+    public ShutterSoundPreset ShutterSoundPreset { get; set; } = ShutterSoundPreset.SoftShutter;
+    public string CustomShutterSoundPath { get; set; } = "";
 
     // Personal data auto-redaction button & workflow (enabled by default)
     public bool AutoRedactPersonalDataEnabled { get; set; } = true;
@@ -151,6 +153,11 @@ public sealed class AppSettings
     public int SpotlightDimPercent { get; set; } = 62;
     public string SpotlightBorderColor { get; set; } = "#FF60CDFF";
 
+    // Stitch / collage preferences
+    public int StitchGapPx { get; set; } = 8;
+    public Services.StitchBackground StitchBackground { get; set; } = Services.StitchBackground.Dark;
+    public bool StitchBeforeAfterBadges { get; set; } = false;
+
     // Quick Markup preferences
     public string QuickMarkupColor { get; set; } = "#FFEF4444";
     public double QuickMarkupThickness { get; set; } = 5.0;
@@ -179,10 +186,13 @@ public sealed class AppSettings
     public Services.VideoOutputFormat VideoFormat { get; set; } = Services.VideoOutputFormat.Mp4;
     public int VideoFps { get; set; } = 30;
     public Services.VideoQuality VideoQuality { get; set; } = Services.VideoQuality.High;
+    public Services.VideoHardwareEncoder VideoHardwareEncoder { get; set; } = Services.VideoHardwareEncoder.Auto;
     public Services.VideoEncoderPreset VideoEncoderPreset { get; set; } = Services.VideoEncoderPreset.Veryfast;
     public int VideoAudioBitrateKbps { get; set; } = 192;
     public bool VideoRecordSystemAudio { get; set; } = true;
+    public int VideoSystemAudioVolumePercent { get; set; } = 100;
     public bool VideoRecordMicrophone { get; set; } = false;
+    public int VideoMicrophoneVolumePercent { get; set; } = 100;
     public string VideoMicrophoneDeviceId { get; set; } = ""; // "" = Windows default capture device
     public bool VideoDrawCursor { get; set; } = true;
     public bool VideoShowRecordingFrame { get; set; } = true;
@@ -288,6 +298,10 @@ public sealed class AppSettings
 
         if (!Enum.IsDefined(VideoKeystrokePosition))
             VideoKeystrokePosition = Services.KeystrokeOverlayPosition.BottomCenter;
+        if (!Enum.IsDefined(VideoHardwareEncoder))
+            VideoHardwareEncoder = Services.VideoHardwareEncoder.Auto;
+        VideoSystemAudioVolumePercent = Math.Clamp(VideoSystemAudioVolumePercent, 10, 200);
+        VideoMicrophoneVolumePercent = Math.Clamp(VideoMicrophoneVolumePercent, 10, 200);
         if (!Enum.IsDefined(TrayLeftClickAction))
             TrayLeftClickAction = TrayLeftClickAction.NewSnip;
         if (!Enum.IsDefined(WatermarkPosition))
@@ -296,6 +310,9 @@ public sealed class AppSettings
             ColorCopyFormat = ColorPickerFormat.HexWithHash;
         if (!Enum.IsDefined(LoupeShowTrigger))
             LoupeShowTrigger = LoupeDisplayTrigger.AlwaysOnCapture;
+        if (!Enum.IsDefined(ShutterSoundPreset))
+            ShutterSoundPreset = ShutterSoundPreset.SoftShutter;
+        CustomShutterSoundPath ??= "";
         if (PostCaptureBehavior == PostCaptureBehavior.QuickMarkup)
             PostCaptureBehavior = PostCaptureBehavior.OpenEditor;
         LoupeGridSize = Math.Clamp(LoupeGridSize, 5, 111);
@@ -313,6 +330,9 @@ public sealed class AppSettings
         WatermarkOpacity = Math.Clamp(WatermarkOpacity, 10, 100);
         WatermarkFontSize = Math.Clamp(WatermarkFontSize, 10, 72);
         SpotlightDimPercent = Math.Clamp(SpotlightDimPercent, 25, 90);
+        StitchGapPx = StitchGapPx is 0 or 8 or 16 or 24 ? StitchGapPx : 8;
+        if (!Enum.IsDefined(StitchBackground))
+            StitchBackground = Services.StitchBackground.Dark;
 
         FileNameTemplate ??= "";
         WatermarkText ??= "";

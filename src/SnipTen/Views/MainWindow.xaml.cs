@@ -85,6 +85,7 @@ public partial class MainWindow : Window
     private WpfPoint _dragOutStartPt;
     private bool _dragOutArmed;
     private bool _isAutoRedactingPii;
+    private bool _updatingResizeInputs;
 
     public bool AllowTrueClose { get; set; }
 
@@ -312,6 +313,7 @@ public partial class MainWindow : Window
         BtnPopupAutoRedact.Visibility = _settingsService.Current.AutoRedactPersonalDataEnabled ? Visibility.Visible : Visibility.Collapsed;
         BtnBeautify.Visibility = Visibility.Visible;
         BtnStitch.Visibility = Visibility.Visible;
+        BtnCanvasTransform.Visibility = Visibility.Visible;
         BtnWatermark.Visibility = Visibility.Visible;
         BtnOcr.Visibility = Visibility.Visible;
         BtnQrScan.Visibility = Visibility.Visible;
@@ -380,6 +382,7 @@ public partial class MainWindow : Window
         BtnAutoRedactPii.Visibility = Visibility.Collapsed;
         BtnBeautify.Visibility = Visibility.Collapsed;
         BtnStitch.Visibility = Visibility.Collapsed;
+        BtnCanvasTransform.Visibility = Visibility.Collapsed;
         BtnWatermark.Visibility = Visibility.Collapsed;
         BtnOcr.Visibility = Visibility.Collapsed;
         BtnQrScan.Visibility = Visibility.Collapsed;
@@ -529,6 +532,7 @@ public partial class MainWindow : Window
         UpdateShapeKindUI();
         UpdateRedactionKindUI();
         UpdateMagnifierZoomUI();
+        UpdateStitchOptionsUI();
         UpdateStepCounterText(EditorCanvas.NextStepNumber);
     }
 
@@ -1323,7 +1327,53 @@ public partial class MainWindow : Window
         UpdateToolColorPreviews();
     }
 
-    private void BtnStitch_Click(object sender, RoutedEventArgs e) => TogglePopupCleanly(PopupStitch);
+    private void BtnStitch_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateStitchOptionsUI();
+        TogglePopupCleanly(PopupStitch);
+    }
+
+    private void UpdateStitchOptionsUI()
+    {
+        var s = _settingsService.Current;
+        foreach (var tb in StitchGapPanel.Children.OfType<WpfToggleButton>())
+        {
+            if (int.TryParse(tb.Tag?.ToString(), out int g))
+                tb.IsChecked = g == s.StitchGapPx;
+        }
+        foreach (var tb in StitchBgPanel.Children.OfType<WpfToggleButton>())
+        {
+            if (Enum.TryParse<StitchBackground>(tb.Tag?.ToString(), out var bg))
+                tb.IsChecked = bg == s.StitchBackground;
+        }
+        ChkStitchBadges.IsChecked = s.StitchBeforeAfterBadges;
+    }
+
+    private void StitchGap_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && int.TryParse(fe.Tag?.ToString(), out int gap))
+        {
+            _settingsService.Current.StitchGapPx = gap;
+            _settingsService.Save();
+            UpdateStitchOptionsUI();
+        }
+    }
+
+    private void StitchBg_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && Enum.TryParse<StitchBackground>(fe.Tag?.ToString(), out var bg))
+        {
+            _settingsService.Current.StitchBackground = bg;
+            _settingsService.Save();
+            UpdateStitchOptionsUI();
+        }
+    }
+
+    private void ChkStitchBadges_Click(object sender, RoutedEventArgs e)
+    {
+        _settingsService.Current.StitchBeforeAfterBadges = ChkStitchBadges.IsChecked == true;
+        _settingsService.Save();
+    }
 
     private void StitchClipboardRight_Click(object sender, RoutedEventArgs e) => StitchFromClipboard(StitchDirection.Right);
     private void StitchClipboardBottom_Click(object sender, RoutedEventArgs e) => StitchFromClipboard(StitchDirection.Bottom);
@@ -1379,7 +1429,16 @@ public partial class MainWindow : Window
         var current = EditorCanvas.RenderFinalImage();
         if (current == null) return;
 
-        var stitched = ImageCollageService.Stitch(current, second, dir, gapPx: 8);
+        var s = _settingsService.Current;
+        var stitched = ImageCollageService.Stitch(
+            current,
+            second,
+            dir,
+            gapPx: s.StitchGapPx,
+            backgroundColor: ImageCollageService.GetBackgroundColor(s.StitchBackground),
+            firstBadge: s.StitchBeforeAfterBadges ? _loc["StitchBadgeBefore"] : null,
+            secondBadge: s.StitchBeforeAfterBadges ? _loc["StitchBadgeAfter"] : null);
+
         EditorCanvas.ReplaceWithRenderedImage(stitched);
         if (_autoSavedFilePaths.Count > 0)
         {
@@ -1388,6 +1447,127 @@ public partial class MainWindow : Window
         }
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, FitImageToViewport);
         ShowFeedback(_loc["StatusStitched"]);
+    }
+
+    // ==================== CANVAS TRANSFORMS (Rotate / Flip / Auto-Trim / Resize) ====================
+
+    private void BtnCanvasTransform_Click(object sender, RoutedEventArgs e)
+    {
+        if (!EditorCanvas.HasImage) return;
+        TogglePopupCleanly(PopupCanvasTransform);
+    }
+
+    private void PopupCanvasTransform_Opened(object? sender, EventArgs e)
+    {
+        var baseImg = EditorCanvas.BaseImage;
+        if (baseImg == null) return;
+        _updatingResizeInputs = true;
+        try
+        {
+            TxtTransformCurrentSize.Text = $"{baseImg.PixelWidth} × {baseImg.PixelHeight}";
+            TxtResizeW.Text = baseImg.PixelWidth.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            TxtResizeH.Text = baseImg.PixelHeight.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            _updatingResizeInputs = false;
+        }
+    }
+
+    private void ApplyCanvasTransform(Func<BitmapSource, BitmapSource?> transform, string feedbackKey, string? unchangedKey = null)
+    {
+        PopupCanvasTransform.IsOpen = false;
+        if (!EditorCanvas.HasImage) return;
+        CommitInlineTextEdit();
+        var current = EditorCanvas.RenderFinalImage();
+        if (current == null) return;
+
+        var next = transform(current);
+        if (next == null)
+        {
+            if (!string.IsNullOrEmpty(unchangedKey))
+                ShowFeedback(_loc[unchangedKey]);
+            return;
+        }
+
+        EditorCanvas.ReplaceWithRenderedImage(next);
+        if (_autoSavedFilePaths.Count > 0)
+        {
+            _autoSaveDirty = true;
+            FlushAutoSaveSyncNow(next);
+        }
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, FitImageToViewport);
+        ShowFeedback(_loc[feedbackKey]);
+    }
+
+    private void TransformRotateLeft_Click(object sender, RoutedEventArgs e) =>
+        ApplyCanvasTransform(bmp => ImageExportService.Rotate90(bmp, clockwise: false), "StatusTransformed");
+
+    private void TransformRotateRight_Click(object sender, RoutedEventArgs e) =>
+        ApplyCanvasTransform(bmp => ImageExportService.Rotate90(bmp, clockwise: true), "StatusTransformed");
+
+    private void TransformFlipH_Click(object sender, RoutedEventArgs e) =>
+        ApplyCanvasTransform(bmp => ImageExportService.Flip(bmp, horizontal: true), "StatusTransformed");
+
+    private void TransformFlipV_Click(object sender, RoutedEventArgs e) =>
+        ApplyCanvasTransform(bmp => ImageExportService.Flip(bmp, horizontal: false), "StatusTransformed");
+
+    private void TransformAutoTrim_Click(object sender, RoutedEventArgs e) =>
+        ApplyCanvasTransform(bmp => ImageExportService.AutoTrimSolidBorders(bmp), "StatusAutoTrimmed", "StatusAutoTrimNone");
+
+    private void TransformResizePreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.Tag is not string tag || EditorCanvas.BaseImage == null) return;
+        int curW = EditorCanvas.BaseImage.PixelWidth;
+        int curH = EditorCanvas.BaseImage.PixelHeight;
+        (int targetW, int targetH) = tag switch
+        {
+            "p50" => (Math.Max(1, (int)Math.Round(curW * 0.5)), Math.Max(1, (int)Math.Round(curH * 0.5))),
+            "p75" => (Math.Max(1, (int)Math.Round(curW * 0.75)), Math.Max(1, (int)Math.Round(curH * 0.75))),
+            "w1280" => ImageExportService.FitSizeKeepingAspect(curW, curH, 1280, null),
+            "w1920" => ImageExportService.FitSizeKeepingAspect(curW, curH, 1920, null),
+            _ => (curW, curH)
+        };
+        ApplyCanvasTransform(bmp => ImageExportService.ResizeBitmap(bmp, targetW, targetH), "StatusResized");
+    }
+
+    private void ResizeBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
+    {
+        e.Handled = e.Text.Any(c => !char.IsDigit(c));
+    }
+
+    private void TxtResizeW_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_updatingResizeInputs || ChkResizeLockAspect?.IsChecked != true || EditorCanvas.BaseImage == null) return;
+        if (int.TryParse(TxtResizeW.Text, out int w) && w > 0)
+        {
+            var (_, h) = ImageExportService.FitSizeKeepingAspect(EditorCanvas.BaseImage.PixelWidth, EditorCanvas.BaseImage.PixelHeight, w, null);
+            _updatingResizeInputs = true;
+            try { TxtResizeH.Text = h.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+            finally { _updatingResizeInputs = false; }
+        }
+    }
+
+    private void TxtResizeH_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_updatingResizeInputs || ChkResizeLockAspect?.IsChecked != true || EditorCanvas.BaseImage == null) return;
+        if (int.TryParse(TxtResizeH.Text, out int h) && h > 0)
+        {
+            var (w, _) = ImageExportService.FitSizeKeepingAspect(EditorCanvas.BaseImage.PixelWidth, EditorCanvas.BaseImage.PixelHeight, null, h);
+            _updatingResizeInputs = true;
+            try { TxtResizeW.Text = w.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+            finally { _updatingResizeInputs = false; }
+        }
+    }
+
+    private void TransformResizeApply_Click(object sender, RoutedEventArgs e)
+    {
+        if (EditorCanvas.BaseImage == null) return;
+        if (!int.TryParse(TxtResizeW.Text, out int w) || !int.TryParse(TxtResizeH.Text, out int h) || w < 1 || h < 1)
+            return;
+        int cw = Math.Clamp(w, 8, 12000);
+        int ch = Math.Clamp(h, 8, 12000);
+        ApplyCanvasTransform(bmp => ImageExportService.ResizeBitmap(bmp, cw, ch), "StatusResized");
     }
 
     private void BtnWatermark_Click(object sender, RoutedEventArgs e)
@@ -1842,9 +2022,18 @@ public partial class MainWindow : Window
     // Keyboard shortcuts
     private void Window_PreviewKeyDown(object sender, WpfKeyEventArgs e)
     {
-        // Do not steal typing keys while user is editing inline text
+        // Do not steal typing keys while user is editing inline text or custom resize inputs
         if (InlineTextOverlayCanvas.Visibility == Visibility.Visible && InlineTextBox.IsKeyboardFocusWithin)
             return;
+        if (PopupCanvasTransform.IsOpen && (TxtResizeW.IsKeyboardFocusWithin || TxtResizeH.IsKeyboardFocusWithin))
+        {
+            if (e.Key == Key.Enter)
+            {
+                TransformResizeApply_Click(this, new RoutedEventArgs());
+                e.Handled = true;
+            }
+            return;
+        }
 
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
@@ -1889,6 +2078,10 @@ public partial class MainWindow : Window
                 case Key.B when shift && EditorCanvas.HasImage:
                     BtnBeautify_Click(this, new RoutedEventArgs());
                     e.Handled = true;
+                    return;
+                case Key.D when !shift && EditorCanvas.HasImage:
+                    if (EditorCanvas.DuplicateSelectedShape())
+                        e.Handled = true;
                     return;
                 case Key.Z when !shift && EditorCanvas.CanUndo:
                     EditorCanvas.Undo();

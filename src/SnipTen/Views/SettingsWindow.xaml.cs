@@ -230,6 +230,7 @@ public partial class SettingsWindow : Window
         UpdateFileNamePreview();
         UpdateWatermarkCustomCoordsLabel();
         UpdateLoupeHexSubPanels();
+        UpdateShutterSoundSubPanel();
     }
 
     private void UpdateVideoAddonUi()
@@ -253,10 +254,12 @@ public partial class SettingsWindow : Window
                 NavVideoStatusDot.Fill = okBrush;
                 NavVideoStatusDot.Opacity = 0.95;
             }
+            ProbeAndShowDetectedGpuAsync();
         }
         else
         {
             TxtVideoAddonStatus.Text = _loc["VideoAddonStatusMissing"];
+            if (TxtVideoGpuDetected != null) TxtVideoGpuDetected.Visibility = Visibility.Collapsed;
             if (TryFindResource("TextSecondaryBrush") is System.Windows.Media.Brush secBrush)
             {
                 TxtVideoAddonStatus.Foreground = secBrush;
@@ -268,11 +271,44 @@ public partial class SettingsWindow : Window
         UpdateVideoAudioGroupState();
     }
 
+    private async void ProbeAndShowDetectedGpuAsync()
+    {
+        if (TxtVideoGpuDetected == null) return;
+        if (!VideoAddonService.VerifyInstalledBinaryIntegrity(out string ffmpegPath))
+        {
+            TxtVideoGpuDetected.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        try
+        {
+            var detected = await Task.Run(() => VideoRecordingService.DetectBestHardwareEncoder(ffmpegPath));
+            if (!IsLoaded) return;
+            string name = detected switch
+            {
+                VideoHardwareEncoder.Nvenc => "NVIDIA NVENC",
+                VideoHardwareEncoder.Amf => "AMD AMF",
+                VideoHardwareEncoder.Qsv => "Intel QuickSync",
+                _ => _loc["VideoEncoderCpu"]
+            };
+            TxtVideoGpuDetected.Text = string.Format(_loc["VideoEncoderDetectedFmt"], name);
+            TxtVideoGpuDetected.Visibility = Visibility.Visible;
+        }
+        catch { }
+    }
+
     private void UpdateVideoAudioGroupState()
     {
         bool isGif = _settings.VideoFormat == VideoOutputFormat.Gif;
         VideoAudioSettingsGroup.IsEnabled = !isGif;
         VideoAudioSettingsGroup.Opacity = isGif ? 0.50 : 1.0;
+
+        bool sysOn = !isGif && ToggleVideoSysAudio.IsChecked == true;
+        if (VideoSysVolPanel != null)
+        {
+            VideoSysVolPanel.IsEnabled = sysOn;
+            VideoSysVolPanel.Opacity = sysOn ? 1.0 : 0.48;
+        }
 
         bool micOn = !isGif && ToggleVideoMic.IsChecked == true;
         VideoMicDevicePanel.IsEnabled = micOn;
@@ -574,6 +610,8 @@ public partial class SettingsWindow : Window
             ToggleGameDnd.IsChecked = _settings.GameDndMode;
             ToggleIncludeCursor.IsChecked = _settings.IncludeCursorInScreenshots;
             ToggleShutterSound.IsChecked = _settings.PlayShutterSound;
+            SelectComboByTag(ComboShutterSound, _settings.ShutterSoundPreset.ToString());
+            UpdateShutterSoundSubPanel();
 
             ToggleAutoCopy.IsChecked = _settings.AutoCopyToClipboard;
             ToggleAutoCopyEdits.IsChecked = _settings.AutoCopyAfterEdits;
@@ -620,10 +658,15 @@ public partial class SettingsWindow : Window
             SelectComboByTag(ComboVideoFormat, _settings.VideoFormat.ToString());
             SelectComboByTag(ComboVideoFps, _settings.VideoFps.ToString());
             SelectComboByTag(ComboVideoQuality, _settings.VideoQuality.ToString());
+            SelectComboByTag(ComboVideoHardwareEncoder, _settings.VideoHardwareEncoder.ToString());
             SelectComboByTag(ComboVideoPreset, _settings.VideoEncoderPreset.ToString());
             SelectComboByTag(ComboVideoAudioBitrate, _settings.VideoAudioBitrateKbps.ToString());
             ToggleVideoSysAudio.IsChecked = _settings.VideoRecordSystemAudio;
+            SliderVideoSysVol.Value = Math.Clamp(_settings.VideoSystemAudioVolumePercent, 10, 200);
+            TxtVideoSysVolVal.Text = $"{_settings.VideoSystemAudioVolumePercent}%";
             ToggleVideoMic.IsChecked = _settings.VideoRecordMicrophone;
+            SliderVideoMicVol.Value = Math.Clamp(_settings.VideoMicrophoneVolumePercent, 10, 200);
+            TxtVideoMicVolVal.Text = $"{_settings.VideoMicrophoneVolumePercent}%";
             PopulateMicrophoneDevices();
             ToggleVideoCursor.IsChecked = _settings.VideoDrawCursor;
             ToggleVideoShowFrame.IsChecked = _settings.VideoShowRecordingFrame;
@@ -848,6 +891,9 @@ public partial class SettingsWindow : Window
         _settings.GameDndMode = ToggleGameDnd.IsChecked == true;
         _settings.IncludeCursorInScreenshots = ToggleIncludeCursor.IsChecked == true;
         _settings.PlayShutterSound = ToggleShutterSound.IsChecked == true;
+        if (Enum.TryParse<ShutterSoundPreset>(GetSelectedTag(ComboShutterSound), out var shutterPreset))
+            _settings.ShutterSoundPreset = shutterPreset;
+        UpdateShutterSoundSubPanel();
 
         _settings.AutoCopyToClipboard = ToggleAutoCopy.IsChecked == true;
         _settings.AutoCopyAfterEdits = ToggleAutoCopyEdits.IsChecked == true;
@@ -891,6 +937,8 @@ public partial class SettingsWindow : Window
             _settings.VideoFps = vFps;
         if (Enum.TryParse<VideoQuality>(GetSelectedTag(ComboVideoQuality), out var vQual))
             _settings.VideoQuality = vQual;
+        if (Enum.TryParse<VideoHardwareEncoder>(GetSelectedTag(ComboVideoHardwareEncoder), out var vHwEnc))
+            _settings.VideoHardwareEncoder = vHwEnc;
         if (Enum.TryParse<VideoEncoderPreset>(GetSelectedTag(ComboVideoPreset), out var vPreset))
             _settings.VideoEncoderPreset = vPreset;
         if (int.TryParse(GetSelectedTag(ComboVideoAudioBitrate), out int vAudioBitrate))
@@ -1053,6 +1101,42 @@ public partial class SettingsWindow : Window
                 (false, true) => _loc["LoupeModeHexOnly"],
                 _ => _loc["LoupeModeOff"]
             };
+        }
+    }
+
+    private void UpdateShutterSoundSubPanel()
+    {
+        if (ShutterSoundSubPanel == null || CustomShutterRow == null || TxtCustomShutterWav == null) return;
+        bool on = ToggleShutterSound.IsChecked == true;
+        ShutterSoundSubPanel.IsEnabled = on;
+        ShutterSoundSubPanel.Opacity = on ? 1.0 : 0.42;
+
+        bool isCustom = _settings.ShutterSoundPreset == ShutterSoundPreset.CustomFile;
+        CustomShutterRow.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
+        TxtCustomShutterWav.Text = !string.IsNullOrWhiteSpace(_settings.CustomShutterSoundPath) && File.Exists(_settings.CustomShutterSoundPath)
+            ? Path.GetFileName(_settings.CustomShutterSoundPath)
+            : _loc["SettingsShutterCustomNone"];
+    }
+
+    private void BtnPreviewShutterSound_Click(object sender, RoutedEventArgs e)
+    {
+        ShutterSoundService.PlayPreview(_settings.ShutterSoundPreset, _settings.CustomShutterSoundPath);
+    }
+
+    private void BtnBrowseShutterWav_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = _loc["SettingsShutterChooseWav"],
+            Filter = "WAV (*.wav)|*.wav"
+        };
+        if (dlg.ShowDialog(this) == true && ShutterSoundService.IsValidCustomWav(dlg.FileName))
+        {
+            _settings.CustomShutterSoundPath = dlg.FileName;
+            _settings.ShutterSoundPreset = ShutterSoundPreset.CustomFile;
+            UpdateShutterSoundSubPanel();
+            _onSettingsChanged();
+            ShutterSoundService.PlayPreview(_settings.ShutterSoundPreset, _settings.CustomShutterSoundPath);
         }
     }
 
@@ -1326,6 +1410,26 @@ public partial class SettingsWindow : Window
     {
         _settings.WatermarkImagePath = "";
         TxtWatermarkLogo.Text = _loc["WatermarkLogoNone"];
+        _onSettingsChanged();
+    }
+
+    private void SliderVideoSysVol_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isLoading || !IsLoaded) return;
+        int pct = (int)Math.Round(e.NewValue);
+        _settings.VideoSystemAudioVolumePercent = Math.Clamp(pct, 10, 200);
+        if (TxtVideoSysVolVal != null)
+            TxtVideoSysVolVal.Text = $"{_settings.VideoSystemAudioVolumePercent}%";
+        _onSettingsChanged();
+    }
+
+    private void SliderVideoMicVol_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isLoading || !IsLoaded) return;
+        int pct = (int)Math.Round(e.NewValue);
+        _settings.VideoMicrophoneVolumePercent = Math.Clamp(pct, 10, 200);
+        if (TxtVideoMicVolVal != null)
+            TxtVideoMicVolVal.Text = $"{_settings.VideoMicrophoneVolumePercent}%";
         _onSettingsChanged();
     }
 

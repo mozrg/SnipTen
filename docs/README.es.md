@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  Aplicación nativa de capturas y anotaciones para <b>Windows 10</b>, que combina la experiencia de Recortes de <b>Windows 11</b> con la rapidez de edición en pantalla estilo <b>Lightshot</b>.
+  Aplicación nativa de capturas, anotación y vídeo en GPU para <b>Windows 10</b> (y Windows 11), con la comodidad de Recortes de <b>Windows 11</b>, editor NLE integrado y ~6 MB de RAM en la bandeja.
 </p>
 
 <p align="center">
@@ -31,29 +31,18 @@
 
 ## Características
 
-- **6 modos de captura**: rectángulo, ventana, pantalla completa, forma libre, **regla de píxeles** (`R` / `Ctrl+Shift+M`) y **grabación de vídeo** (`Ctrl+Shift+V`, complemento opcional).
-- **Grabación de vídeo modular (complemento de ~32 MB, opcional)**: instálalo desde el instalador o en 1 clic desde Ajustes; soporta **MP4**, **GIF**, **WebM**, 30/60 FPS, pausa, audio del sistema WASAPI y micrófono con verificación **SHA-256**.
-- **Cualquier atajo personalizado**: asigna cualquier tecla y combinación (`Ctrl`, `Shift`, `Alt`, `Win`, `Impr Pant`, `Supr`, `F1–F24`, teclas multimedia).
-- **Edición rápida en pantalla y editor completo**: bolígrafo, resaltador, formas, texto, pixelado/desenfoque, pasos numerados `1, 2, 3`, recorte y borrador.
-- **Ocultar datos personales con OCR en 1 clic**: detecta correos, teléfonos y tarjetas (revisa la imagen antes de compartir).
-- **Exportación estilizada** (`Ctrl+Shift+B`): fondo degradado, márgenes, bordes redondeados, sombra y proporciones (`Auto`, `16:9`, `4:3`, `1:1`).
-- **OCR local mejorado para temas oscuros + traductor de 12 idiomas** (`Ctrl+Shift+T`).
-- **Lector de códigos QR** (`Ctrl+Shift+Q`), **lupa con zoom en rueda y HEX**, fijar encima (`Ctrl+P`), arrastrar a Telegram/Discord y exportar en **7 formatos** (`PNG`, `JPEG`, `BMP`, `GIF`, `TIFF`, `ICO`, `PDF`).
-- **6 idiomas**, selección de idioma en el paso 0 del instalador `SnipTenSetup.exe`, actualizaciones automáticas y ~6 MB de RAM en la bandeja.
-
-## Privacidad y seguridad
-
-- El **OCR** y la **ocultación automática** funcionan totalmente en local; tras editar u ocultar datos, SnipTen sobrescribe automáticamente el archivo en `Screenshots`.
-- La **traducción** es opcional y envía texto por internet (**Google Translate** / **MyMemory**). Evita traducir datos personales.
-- **Verificación SHA-256** para actualizaciones y complemento de vídeo; en modo administrador, tanto `%ProgramData%\SnipTen` como `%ProgramData%\SnipTen\Updates` están protegidos con ACL solo para Administradores/SYSTEM y bloqueo de enlaces simbólicos.
+- **7 modos de captura**: rectángulo, ventana, pantalla completa, forma libre, **captura con desplazamiento** (`Ctrl+Shift+L`), **regla de píxeles** (`R` / `Ctrl+Shift+M`) y **grabación de vídeo** (`Ctrl+Shift+V`, complemento opcional).
+- **Vídeo GPU modular + editor NLE (complemento ~32 MB)**: **MP4**, **GIF**, **WebM**, DXGI `ddagrab`, **NVIDIA NVENC / AMD AMF / Intel QuickSync** (respaldo CPU), volumen separado de sistema y micrófono (`10–200%`), corte (`S`), reordenar clips, zoom de línea de tiempo `1×–8×`, recorte de cuadro, velocidad `0.5×–2×` y compresión para chats.
+- **Editor completo**: seleccionar, redimensionar y duplicar (`Ctrl+D`), **rotar 90°, voltear, tamaño y autorrecorte de bordes**, **collage «Antes / Después»**, Spotlight, lupa de detalle, pasos `1, 2, 3`, desenfoque y marca de agua.
+- **Ocultar datos personales con OCR**, **exportación estilizada** (`Ctrl+Shift+B`), **OCR local + traductor de 12 idiomas** (`Ctrl+Shift+T`) y **lector QR** (`Ctrl+Shift+Q`).
+- **Lupa (`1.2×–26×`) y cuentagotas HEX independientes**, bandeja personalizable, historial, 3 sonidos suaves de obturador (+ `.wav` propio), memoria de modos, cualquier atajo y **7 formatos** (`PNG`, `JPEG`, `BMP`, `GIF`, `TIFF`, `ICO`, `PDF`).
 
 ## Instalación
 
-1. Descarga desde [Releases](https://github.com/mozrg/SnipTen/releases):
-   - **`SnipTenSetup.exe`** (~7 MB, requiere [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0));
-   - **`SnipTenSetup-Standalone.exe`** (versión autónoma **sin instalar .NET**);
-   - o las versiones portátiles `SnipTen.exe` / `SnipTen-Standalone.exe`.
-2. Elige tu idioma en el paso 0, ajusta tus preferencias en el paso 2 e instala sin permisos de administrador.
+El instalador universal funciona en `.NET Framework 4.8` integrado en Windows y arranca en cualquier Windows 10/11 sin `.NET 8` ([Releases](https://github.com/mozrg/SnipTen/releases)):
+- **`SnipTenSetup-Standalone.exe`** (~65 MB) — todo incluido **sin instalar .NET**;
+- **`SnipTenSetup.exe`** (~7 MB) — compacto, instala .NET 8 automáticamente (SHA-512 verificado) si falta;
+- o portátiles `SnipTen-Standalone.exe` / `SnipTen.exe`.
 
 ## Licencia
 

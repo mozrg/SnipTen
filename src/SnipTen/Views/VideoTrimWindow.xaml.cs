@@ -100,6 +100,7 @@ public partial class VideoTrimWindow : Window
             if (_isPlaying) PausePlayback();
         };
         Timeline.SegmentsChanged += UpdateReadouts;
+        Timeline.ZoomChanged += UpdateTimelineZoomUi;
         Timeline.SeekRequested += srcSec =>
         {
             TxtCurrentTime.Text = FormatSec(Timeline.CurrentTime);
@@ -745,11 +746,37 @@ public partial class VideoTrimWindow : Window
         Timeline.UndoEdit();
     }
 
+    private void BtnTimelineZoomOut_Click(object sender, RoutedEventArgs e)
+    {
+        Timeline.ZoomBy(0.75);
+    }
+
+    private void BtnTimelineZoomIn_Click(object sender, RoutedEventArgs e)
+    {
+        Timeline.ZoomBy(1.35);
+    }
+
+    private void BtnTimelineZoomReset_Click(object sender, RoutedEventArgs e)
+    {
+        Timeline.ResetZoom();
+    }
+
+    private void UpdateTimelineZoomUi(double zoom)
+    {
+        if (BtnTimelineZoomReset == null) return;
+        BtnTimelineZoomReset.Content = Math.Abs(zoom - Math.Round(zoom)) < 0.08
+            ? $"{Math.Round(zoom):0}×"
+            : $"{zoom:0.0}×";
+        BtnTimelineZoomOut.IsEnabled = zoom > 1.02;
+        BtnTimelineZoomIn.IsEnabled = zoom < 7.95;
+    }
+
     private void BtnResetCuts_Click(object sender, RoutedEventArgs e)
     {
         if (_busy) return;
         if (_isPlaying) PausePlayback();
         Timeline.ResetAllCuts();
+        Timeline.ResetZoom();
         ResetCropState();
         _playbackSpeed = 1.0;
         ComboSpeed.SelectedIndex = 1;
@@ -868,7 +895,8 @@ public partial class VideoTrimWindow : Window
                 FastStreamCopy: fastCopy,
                 Crop: crop,
                 Speed: speed,
-                MuteAudio: muteExport);
+                MuteAudio: muteExport,
+                HardwareEncoder: _settings?.VideoHardwareEncoder ?? VideoHardwareEncoder.Auto);
 
             var res = await MediaCompressionService.ExportEditedVideoAsync(
                 ffmpegPath, _videoPath, exportOpts, targetOut, progress, _trimCts.Token);
@@ -944,6 +972,24 @@ public partial class VideoTrimWindow : Window
         if (ctrl && e.Key == Key.B)
         {
             BtnSplit_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (ctrl && (e.Key == Key.OemPlus || e.Key == Key.Add))
+        {
+            Timeline.ZoomBy(1.35);
+            e.Handled = true;
+            return;
+        }
+        if (ctrl && (e.Key == Key.OemMinus || e.Key == Key.Subtract))
+        {
+            Timeline.ZoomBy(0.75);
+            e.Handled = true;
+            return;
+        }
+        if (ctrl && (e.Key == Key.D0 || e.Key == Key.NumPad0))
+        {
+            Timeline.ResetZoom();
             e.Handled = true;
             return;
         }

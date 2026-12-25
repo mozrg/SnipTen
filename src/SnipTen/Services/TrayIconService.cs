@@ -35,6 +35,8 @@ public sealed class TrayIconService : IDisposable
     private TrayMenuWindow? _activeMenu;
     private ActiveRecordingSessionView? _activeRecording;
     private LocalizationService? _loc;
+    private int _lastAppliedBadgeMode = -1;
+    private string _lastAppliedTooltip = "";
     private bool _disposed;
 
     public event Action<int>? CaptureRequested;
@@ -65,10 +67,10 @@ public sealed class TrayIconService : IDisposable
             Visible = true
         };
 
-        // Only ticks during active video recording (0% CPU when idle!)
+        // Only ticks during active video recording (0% CPU when idle!); 3s interval avoids spamming Explorer IPC during games
         _recTooltipTimer = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
         {
-            Interval = TimeSpan.FromSeconds(1)
+            Interval = TimeSpan.FromSeconds(3)
         };
         _recTooltipTimer.Tick += (_, _) => RefreshRecordingTrayVisuals();
 
@@ -130,9 +132,20 @@ public sealed class TrayIconService : IDisposable
         else
         {
             _recTooltipTimer.Stop();
-            _notifyIcon.Icon = _appIcon;
+            if (_lastAppliedBadgeMode != 0)
+            {
+                _notifyIcon.Icon = _appIcon;
+                _lastAppliedBadgeMode = 0;
+            }
             if (_loc != null)
-                _notifyIcon.Text = $"{_loc["AppTitle"]} (PrintScreen)";
+            {
+                string normalTip = $"{_loc["AppTitle"]} (PrintScreen)";
+                if (_lastAppliedTooltip != normalTip)
+                {
+                    _notifyIcon.Text = normalTip;
+                    _lastAppliedTooltip = normalTip;
+                }
+            }
         }
     }
 
@@ -143,21 +156,35 @@ public sealed class TrayIconService : IDisposable
         if (rec == null)
         {
             _recTooltipTimer.Stop();
-            _notifyIcon.Icon = _appIcon;
+            if (_lastAppliedBadgeMode != 0)
+            {
+                _notifyIcon.Icon = _appIcon;
+                _lastAppliedBadgeMode = 0;
+            }
             return;
         }
 
         bool paused = rec.IsPaused();
-        if (paused)
+        int desiredBadge = paused ? 2 : 1;
+        // Only issue Shell_NotifyIcon(NIF_ICON) when recording/paused state actually transitions!
+        if (_lastAppliedBadgeMode != desiredBadge)
         {
-            _pausedIcon ??= CreateSnipTenIcon(32, badgeMode: 2);
-            _notifyIcon.Icon = _pausedIcon;
+            if (paused)
+            {
+                _pausedIcon ??= CreateSnipTenIcon(32, badgeMode: 2);
+                _notifyIcon.Icon = _pausedIcon;
+            }
+            else
+            {
+                _recordingIcon ??= CreateSnipTenIcon(32, badgeMode: 1);
+                _notifyIcon.Icon = _recordingIcon;
+            }
+            _lastAppliedBadgeMode = desiredBadge;
         }
-        else
-        {
-            _recordingIcon ??= CreateSnipTenIcon(32, badgeMode: 1);
-            _notifyIcon.Icon = _recordingIcon;
-        }
+
+        // Skip periodic taskbar tooltip IPC while a fullscreen game owns the display
+        if (NativeMethods.IsForegroundFullscreenApp())
+            return;
 
         var el = rec.GetElapsed();
         string dur = el.TotalHours >= 1
@@ -167,7 +194,12 @@ public sealed class TrayIconService : IDisposable
             ? (_loc?["VideoPause"] ?? "Paused")
             : (_loc?["TrayRecIndicator"] ?? "REC");
         string tip = $"SnipTen • {stateLabel} {dur}";
-        _notifyIcon.Text = tip.Length > 63 ? tip[..63] : tip;
+        if (tip.Length > 63) tip = tip[..63];
+        if (_lastAppliedTooltip != tip)
+        {
+            _notifyIcon.Text = tip;
+            _lastAppliedTooltip = tip;
+        }
     }
 
     public void ShowFluentTrayMenu()

@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  Natives Screenshot- und Anmerkungs-Tool für <b>Windows 10</b> mit dem Komfort des <b>Windows 11</b> Snipping Tools und schneller Direktbearbeitung wie in <b>Lightshot</b>.
+  Natives Screenshot-, Anmerkungs- und GPU-Video-Tool für <b>Windows 10</b> (und Windows 11) mit dem Komfort des <b>Windows 11</b> Snipping Tools, integriertem NLE-Videoeditor und ~6 MB RAM im Tray.
 </p>
 
 <p align="center">
@@ -31,30 +31,18 @@
 
 ## Funktionen
 
-- **6 Aufnahmemodi**: Rechteck, einzelnes Fenster, Vollbild, Freiform (Lasso), **Pixellineal** (`R` / `Strg+Umschalt+M`) und **Videoaufnahme** (`Strg+Umschalt+V`, optionales Add-on).
-- **Modulares Videoaufnahme-Add-on (~32 MB, optional)**: per Haken im Installer oder 1-Klick in den Einstellungen nachladbar – unterstützt **MP4**, **GIF**, **WebM**, 30/60 FPS, Pause, WASAPI-Systemton & Mikrofon mit **SHA-256**-Prüfung.
-- **Beliebige eigene Tastenkürzel**: Jede Taste und jede Kombination (`Strg`, `Umschalt`, `Alt`, `Win`, `Druck`, `Entf`, `F1–F24`, Medientasten).
-- **Direktbearbeitung auf dem Bildschirm & vollständiger Editor**: Stift, Marker, Formen, Text, Verpixeln/Weichzeichnen, Schrittnummern `1, 2, 3`, Zuschnitt, Radierer und Verschieben mit Leertaste.
-- **Persönliche Daten per OCR ausblenden**: Erkennt E-Mails, Telefonnummern und Kartennummern mit einem Klick (vor dem Teilen kurz prüfen).
-- **Schöner Export** (`Strg+Umschalt+B`): Farbverlauf, Abstände, abgerundete Ecken, Schatten und Seitenverhältnisse (`Auto`, `16:9`, `4:3`, `1:1`).
-- **Offline-OCR mit Dunkelmodus-Optimierung + Übersetzer für 12 Sprachen** (`Strg+Umschalt+T`).
-- **QR-Code-Leser** (`Strg+Umschalt+Q`): Links und WLAN-Daten direkt vom Bildschirm.
-- **Lupe mit Mausrad-Zoom & HEX-Pipette**, Anpinnen im Vordergrund (`Strg+P`), Ziehen in Telegram/Discord und Export in **7 Formate** (`PNG`, `JPEG`, `BMP`, `GIF`, `TIFF`, `ICO`, `PDF`).
-- **6 Sprachen**, Sprachauswahl direkt in Schritt 0 des Installers `SnipTenSetup.exe`, Auto-Updates über GitHub Releases und ~6 MB RAM im Tray.
-
-## Datenschutz & Sicherheit
-
-- **OCR** und **Auto-Schwärzung** laufen vollständig lokal unter Windows 10; automatisch gespeicherte Dateien in `Screenshots` werden nach Bearbeitungen direkt überschrieben.
-- **Übersetzung** ist optional und sendet Text ins Internet (**Google Translate** – inoffizieller Endpunkt, Fallback **MyMemory**). Keine sensiblen Daten übersetzen.
-- **SHA-256-Prüfung** für Updates und Video-Add-on; im Admin-Modus sind sowohl `%ProgramData%\SnipTen` als auch `%ProgramData%\SnipTen\Updates` per Admin/SYSTEM-ACL, Besitzerprüfung und Symlink-Schutz abgesichert.
+- **7 Aufnahmemodi**: Rechteck, Fenster, Vollbild, Freiform, **Scrolling-Screenshot** (`Strg+Umschalt+L`), **Pixellineal** (`R` / `Strg+Umschalt+M`) und **Videoaufnahme** (`Strg+Umschalt+V`, optionales Add-on).
+- **Modulare GPU-Videoaufnahme + NLE-Editor (~32 MB Add-on)**: **MP4**, **GIF**, **WebM**, DXGI `ddagrab`, **NVIDIA NVENC / AMD AMF / Intel QuickSync** (Auto-CPU-Fallback), getrennte System-/Mikrofon-Lautstärke (`10–200 %`), Clip-Schnitt (`S`), Neuordnung, Timeline-Zoom `1×–8×`, Zuschnitt, Tempo `0.5×–2×` und Chat-Komprimierung.
+- **Voller Bildeditor**: Auswählen, Skalieren & Duplizieren (`Strg+D`), **90°-Drehung, Spiegeln, Größe & Auto-Beschnitt**, **Vorher/Nachher-Collage**, Spotlight, Detail-Lupe, Schrittnummern `1, 2, 3`, Weichzeichner und Wasserzeichen.
+- **1-Klick-OCR-Datenschutz**, **Beautify-Export** (`Strg+Umschalt+B`), **Offline-OCR + 12-Sprachen-Übersetzer** (`Strg+Umschalt+T`) und **QR-Code-Leser** (`Strg+Umschalt+Q`).
+- **Unabhängige Lupe (`1.2×–26×`) & HEX-Pipette**, anpassbares Tray-Menü, Dateiverlauf, 3 ruhige Auslösertöne (+ eigene `.wav`), Modus-Speicher, freie Tastenkürzel und Export in **7 Formate** (`PNG`, `JPEG`, `BMP`, `GIF`, `TIFF`, `ICO`, `PDF`).
 
 ## Installation
 
-1. Unter [Releases](https://github.com/mozrg/SnipTen/releases) herunterladen:
-   - **`SnipTenSetup.exe`** (~7 MB, benötigt [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0));
-   - **`SnipTenSetup-Standalone.exe`** (**ohne .NET-Installation** lauffähig);
-   - oder portabel als `SnipTen.exe` / `SnipTen-Standalone.exe`.
-2. Sprache in Schritt 0 wählen, optional in Schritt 2 vorab einrichten und ohne Admin-Rechte installieren.
+Der universelle Installer nutzt das integrierte `.NET Framework 4.8` und startet auf jedem Windows-10/11-PC ohne `.NET 8` ([Releases](https://github.com/mozrg/SnipTen/releases)):
+- **`SnipTenSetup-Standalone.exe`** (~65 MB) — All-in-One **ohne .NET-Installation**;
+- **`SnipTenSetup.exe`** (~7 MB) — kompakter Installer mit automatischer .NET-8-Installation (SHA-512 geprüft) bei Bedarf;
+- oder portabel als `SnipTen-Standalone.exe` / `SnipTen.exe`.
 
 ## Lizenz
 

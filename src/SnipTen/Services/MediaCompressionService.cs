@@ -35,7 +35,8 @@ public sealed record VideoEditExportOptions(
     bool FastStreamCopy,
     VideoCropRect? Crop = null,
     double Speed = 1.0,
-    bool MuteAudio = false);
+    bool MuteAudio = false,
+    VideoHardwareEncoder HardwareEncoder = VideoHardwareEncoder.Auto);
 
 public sealed record MediaProcessResult(
     bool Success,
@@ -692,36 +693,53 @@ public static partial class MediaCompressionService
                 Directory.CreateDirectory(outDir);
 
             string filterComplex = BuildEditedFilterComplex(valid, options.HasAudio, isGif, options.Crop, speed, options.MuteAudio);
-            var args = new List<string>
+            List<string> BuildArgs(VideoHardwareEncoder encoder)
             {
-                "-y", "-hide_banner", "-loglevel", "info",
-                "-i", inputPath,
-                "-filter_complex", filterComplex,
-                "-map", "[vout]"
-            };
+                var a = new List<string>
+                {
+                    "-y", "-hide_banner", "-loglevel", "info",
+                    "-i", inputPath,
+                    "-filter_complex", filterComplex,
+                    "-map", "[vout]"
+                };
 
-            if (isGif)
-            {
-                args.AddRange(["-loop", "0", outputPath]);
-            }
-            else if (isWebm)
-            {
-                if (keepAudio) args.AddRange(["-map", "[aout]"]);
-                else args.Add("-an");
-                args.AddRange(["-c:v", "libvpx", "-b:v", "4M", "-crf", "20", "-deadline", "realtime", "-cpu-used", "5"]);
-                if (keepAudio) args.AddRange(["-c:a", "libopus", "-b:a", "192k"]);
-                args.Add(outputPath);
-            }
-            else
-            {
-                if (keepAudio) args.AddRange(["-map", "[aout]"]);
-                else args.Add("-an");
-                args.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]);
-                if (keepAudio) args.AddRange(["-c:a", "aac", "-b:a", "192k"]);
-                args.AddRange(["-movflags", "+faststart", outputPath]);
+                if (isGif)
+                {
+                    a.AddRange(["-loop", "0", outputPath]);
+                }
+                else if (isWebm)
+                {
+                    if (keepAudio) a.AddRange(["-map", "[aout]"]);
+                    else a.Add("-an");
+                    a.AddRange(["-c:v", "libvpx", "-b:v", "4M", "-crf", "20", "-deadline", "realtime", "-cpu-used", "5"]);
+                    if (keepAudio) a.AddRange(["-c:a", "libopus", "-b:a", "192k"]);
+                    a.Add(outputPath);
+                }
+                else
+                {
+                    if (keepAudio) a.AddRange(["-map", "[aout]"]);
+                    else a.Add("-an");
+                    a.AddRange(VideoRecordingService.BuildVideoCodecArgs(encoder, 18, "veryfast"));
+                    if (keepAudio) a.AddRange(["-c:a", "aac", "-b:a", "192k"]);
+                    a.AddRange(["-movflags", "+faststart", outputPath]);
+                }
+
+                return a;
             }
 
-            await RunFfmpegWithProgressAsync(verifiedFfmpegPath, args, totalDuration, progress, ct);
+            var resolvedEnc = (!isGif && !isWebm)
+                ? VideoRecordingService.ResolveHardwareEncoder(verifiedFfmpegPath, options.HardwareEncoder)
+                : VideoHardwareEncoder.Cpu;
+
+            try
+            {
+                await RunFfmpegWithProgressAsync(verifiedFfmpegPath, BuildArgs(resolvedEnc), totalDuration, progress, ct);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested && resolvedEnc != VideoHardwareEncoder.Cpu)
+            {
+                TryDelete(outputPath);
+                await RunFfmpegWithProgressAsync(verifiedFfmpegPath, BuildArgs(VideoHardwareEncoder.Cpu), totalDuration, progress, ct);
+            }
 
             if (!File.Exists(outputPath) || new FileInfo(outputPath).Length < 128)
                 return new MediaProcessResult(false, null, origBytes, 0, "OUTPUT_EMPTY");

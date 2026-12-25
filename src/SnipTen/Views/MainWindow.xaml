@@ -596,6 +596,20 @@
                                   Width="16" Height="16" Stretch="Uniform"/>
                         </Button>
 
+                        <Button x:Name="BtnCanvasTransform"
+                                Style="{StaticResource ToolIconButtonStyle}"
+                                ToolTip="{DynamicResource ToolCanvasTransform}"
+                                Visibility="Collapsed"
+                                Margin="1,0,0,0"
+                                Click="BtnCanvasTransform_Click">
+                            <Path Data="{StaticResource IconTransform}"
+                                  Stroke="{DynamicResource TextPrimaryBrush}"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  Width="15" Height="15" Stretch="Uniform"/>
+                        </Button>
+
                         <Button x:Name="BtnWatermark"
                                 Style="{StaticResource ToolIconButtonStyle}"
                                 ToolTip="{DynamicResource ToolWatermark}"
@@ -1343,6 +1357,40 @@
                             </Border.Effect>
                             <StackPanel>
                                 <TextBlock Text="{DynamicResource StitchPopupTitle}" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="8,4,8,6"/>
+
+                                <!-- Stitch options: gap, background, Before/After badges -->
+                                <Grid Margin="8,2,8,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{DynamicResource StitchGap}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <StackPanel x:Name="StitchGapPanel" Grid.Column="1" Orientation="Horizontal">
+                                        <ToggleButton Style="{StaticResource ToolToggleButtonStyle}" Content="0" Tag="0" MinWidth="34" Height="26" Padding="6,0" FontSize="11.5" Click="StitchGap_Click"/>
+                                        <ToggleButton Style="{StaticResource ToolToggleButtonStyle}" Content="8" Tag="8" MinWidth="34" Height="26" Padding="6,0" FontSize="11.5" Margin="2,0,0,0" Click="StitchGap_Click"/>
+                                        <ToggleButton Style="{StaticResource ToolToggleButtonStyle}" Content="16" Tag="16" MinWidth="34" Height="26" Padding="6,0" FontSize="11.5" Margin="2,0,0,0" Click="StitchGap_Click"/>
+                                        <ToggleButton Style="{StaticResource ToolToggleButtonStyle}" Content="24" Tag="24" MinWidth="34" Height="26" Padding="6,0" FontSize="11.5" Margin="2,0,0,0" Click="StitchGap_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="8,0,8,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{DynamicResource StitchBackground}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <StackPanel x:Name="StitchBgPanel" Grid.Column="1" Orientation="Horizontal">
+                                        <ToggleButton Style="{StaticResource ToolToggleButtonStyle}" Content="{DynamicResource StitchBgDark}" Tag="Dark" Height="26" Padding="8,0" FontSize="11.5" Click="StitchBg_Click"/>
+                                        <ToggleButton Style="{StaticResource ToolToggleButtonStyle}" Content="{DynamicResource StitchBgLight}" Tag="Light" Height="26" Padding="8,0" FontSize="11.5" Margin="2,0,0,0" Click="StitchBg_Click"/>
+                                        <ToggleButton Style="{StaticResource ToolToggleButtonStyle}" Content="{DynamicResource StitchBgTransparent}" Tag="Transparent" Height="26" Padding="8,0" FontSize="11.5" Margin="2,0,0,0" Click="StitchBg_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                                <CheckBox x:Name="ChkStitchBadges"
+                                          Style="{StaticResource FluentCheckBoxStyle}"
+                                          Content="{DynamicResource StitchBadges}"
+                                          Margin="8,2,8,8"
+                                          Click="ChkStitchBadges_Click"/>
+                                <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="6,0,6,4"/>
+
                                 <Button Style="{StaticResource ToolIconButtonStyle}" HorizontalContentAlignment="Left" Height="34" Click="StitchClipboardRight_Click">
                                     <TextBlock Text="{DynamicResource StitchClipboardRight}" Margin="4,0"/>
                                 </Button>
@@ -1356,6 +1404,101 @@
                                 <Button Style="{StaticResource ToolIconButtonStyle}" HorizontalContentAlignment="Left" Height="34" Click="StitchFileBottom_Click">
                                     <TextBlock Text="{DynamicResource StitchFileBottom}" Margin="4,0"/>
                                 </Button>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+
+                    <!-- POPUP: CANVAS TRANSFORM (rotate / flip / auto-trim / resize) -->
+                    <Popup x:Name="PopupCanvasTransform"
+                           PlacementTarget="{Binding ElementName=BtnCanvasTransform}"
+                           Placement="Bottom"
+                           VerticalOffset="6"
+                           StaysOpen="False"
+                           AllowsTransparency="True"
+                           PopupAnimation="Fade"
+                           Opened="PopupCanvasTransform_Opened"
+                           Closed="ToolPopup_Closed">
+                        <Border Background="{DynamicResource FlyoutBgBrush}"
+                                BorderBrush="{DynamicResource FlyoutBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="12"
+                                Width="276"
+                                TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
+                                TextElement.FontFamily="Segoe UI">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="20" ShadowDepth="6" Opacity="0.42" Color="#000000"/>
+                            </Border.Effect>
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource TransformTitle}" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8"/>
+
+                                <UniformGrid Columns="4" Margin="0,0,0,6">
+                                    <Button Style="{StaticResource FluentButtonStyle}" Height="34" Padding="0" Margin="0,0,4,0" ToolTip="{DynamicResource TransformRotateLeft}" Click="TransformRotateLeft_Click">
+                                        <Path Data="{StaticResource IconRotateLeft}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform"/>
+                                    </Button>
+                                    <Button Style="{StaticResource FluentButtonStyle}" Height="34" Padding="0" Margin="0,0,4,0" ToolTip="{DynamicResource TransformRotateRight}" Click="TransformRotateRight_Click">
+                                        <Path Data="{StaticResource IconRotateRight}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform"/>
+                                    </Button>
+                                    <Button Style="{StaticResource FluentButtonStyle}" Height="34" Padding="0" Margin="0,0,4,0" ToolTip="{DynamicResource TransformFlipH}" Click="TransformFlipH_Click">
+                                        <Path Data="{StaticResource IconFlipH}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" StrokeLineJoin="Round" Width="16" Height="16" Stretch="Uniform"/>
+                                    </Button>
+                                    <Button Style="{StaticResource FluentButtonStyle}" Height="34" Padding="0" ToolTip="{DynamicResource TransformFlipV}" Click="TransformFlipV_Click">
+                                        <Path Data="{StaticResource IconFlipV}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" StrokeLineJoin="Round" Width="16" Height="16" Stretch="Uniform"/>
+                                    </Button>
+                                </UniformGrid>
+
+                                <Button Style="{StaticResource FluentButtonStyle}" HorizontalContentAlignment="Left" Height="34" Click="TransformAutoTrim_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconAutoTrim}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,8,0"/>
+                                        <TextBlock Text="{DynamicResource TransformAutoTrim}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,10"/>
+
+                                <Grid Margin="0,0,0,6">
+                                    <TextBlock Text="{DynamicResource TransformResize}" FontWeight="SemiBold" FontSize="12.5"/>
+                                    <TextBlock x:Name="TxtTransformCurrentSize" HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondaryBrush}" FontFamily="Consolas" FontSize="11.5"/>
+                                </Grid>
+                                <UniformGrid Columns="4" Margin="0,0,0,8">
+                                    <Button Style="{StaticResource FluentButtonStyle}" Content="50%" Tag="p50" Height="28" Padding="0" Margin="0,0,4,0" FontSize="11.5" Click="TransformResizePreset_Click"/>
+                                    <Button Style="{StaticResource FluentButtonStyle}" Content="75%" Tag="p75" Height="28" Padding="0" Margin="0,0,4,0" FontSize="11.5" Click="TransformResizePreset_Click"/>
+                                    <Button Style="{StaticResource FluentButtonStyle}" Content="1280" Tag="w1280" Height="28" Padding="0" Margin="0,0,4,0" FontSize="11.5" Click="TransformResizePreset_Click"/>
+                                    <Button Style="{StaticResource FluentButtonStyle}" Content="1920" Tag="w1920" Height="28" Padding="0" FontSize="11.5" Click="TransformResizePreset_Click"/>
+                                </UniformGrid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="TxtResizeW"
+                                             Height="28" Padding="6,0" VerticalContentAlignment="Center"
+                                             FontFamily="Consolas" FontSize="12"
+                                             Background="{DynamicResource ControlFillBrush}"
+                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                             BorderBrush="{DynamicResource BorderStrongBrush}"
+                                             CaretBrush="{DynamicResource TextPrimaryBrush}"
+                                             PreviewTextInput="ResizeBox_PreviewTextInput"
+                                             TextChanged="TxtResizeW_TextChanged"/>
+                                    <TextBlock Grid.Column="1" Text="×" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="6,0"/>
+                                    <TextBox x:Name="TxtResizeH" Grid.Column="2"
+                                             Height="28" Padding="6,0" VerticalContentAlignment="Center"
+                                             FontFamily="Consolas" FontSize="12"
+                                             Background="{DynamicResource ControlFillBrush}"
+                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                             BorderBrush="{DynamicResource BorderStrongBrush}"
+                                             CaretBrush="{DynamicResource TextPrimaryBrush}"
+                                             PreviewTextInput="ResizeBox_PreviewTextInput"
+                                             TextChanged="TxtResizeH_TextChanged"/>
+                                    <Button Grid.Column="3" Style="{StaticResource AccentButtonStyle}" Content="{DynamicResource TransformApply}" Height="28" Padding="10,0" Margin="6,0,0,0" Click="TransformResizeApply_Click"/>
+                                </Grid>
+                                <CheckBox x:Name="ChkResizeLockAspect"
+                                          Style="{StaticResource FluentCheckBoxStyle}"
+                                          Content="{DynamicResource TransformLockAspect}"
+                                          IsChecked="True"
+                                          Margin="0,8,0,0"/>
                             </StackPanel>
                         </Border>
                     </Popup>

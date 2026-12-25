@@ -32,6 +32,7 @@ public sealed class WasapiAudioRecorder : IDisposable
     private readonly bool _loopback;
     private readonly string _wavPath;
     private readonly string? _deviceId;
+    private readonly Action<short[], int, int>? _onStereoPcmReady;
     private Thread? _captureThread;
     private volatile bool _stopRequested;
     private volatile bool _isPaused;
@@ -45,6 +46,18 @@ public sealed class WasapiAudioRecorder : IDisposable
         _wavPath = wavPath;
         _loopback = loopback;
         _deviceId = deviceId;
+    }
+
+    /// <summary>
+    /// Live in-memory PCM streaming mode (zero disk I/O): invokes <paramref name="onStereoPcmReady"/>
+    /// with (interleavedStereoPcm16, frameCount, sampleRate) on every captured audio packet.
+    /// </summary>
+    public WasapiAudioRecorder(Action<short[], int, int> onStereoPcmReady, bool loopback, string? deviceId = null)
+    {
+        _wavPath = string.Empty;
+        _loopback = loopback;
+        _deviceId = deviceId;
+        _onStereoPcmReady = onStereoPcmReady ?? throw new ArgumentNullException(nameof(onStereoPcmReady));
     }
 
     /// <summary>
@@ -216,8 +229,12 @@ public sealed class WasapiAudioRecorder : IDisposable
             captureClient = capObj as IAudioCaptureClient;
             if (captureClient == null) return;
 
-            wavStream = new FileStream(_wavPath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read);
-            WriteWavHeader(wavStream, sampleRate, outChannels, outBits, 0);
+            bool liveMode = _onStereoPcmReady != null;
+            if (!liveMode)
+            {
+                wavStream = new FileStream(_wavPath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read, bufferSize: 65536);
+                WriteWavHeader(wavStream, sampleRate, outChannels, outBits, 0);
+            }
 
             if (audioClient.Start() != 0)
                 return;
@@ -229,6 +246,8 @@ public sealed class WasapiAudioRecorder : IDisposable
             long framesWritten = 0;
             bool wasPaused = false;
             byte[] silenceScratch = new byte[sampleRate / 20 * outChannels * 2]; // 50ms silence chunk
+            byte[] convertByteBuf = new byte[Math.Max(8192, sampleRate / 10 * outChannels * 2)];
+            short[] convertShortBuf = new short[Math.Max(4096, sampleRate / 10 * outChannels)];
 
             while (!_stopRequested)
             {
@@ -256,17 +275,38 @@ public sealed class WasapiAudioRecorder : IDisposable
                         {
                             readAny = true;
                             bool isSilent = (bufFlags & AUDCLNT_BUFFERFLAGS_SILENT) != 0 || dataPtr == IntPtr.Zero;
-                            int outBytes = (int)numFrames * outChannels * 2;
-                            byte[] outBuf = new byte[outBytes];
+                            int frameCount = (int)numFrames;
+                            int sampleCount = frameCount * outChannels;
+                            int outBytes = sampleCount * 2;
 
-                            if (!isSilent)
+                            if (liveMode)
                             {
-                                ConvertToStereo16Pcm(dataPtr, (int)numFrames, srcChannels, srcBits, isFloat, outBuf);
-                            }
+                                if (convertShortBuf.Length < sampleCount)
+                                    convertShortBuf = new short[sampleCount];
 
-                            wavStream.Write(outBuf, 0, outBytes);
-                            totalDataBytes += outBytes;
-                            framesWritten += numFrames;
+                                if (isSilent)
+                                    Array.Clear(convertShortBuf, 0, sampleCount);
+                                else
+                                    ConvertToStereo16PcmShorts(dataPtr, frameCount, srcChannels, srcBits, isFloat, convertShortBuf);
+
+                                _onStereoPcmReady!(convertShortBuf, frameCount, sampleRate);
+                                totalDataBytes += outBytes;
+                                framesWritten += frameCount;
+                            }
+                            else
+                            {
+                                if (convertByteBuf.Length < outBytes)
+                                    convertByteBuf = new byte[outBytes];
+
+                                if (isSilent)
+                                    Array.Clear(convertByteBuf, 0, outBytes);
+                                else
+                                    ConvertToStereo16Pcm(dataPtr, frameCount, srcChannels, srcBits, isFloat, convertByteBuf);
+
+                                wavStream!.Write(convertByteBuf, 0, outBytes);
+                                totalDataBytes += outBytes;
+                                framesWritten += frameCount;
+                            }
                         }
                     }
                     finally
@@ -275,8 +315,8 @@ public sealed class WasapiAudioRecorder : IDisposable
                     }
                 }
 
-                // For WASAPI Loopback on quiet desktop, pad silence so audio stays in exact wall-clock sync with video
-                if (!paused && !readAny)
+                // For WASAPI Loopback on quiet desktop (file mode), pad silence so audio stays in exact wall-clock sync with video
+                if (!liveMode && !paused && !readAny)
                 {
                     long expectedFrames = (long)(activeClock.Elapsed.TotalSeconds * sampleRate);
                     long missing = expectedFrames - framesWritten;
@@ -286,7 +326,7 @@ public sealed class WasapiAudioRecorder : IDisposable
                         {
                             int chunkFrames = (int)Math.Min(missing, silenceScratch.Length / (outChannels * 2));
                             int chunkBytes = chunkFrames * outChannels * 2;
-                            wavStream.Write(silenceScratch, 0, chunkBytes);
+                            wavStream!.Write(silenceScratch, 0, chunkBytes);
                             totalDataBytes += chunkBytes;
                             framesWritten += chunkFrames;
                             missing -= chunkFrames;
@@ -325,6 +365,127 @@ public sealed class WasapiAudioRecorder : IDisposable
             if (audioClient != null) Marshal.ReleaseComObject(audioClient);
             if (device != null) Marshal.ReleaseComObject(device);
             if (enumerator != null) Marshal.ReleaseComObject(enumerator);
+        }
+    }
+
+    private static unsafe void ConvertToStereo16PcmShorts(
+        IntPtr srcPtr, int frames, int srcChannels, int srcBits, bool isFloat, short[] dst)
+    {
+        fixed (short* outPcm = dst)
+        {
+            if (isFloat && srcBits == 32)
+            {
+                float* src = (float*)srcPtr;
+                for (int i = 0; i < frames; i++)
+                {
+                    int idx = i * srcChannels;
+                    float l = src[idx];
+                    float r = srcChannels > 1 ? src[idx + 1] : l;
+                    outPcm[i * 2] = FloatToInt16(l);
+                    outPcm[i * 2 + 1] = FloatToInt16(r);
+                }
+            }
+            else if (!isFloat && srcBits == 16)
+            {
+                short* src = (short*)srcPtr;
+                for (int i = 0; i < frames; i++)
+                {
+                    int idx = i * srcChannels;
+                    short l = src[idx];
+                    short r = srcChannels > 1 ? src[idx + 1] : l;
+                    outPcm[i * 2] = l;
+                    outPcm[i * 2 + 1] = r;
+                }
+            }
+            else if (!isFloat && srcBits == 32)
+            {
+                int* src = (int*)srcPtr;
+                for (int i = 0; i < frames; i++)
+                {
+                    int idx = i * srcChannels;
+                    short l = (short)(src[idx] >> 16);
+                    short r = srcChannels > 1 ? (short)(src[idx + 1] >> 16) : l;
+                    outPcm[i * 2] = l;
+                    outPcm[i * 2 + 1] = r;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Linearly resamples interleaved stereo 16-bit PCM from <paramref name="srcRate"/> to <paramref name="dstRate"/>
+    /// (zero-allocation copy when rates already match).
+    /// </summary>
+    public static int ResampleStereoPcm(
+        ReadOnlySpan<short> src,
+        int srcFrames,
+        int srcRate,
+        int dstRate,
+        short[] dst)
+    {
+        if (srcFrames <= 0 || srcRate <= 0 || dstRate <= 0) return 0;
+        if (srcRate == dstRate)
+        {
+            int count = Math.Min(srcFrames, dst.Length / 2);
+            src[..(count * 2)].CopyTo(dst);
+            return count;
+        }
+
+        int outFrames = (int)Math.Round(srcFrames * (double)dstRate / srcRate);
+        outFrames = Math.Min(outFrames, dst.Length / 2);
+        if (outFrames <= 0) return 0;
+
+        double step = (double)srcRate / dstRate;
+        for (int i = 0; i < outFrames; i++)
+        {
+            double pos = i * step;
+            int idx0 = (int)pos;
+            int idx1 = Math.Min(idx0 + 1, srcFrames - 1);
+            double frac = pos - idx0;
+
+            double l = src[idx0 * 2] * (1.0 - frac) + src[idx1 * 2] * frac;
+            double r = src[idx0 * 2 + 1] * (1.0 - frac) + src[idx1 * 2 + 1] * frac;
+            dst[i * 2] = (short)Math.Clamp((int)Math.Round(l), short.MinValue, short.MaxValue);
+            dst[i * 2 + 1] = (short)Math.Clamp((int)Math.Round(r), short.MinValue, short.MaxValue);
+        }
+
+        return outFrames;
+    }
+
+    /// <summary>
+    /// Mixes optional system &amp; microphone stereo PCM buffers with independent percentage gains (10%–200%)
+    /// and applies a smooth soft-clip limiter so loud peaks never distort.
+    /// </summary>
+    public static void MixStereoPcmWithLimiter(
+        ReadOnlySpan<short> sys,
+        ReadOnlySpan<short> mic,
+        int sampleCount,
+        int sysVolumePercent,
+        int micVolumePercent,
+        Span<short> output)
+    {
+        float sysGain = Math.Clamp(sysVolumePercent, 10, 200) / 100f;
+        float micGain = Math.Clamp(micVolumePercent, 10, 200) / 100f;
+        bool hasSys = sys.Length >= sampleCount;
+        bool hasMic = mic.Length >= sampleCount;
+
+        for (int i = 0; i < sampleCount; i++)
+        {
+            float v = 0f;
+            if (hasSys) v += (sys[i] / 32768f) * sysGain;
+            if (hasMic) v += (mic[i] / 32768f) * micGain;
+
+            // Smooth soft limiter above 0.90 to mirror FFmpeg alimiter=limit=0.95 without harsh digital clipping
+            float absV = MathF.Abs(v);
+            if (absV > 0.90f)
+            {
+                float excess = absV - 0.90f;
+                float limited = 0.90f + 0.08f * MathF.Tanh(excess / 0.08f);
+                v = v < 0f ? -limited : limited;
+            }
+
+            int scaled = (int)MathF.Round(v * 32767f);
+            output[i] = (short)Math.Clamp(scaled, short.MinValue, short.MaxValue);
         }
     }
 

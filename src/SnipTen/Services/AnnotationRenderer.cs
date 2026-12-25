@@ -647,7 +647,9 @@ public static class AnnotationRenderer
         double ux = dx / len;
         double uy = dy / len;
 
-        double headLen = Math.Clamp(shape.Thickness * 4.2, 14.0, Math.Min(48.0, len * 0.65));
+        double maxHead = Math.Max(3.0, Math.Min(48.0, len * 0.65));
+        double minHead = Math.Min(14.0, maxHead);
+        double headLen = Math.Clamp(shape.Thickness * 4.2, minHead, maxHead);
         double headWidth = headLen * 0.72;
 
         var shaftEnd = new WpfPoint(

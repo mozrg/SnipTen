@@ -297,28 +297,63 @@
                     <!-- Interactive NLE Multi-Segment Filmstrip Timeline -->
                     <controls:VideoTimelineControl x:Name="Timeline" Margin="0,2,0,4"/>
 
-                    <!-- Export Options Row (Custom Fluent Rounded Checkboxes!) -->
-                    <StackPanel Margin="0,6,0,0">
-                        <WrapPanel VerticalAlignment="Center">
-                            <CheckBox x:Name="ChkFastCopy"
-                                      Style="{StaticResource FluentCheckBoxStyle}"
-                                      Content="{DynamicResource VideoTrimFastCopy}"
-                                      IsChecked="True"
-                                      Margin="0,0,18,2"
-                                      Click="ChkFastCopy_Click"/>
-                            <CheckBox x:Name="ChkMuteExport"
-                                      Style="{StaticResource FluentCheckBoxStyle}"
-                                      Content="{DynamicResource VideoTrimMuteExport}"
-                                      IsChecked="False"
-                                      Margin="0,0,18,2"
-                                      Click="ChkMuteExport_Click"/>
-                            <CheckBox x:Name="ChkOverwrite"
-                                      Style="{StaticResource FluentCheckBoxStyle}"
-                                      Content="{DynamicResource VideoTrimOverwrite}"
-                                      ToolTip="{DynamicResource VideoTrimOverwriteTooltip}"
-                                      IsChecked="False"
-                                      Margin="0,0,0,2"/>
-                        </WrapPanel>
+                    <!-- Export Options + Timeline Zoom Row -->
+                    <StackPanel Margin="0,4,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <WrapPanel Grid.Column="0" VerticalAlignment="Center">
+                                <CheckBox x:Name="ChkFastCopy"
+                                          Style="{StaticResource FluentCheckBoxStyle}"
+                                          Content="{DynamicResource VideoTrimFastCopy}"
+                                          IsChecked="True"
+                                          Margin="0,0,18,2"
+                                          Click="ChkFastCopy_Click"/>
+                                <CheckBox x:Name="ChkMuteExport"
+                                          Style="{StaticResource FluentCheckBoxStyle}"
+                                          Content="{DynamicResource VideoTrimMuteExport}"
+                                          IsChecked="False"
+                                          Margin="0,0,18,2"
+                                          Click="ChkMuteExport_Click"/>
+                                <CheckBox x:Name="ChkOverwrite"
+                                          Style="{StaticResource FluentCheckBoxStyle}"
+                                          Content="{DynamicResource VideoTrimOverwrite}"
+                                          ToolTip="{DynamicResource VideoTrimOverwriteTooltip}"
+                                          IsChecked="False"
+                                          Margin="0,0,0,2"/>
+                            </WrapPanel>
+
+                            <Border Grid.Column="1"
+                                    Background="{DynamicResource ControlFillBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="2"
+                                    Margin="12,0,0,0"
+                                    VerticalAlignment="Center"
+                                    ToolTip="{DynamicResource VideoTrimZoomTooltip}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="BtnTimelineZoomOut"
+                                            Style="{StaticResource ToolIconButtonStyle}"
+                                            Width="24" Height="22" MinWidth="24" Padding="0"
+                                            Content="−" FontSize="13" FontWeight="SemiBold"
+                                            IsEnabled="False"
+                                            Click="BtnTimelineZoomOut_Click"/>
+                                    <Button x:Name="BtnTimelineZoomReset"
+                                            Style="{StaticResource ToolIconButtonStyle}"
+                                            Height="22" MinWidth="36" Padding="4,0"
+                                            Content="1×" FontFamily="Consolas" FontSize="11.5"
+                                            Click="BtnTimelineZoomReset_Click"/>
+                                    <Button x:Name="BtnTimelineZoomIn"
+                                            Style="{StaticResource ToolIconButtonStyle}"
+                                            Width="24" Height="22" MinWidth="24" Padding="0"
+                                            Content="+" FontSize="13" FontWeight="SemiBold"
+                                            Click="BtnTimelineZoomIn_Click"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
                         <TextBlock Text="{DynamicResource VideoTrimTimelineHint}"
                                    Foreground="{DynamicResource TextDisabledBrush}"
                                    FontSize="11.5"

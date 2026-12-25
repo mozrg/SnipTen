@@ -33,7 +33,8 @@ public sealed class VideoTimelineControl : FrameworkElement
         TrimSegEnd,
         SlideSingleClip,
         ReorderClip,
-        PendingClipBody
+        PendingClipBody,
+        PanScrollbar
     }
 
     private readonly record struct ClipVisualRect(int Index, double Left, double Width);
@@ -46,9 +47,15 @@ public sealed class VideoTimelineControl : FrameworkElement
     private const double MultiClipGap = 5.0;
     private const double MinClipSeconds = 0.2;
     private const double DragStartThresholdPx = 5.0;
+    private const double MinZoom = 1.0;
+    private const double MaxZoom = 8.0;
+    private const double PanBarTopOffset = 7.0;
+    private const double PanBarHeight = 6.0;
 
     private double _duration = 10.0;
     private double _currentTime = 0.0; // Current source timestamp (single-clip) or current sequence timestamp (multi-clip)
+    private double _zoomLevel = 1.0;
+    private double _viewStartRatio = 0.0;
     private IReadOnlyList<BitmapSource> _thumbnails = [];
 
     private readonly List<VideoClipSegment> _segments = [new(0.0, 10.0)];
@@ -61,6 +68,7 @@ public sealed class VideoTimelineControl : FrameworkElement
     private int _hoverSegIndex = -1;
     private WpfPoint _mouseDownPt;
     private double _dragAnchorTime;
+    private double _panDragStartRatio;
     private VideoClipSegment _dragOrigSeg = new(0, 10);
     private List<VideoClipSegment>? _preDragSnapshot;
 
@@ -69,6 +77,8 @@ public sealed class VideoTimelineControl : FrameworkElement
     private int _dropInsertIndex = -1;
 
     public bool IsMultiClipSequence => _segments.Count > 1;
+    public double ZoomLevel => _zoomLevel;
+    public bool IsZoomed => _zoomLevel > 1.01;
 
     public double Duration
     {
@@ -98,6 +108,7 @@ public sealed class VideoTimelineControl : FrameworkElement
         {
             double maxT = VisibleTimelineDuration;
             _currentTime = Math.Clamp(value, 0, maxT);
+            EnsurePlayheadVisible();
             InvalidateVisual();
         }
     }
@@ -138,13 +149,62 @@ public sealed class VideoTimelineControl : FrameworkElement
     /// <summary>Raised with the exact SOURCE video timestamp to display in the preview player.</summary>
     public event Action<double>? SeekRequested;
     public event Action? InteractionStarted;
+    public event Action<double>? ZoomChanged;
 
     public VideoTimelineControl()
     {
-        Height = TrackTop + TrackHeight + 12;
+        Height = TrackTop + TrackHeight + 20;
         SnapsToDevicePixels = true;
         UseLayoutRounding = true;
         ClipToBounds = false;
+    }
+
+    public void SetZoom(double newZoom, double? anchorViewportX = null)
+    {
+        double clampedZoom = Math.Clamp(Math.Round(newZoom, 3), MinZoom, MaxZoom);
+        if (Math.Abs(clampedZoom - _zoomLevel) < 0.001) return;
+
+        double ax = anchorViewportX ?? Math.Clamp(PlayheadX, TrackLeft, TrackRight);
+        double oldContentW = Math.Max(1.0, ContentWidth);
+        double anchorRatio = Math.Clamp((ax - TrackLeft + ScrollOffsetPx) / oldContentW, 0.0, 1.0);
+
+        _zoomLevel = clampedZoom;
+        double newContentW = Math.Max(1.0, ContentWidth);
+        double maxStart = MaxViewStartRatio;
+        _viewStartRatio = _zoomLevel <= 1.001
+            ? 0.0
+            : Math.Clamp(anchorRatio - (ax - TrackLeft) / newContentW, 0.0, maxStart);
+
+        InvalidateVisual();
+        ZoomChanged?.Invoke(_zoomLevel);
+    }
+
+    public void ZoomBy(double factor, double? anchorViewportX = null) =>
+        SetZoom(_zoomLevel * factor, anchorViewportX);
+
+    public void ResetZoom() => SetZoom(1.0);
+
+    public void PanByPixels(double deltaPx)
+    {
+        if (!IsZoomed) return;
+        double contentW = Math.Max(1.0, ContentWidth);
+        _viewStartRatio = Math.Clamp(_viewStartRatio + deltaPx / contentW, 0.0, MaxViewStartRatio);
+        InvalidateVisual();
+    }
+
+    private void EnsurePlayheadVisible()
+    {
+        if (!IsZoomed || TrackWidth <= 20 || _dragMode == DragMode.PanScrollbar) return;
+        double px = PlayheadX;
+        double pad = Math.Min(36.0, TrackWidth * 0.12);
+        if (px < TrackLeft + pad)
+        {
+            PanByPixels(px - (TrackLeft + pad));
+        }
+        else if (px > TrackRight - pad)
+        {
+            PanByPixels(px - (TrackRight - pad));
+        }
     }
 
     /// <summary>
@@ -382,18 +442,21 @@ public sealed class VideoTimelineControl : FrameworkElement
     private double TrackWidth => Math.Max(60.0, ActualWidth - HorizontalPad * 2.0);
     private double TrackRight => TrackLeft + TrackWidth;
     private double TrackBottom => TrackTop + TrackHeight;
+    private double ContentWidth => TrackWidth * _zoomLevel;
+    private double MaxViewStartRatio => Math.Max(0.0, 1.0 - 1.0 / _zoomLevel);
+    private double ScrollOffsetPx => Math.Clamp(_viewStartRatio, 0.0, MaxViewStartRatio) * ContentWidth;
 
     private double TimeToX(double visibleSec)
     {
         double total = VisibleTimelineDuration;
         if (total <= 0.001) return TrackLeft;
-        return TrackLeft + Math.Clamp(visibleSec / total, 0.0, 1.0) * TrackWidth;
+        return TrackLeft + Math.Clamp(visibleSec / total, 0.0, 1.0) * ContentWidth - ScrollOffsetPx;
     }
 
     private double XToTime(double x)
     {
-        if (TrackWidth <= 1.0) return 0;
-        return Math.Clamp((x - TrackLeft) / TrackWidth, 0.0, 1.0) * VisibleTimelineDuration;
+        if (ContentWidth <= 1.0) return 0;
+        return Math.Clamp((x - TrackLeft + ScrollOffsetPx) / ContentWidth, 0.0, 1.0) * VisibleTimelineDuration;
     }
 
     private List<ClipVisualRect> ComputeMultiClipRects()
@@ -403,8 +466,8 @@ public sealed class VideoTimelineControl : FrameworkElement
 
         double totalDur = Math.Max(0.2, TotalKeptDuration);
         double totalGap = MultiClipGap * Math.Max(0, _segments.Count - 1);
-        double usableW = Math.Max(40.0, TrackWidth - totalGap);
-        double x = TrackLeft;
+        double usableW = Math.Max(40.0, ContentWidth - totalGap);
+        double x = TrackLeft - ScrollOffsetPx;
 
         for (int i = 0; i < _segments.Count; i++)
         {
@@ -413,6 +476,19 @@ public sealed class VideoTimelineControl : FrameworkElement
             x += w + MultiClipGap;
         }
         return rects;
+    }
+
+    private WpfRect GetPanScrollbarTrackRect() =>
+        new(TrackLeft, TrackBottom + PanBarTopOffset, TrackWidth, PanBarHeight);
+
+    private WpfRect GetPanScrollbarThumbRect()
+    {
+        var track = GetPanScrollbarTrackRect();
+        double thumbW = Math.Max(28.0, track.Width / _zoomLevel);
+        double maxScroll = Math.Max(0.0001, MaxViewStartRatio);
+        double ratio = Math.Clamp(_viewStartRatio / maxScroll, 0.0, 1.0);
+        double thumbX = track.X + ratio * (track.Width - thumbW);
+        return new WpfRect(thumbX, track.Y, thumbW, track.Height);
     }
 
     private double MultiClipSeqTimeToX(double seqTime)
@@ -457,7 +533,8 @@ public sealed class VideoTimelineControl : FrameworkElement
 
     private (DragMode Mode, int SegIndex) HitTest(WpfPoint pt)
     {
-        double playX = PlayheadX;
+        if (IsZoomed && pt.Y >= TrackBottom + 2 && pt.Y <= Height && pt.X >= TrackLeft - 4 && pt.X <= TrackRight + 4)
+            return (DragMode.PanScrollbar, -1);
 
         // Priority 1: Ruler / Playhead cap at top
         if (pt.Y <= TrackTop + 2)
@@ -523,12 +600,49 @@ public sealed class VideoTimelineControl : FrameworkElement
         return (DragMode.None, -1);
     }
 
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            double factor = e.Delta > 0 ? 1.25 : 0.8;
+            ZoomBy(factor, e.GetPosition(this).X);
+            e.Handled = true;
+            return;
+        }
+
+        if (IsZoomed)
+        {
+            PanByPixels(-e.Delta * 0.45);
+            e.Handled = true;
+        }
+    }
+
     protected override void OnMouseLeftButtonDown(WpfMouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
         var pt = e.GetPosition(this);
         var (mode, segIdx) = HitTest(pt);
         if (mode == DragMode.None) return;
+
+        if (mode == DragMode.PanScrollbar)
+        {
+            _mouseDownPt = pt;
+            _dragMode = DragMode.PanScrollbar;
+            var track = GetPanScrollbarTrackRect();
+            var thumb = GetPanScrollbarThumbRect();
+            if (pt.X < thumb.Left || pt.X > thumb.Right)
+            {
+                double movable = Math.Max(1.0, track.Width - thumb.Width);
+                double nextNorm = Math.Clamp((pt.X - thumb.Width * 0.5 - track.X) / movable, 0.0, 1.0);
+                _viewStartRatio = nextNorm * MaxViewStartRatio;
+            }
+            _panDragStartRatio = _viewStartRatio;
+            CaptureMouse();
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
 
         if (segIdx >= 0 && segIdx < _segments.Count)
             _selectedIndex = segIdx;
@@ -602,6 +716,16 @@ public sealed class VideoTimelineControl : FrameworkElement
 
             switch (_dragMode)
             {
+                case DragMode.PanScrollbar:
+                {
+                    var track = GetPanScrollbarTrackRect();
+                    var thumb = GetPanScrollbarThumbRect();
+                    double movable = Math.Max(1.0, track.Width - thumb.Width);
+                    double deltaRatio = ((pt.X - _mouseDownPt.X) / movable) * MaxViewStartRatio;
+                    _viewStartRatio = Math.Clamp(_panDragStartRatio + deltaRatio, 0.0, MaxViewStartRatio);
+                    break;
+                }
+
                 case DragMode.Playhead:
                 {
                     _currentTime = IsMultiClipSequence ? MultiClipXToSeqTime(pt.X) : XToTime(pt.X);
@@ -621,7 +745,7 @@ public sealed class VideoTimelineControl : FrameworkElement
                     else
                     {
                         double pxDelta = pt.X - _mouseDownPt.X;
-                        double secPerPx = VisibleTimelineDuration / Math.Max(1.0, TrackWidth);
+                        double secPerPx = VisibleTimelineDuration / Math.Max(1.0, ContentWidth);
                         newStart = Math.Clamp(_dragOrigSeg.Start + pxDelta * secPerPx, 0.0, _dragOrigSeg.End - MinClipSeconds);
                     }
                     _segments[idx] = _segments[idx] with { Start = newStart };
@@ -642,7 +766,7 @@ public sealed class VideoTimelineControl : FrameworkElement
                     else
                     {
                         double pxDelta = pt.X - _mouseDownPt.X;
-                        double secPerPx = VisibleTimelineDuration / Math.Max(1.0, TrackWidth);
+                        double secPerPx = VisibleTimelineDuration / Math.Max(1.0, ContentWidth);
                         newEnd = Math.Clamp(_dragOrigSeg.End + pxDelta * secPerPx, _dragOrigSeg.Start + MinClipSeconds, _duration);
                     }
                     _segments[idx] = _segments[idx] with { End = newEnd };
@@ -697,7 +821,7 @@ public sealed class VideoTimelineControl : FrameworkElement
             {
                 DragMode.TrimSegStart or DragMode.TrimSegEnd => WpfCursors.SizeWE,
                 DragMode.PendingClipBody or DragMode.SlideSingleClip or DragMode.ReorderClip => WpfCursors.SizeAll,
-                DragMode.Playhead => WpfCursors.Hand,
+                DragMode.Playhead or DragMode.PanScrollbar => WpfCursors.Hand,
                 _ => WpfCursors.Arrow
             };
             InvalidateVisual();
@@ -782,6 +906,8 @@ public sealed class VideoTimelineControl : FrameworkElement
         trackBorderPen.Freeze();
         dc.DrawRoundedRectangle(trackBgBrush, trackBorderPen, trackRect, 7, 7);
 
+        var trackViewportClip = new RectangleGeometry(new WpfRect(TrackLeft - HandleWidth - 2, TrackTop - 8, TrackWidth + (HandleWidth + 2) * 2, TrackHeight + 16));
+        dc.PushClip(trackViewportClip);
         if (!IsMultiClipSequence)
         {
             RenderSingleClipTrack(dc, trackRect, accentBrush);
@@ -790,10 +916,20 @@ public sealed class VideoTimelineControl : FrameworkElement
         {
             RenderMultiClipSequenceTrack(dc, dpi, accentBrush);
         }
+        dc.Pop();
 
-        // 3. Playhead Needle + Editorial Red Cap
+        // 3. Playhead Needle + Editorial Red Cap (when within visible viewport)
         double playX = PlayheadX;
-        DrawPlayhead(dc, playX);
+        if (playX >= TrackLeft - 8 && playX <= TrackRight + 8)
+        {
+            DrawPlayhead(dc, playX);
+        }
+
+        // 3b. Horizontal Pan Bar (only shown while zoomed in > 1x)
+        if (IsZoomed)
+        {
+            DrawPanScrollbar(dc, accentBrush);
+        }
 
         // 4. Floating Precision Timecode Pill while dragging
         if (_dragMode is DragMode.Playhead or DragMode.TrimSegStart or DragMode.TrimSegEnd or DragMode.SlideSingleClip)
@@ -816,7 +952,8 @@ public sealed class VideoTimelineControl : FrameworkElement
     {
         var trackClip = new RectangleGeometry(trackRect, 7, 7);
         dc.PushClip(trackClip);
-        DrawFilmstrip(dc, trackRect, 0.0, _duration);
+        var fullFilmRect = new WpfRect(TrackLeft - ScrollOffsetPx, TrackTop, ContentWidth, TrackHeight);
+        DrawFilmstrip(dc, fullFilmRect, 0.0, _duration);
 
         // Dimmed + Diagonal-Hatched trimmed-out ends
         var seg = _segments[0];
@@ -826,32 +963,41 @@ public sealed class VideoTimelineControl : FrameworkElement
         cutScrim.Freeze();
         var hatchBrush = BuildDiagonalHatchBrush();
 
-        if (sx - TrackLeft > 1.0)
+        double visLeftCutEnd = Math.Clamp(sx, TrackLeft, TrackRight);
+        if (visLeftCutEnd - TrackLeft > 1.0)
         {
-            var leftCut = new WpfRect(TrackLeft, TrackTop, sx - TrackLeft, TrackHeight);
+            var leftCut = new WpfRect(TrackLeft, TrackTop, visLeftCutEnd - TrackLeft, TrackHeight);
             dc.DrawRectangle(cutScrim, null, leftCut);
             dc.DrawRectangle(hatchBrush, null, leftCut);
         }
-        if (TrackRight - ex > 1.0)
+        double visRightCutStart = Math.Clamp(ex, TrackLeft, TrackRight);
+        if (TrackRight - visRightCutStart > 1.0)
         {
-            var rightCut = new WpfRect(ex, TrackTop, TrackRight - ex, TrackHeight);
+            var rightCut = new WpfRect(visRightCutStart, TrackTop, TrackRight - visRightCutStart, TrackHeight);
             dc.DrawRectangle(cutScrim, null, rightCut);
             dc.DrawRectangle(hatchBrush, null, rightCut);
         }
         dc.Pop();
 
         // Active frame rails + chunky left/right handles
-        double w = Math.Max(4, ex - sx);
-        var selTint = new SolidColorBrush(MediaColor.FromArgb(0x12, 0x60, 0xCD, 0xFF));
-        selTint.Freeze();
-        dc.DrawRectangle(selTint, null, new WpfRect(sx, TrackTop, w, TrackHeight));
-        dc.DrawRectangle(accentBrush, null, new WpfRect(sx, TrackTop, w, 3.0));
-        dc.DrawRectangle(accentBrush, null, new WpfRect(sx, TrackBottom - 3.0, w, 3.0));
+        double railStart = Math.Clamp(sx, TrackLeft, TrackRight);
+        double railEnd = Math.Clamp(ex, TrackLeft, TrackRight);
+        double w = Math.Max(0, railEnd - railStart);
+        if (w > 1.0)
+        {
+            var selTint = new SolidColorBrush(MediaColor.FromArgb(0x12, 0x60, 0xCD, 0xFF));
+            selTint.Freeze();
+            dc.DrawRectangle(selTint, null, new WpfRect(railStart, TrackTop, w, TrackHeight));
+            dc.DrawRectangle(accentBrush, null, new WpfRect(railStart, TrackTop, w, 3.0));
+            dc.DrawRectangle(accentBrush, null, new WpfRect(railStart, TrackBottom - 3.0, w, 3.0));
+        }
 
         bool lActive = _dragMode == DragMode.TrimSegStart || _hoverMode == DragMode.TrimSegStart;
         bool rActive = _dragMode == DragMode.TrimSegEnd || _hoverMode == DragMode.TrimSegEnd;
-        DrawTrimHandle(dc, new WpfRect(sx - HandleWidth, TrackTop, HandleWidth, TrackHeight), isLeft: true, accentBrush, lActive);
-        DrawTrimHandle(dc, new WpfRect(ex, TrackTop, HandleWidth, TrackHeight), isLeft: false, accentBrush, rActive);
+        if (sx >= TrackLeft - HandleWidth && sx <= TrackRight + HandleWidth)
+            DrawTrimHandle(dc, new WpfRect(sx - HandleWidth, TrackTop, HandleWidth, TrackHeight), isLeft: true, accentBrush, lActive);
+        if (ex >= TrackLeft - HandleWidth && ex <= TrackRight + HandleWidth)
+            DrawTrimHandle(dc, new WpfRect(ex, TrackTop, HandleWidth, TrackHeight), isLeft: false, accentBrush, rActive);
     }
 
     private void RenderMultiClipSequenceTrack(DrawingContext dc, double dpi, System.Windows.Media.Brush accentBrush)
@@ -981,10 +1127,27 @@ public sealed class VideoTimelineControl : FrameworkElement
         return brush;
     }
 
+    private void DrawPanScrollbar(DrawingContext dc, System.Windows.Media.Brush accentBrush)
+    {
+        var track = GetPanScrollbarTrackRect();
+        var thumb = GetPanScrollbarThumbRect();
+
+        var trackBrush = new SolidColorBrush(MediaColor.FromArgb(0x28, 0xFF, 0xFF, 0xFF));
+        trackBrush.Freeze();
+        dc.DrawRoundedRectangle(trackBrush, null, track, 3, 3);
+
+        bool active = _dragMode == DragMode.PanScrollbar || _hoverMode == DragMode.PanScrollbar;
+        var thumbBrush = active
+            ? accentBrush
+            : new SolidColorBrush(MediaColor.FromArgb(0x9A, 0x60, 0xCD, 0xFF));
+        if (!active && thumbBrush is SolidColorBrush scb) scb.Freeze();
+        dc.DrawRoundedRectangle(thumbBrush, null, thumb, 3, 3);
+    }
+
     private void DrawTimeRuler(DrawingContext dc, double dpi, System.Windows.Media.Brush labelBrush)
     {
         double total = VisibleTimelineDuration;
-        double majorStep = ChooseMajorStep(total, TrackWidth);
+        double majorStep = ChooseMajorStep(total, ContentWidth);
         double minorStep = majorStep / 5.0;
 
         var minorPen = new MediaPen(new SolidColorBrush(MediaColor.FromArgb(0x36, 0xFF, 0xFF, 0xFF)), 1.0);
@@ -994,24 +1157,36 @@ public sealed class VideoTimelineControl : FrameworkElement
 
         var typeface = new Typeface(new System.Windows.Media.FontFamily("Consolas"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
-        int minorCount = (int)Math.Floor(total / minorStep) + 1;
-        for (int i = 0; i <= minorCount; i++)
+        var rulerClip = new RectangleGeometry(new WpfRect(TrackLeft - 4, 0, TrackWidth + 8, RulerHeight + 2));
+        dc.PushClip(rulerClip);
+        try
         {
-            double t = i * minorStep;
-            if (t > total + 0.001) break;
-            double x = Math.Round(IsMultiClipSequence ? MultiClipSeqTimeToX(t) : TimeToX(t)) + 0.5;
-            bool isMajor = (i % 5) == 0;
-
-            double tickTop = isMajor ? RulerHeight - 9 : RulerHeight - 4;
-            dc.DrawLine(isMajor ? majorPen : minorPen, new WpfPoint(x, tickTop), new WpfPoint(x, RulerHeight));
-
-            if (isMajor)
+            int minorCount = (int)Math.Floor(total / minorStep) + 1;
+            for (int i = 0; i <= minorCount; i++)
             {
-                string txt = FormatRulerLabel(t, majorStep < 1.0);
-                var ft = new FormattedText(txt, CultureInfo.InvariantCulture, System.Windows.FlowDirection.LeftToRight, typeface, 10.5, labelBrush, dpi);
-                double tx = Math.Clamp(x - ft.Width * 0.5, TrackLeft, TrackRight - ft.Width);
-                dc.DrawText(ft, new WpfPoint(tx, 2));
+                double t = i * minorStep;
+                if (t > total + 0.001) break;
+                double rawX = IsMultiClipSequence ? MultiClipSeqTimeToX(t) : TimeToX(t);
+                if (rawX < TrackLeft - 40 || rawX > TrackRight + 40) continue;
+
+                double x = Math.Round(rawX) + 0.5;
+                bool isMajor = (i % 5) == 0;
+
+                double tickTop = isMajor ? RulerHeight - 9 : RulerHeight - 4;
+                dc.DrawLine(isMajor ? majorPen : minorPen, new WpfPoint(x, tickTop), new WpfPoint(x, RulerHeight));
+
+                if (isMajor)
+                {
+                    string txt = FormatRulerLabel(t, majorStep < 1.0);
+                    var ft = new FormattedText(txt, CultureInfo.InvariantCulture, System.Windows.FlowDirection.LeftToRight, typeface, 10.5, labelBrush, dpi);
+                    double tx = Math.Clamp(x - ft.Width * 0.5, TrackLeft, TrackRight - ft.Width);
+                    dc.DrawText(ft, new WpfPoint(tx, 2));
+                }
             }
+        }
+        finally
+        {
+            dc.Pop();
         }
     }
 
@@ -1019,15 +1194,17 @@ public sealed class VideoTimelineControl : FrameworkElement
     {
         if (_thumbnails.Count > 0 && _duration > 0.05)
         {
-            int count = Math.Clamp((int)Math.Ceiling(rect.Width / 58.0), 1, 16);
+            int count = Math.Clamp((int)Math.Ceiling(rect.Width / 58.0), 1, 64);
             double cellW = rect.Width / count;
             double span = Math.Max(0.01, sourceEnd - sourceStart);
 
             for (int i = 0; i < count; i++)
             {
+                double cellX = rect.X + i * cellW;
+                if (cellX + cellW < TrackLeft - 4 || cellX > TrackRight + 4) continue;
                 double sampleSrc = sourceStart + ((i + 0.5) / count) * span;
                 int thumbIdx = Math.Clamp((int)Math.Floor((sampleSrc / _duration) * _thumbnails.Count), 0, _thumbnails.Count - 1);
-                var cell = new WpfRect(rect.X + i * cellW, rect.Y, cellW + 0.6, rect.Height);
+                var cell = new WpfRect(cellX, rect.Y, cellW + 0.6, rect.Height);
                 dc.DrawImage(_thumbnails[thumbIdx], cell);
             }
 
@@ -1145,7 +1322,7 @@ public sealed class VideoTimelineControl : FrameworkElement
     {
         double targetCount = Math.Max(3.0, widthPx / 88.0);
         double rawStep = duration / targetCount;
-        double[] steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+        double[] steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
         foreach (double s in steps)
             if (s >= rawStep) return s;
         return 600;

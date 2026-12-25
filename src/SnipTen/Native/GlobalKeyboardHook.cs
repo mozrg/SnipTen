@@ -319,6 +319,8 @@ public sealed class GlobalKeyboardHook : IDisposable
                     var ksMonitor = KeystrokeMonitor;
                     if (ksMonitor != null && isDown && !HotkeyBinding.IsModifierVirtualKey(vk))
                     {
+                        // Invoke directly (VideoRecordingService.RecordKeystroke is thread-safe & lock-free/O(1))
+                        // without waking the WPF UI Dispatcher on every keypress during gameplay!
                         string label = new HotkeyBinding
                         {
                             VirtualKey = (int)vk,
@@ -328,7 +330,7 @@ public sealed class GlobalKeyboardHook : IDisposable
                             Win = win
                         }.FormatDisplay("");
                         if (!string.IsNullOrWhiteSpace(label))
-                            _dispatcher.BeginInvoke(() => ksMonitor(label));
+                            ksMonitor(label);
                     }
 
                     if (CustomRepeatHotkey?.Matches(vk, ctrl, shift, alt, win) == true)

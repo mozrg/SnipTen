@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SnipTen — Быстрые скриншоты, разметка, OCR и QR-сканер для Windows 10</title>
-  <meta name="description" content="Нативное приложение для скриншотов и записи видео (аддон) на Windows 10: быстрая разметка на экране, автоскрытие личных данных через OCR, красивый экспорт, линейка в пикселях, зум-лупа, чтение QR-кодов, любые горячие клавиши и 6 языков.">
-  <meta property="og:title" content="SnipTen — Скриншоты и редактор для Windows 10">
-  <meta property="og:description" content="Реальные возможности SnipTen: быстрая разметка, автоскрытие почты/телефонов/карт, красивый экспорт, линейка, QR-сканер, офлайн-OCR с переводом и 6 языков.">
+  <title>SnipTen — Быстрые скриншоты, видеомонтаж, OCR и QR-сканер для Windows 10</title>
+  <meta name="description" content="Нативное приложение для скриншотов и записи видео с GPU на Windows 10 и 11: редактор с поворотом, коллажами и автоскрытием личных данных, встроенный NLE-видеоредактор, прокручиваемый скриншот, лупа и HEX-пипетка, офлайн-OCR с переводом, QR-сканер, настраиваемый трей и 6 языков.">
+  <meta property="og:title" content="SnipTen — Скриншоты, редактор и запись видео для Windows 10">
+  <meta property="og:description" content="Реальные возможности SnipTen: полный редактор с автоскрытием PII и склейкой, запись видео на GPU (NVENC/AMF/QSV) и NLE-монтаж, прокручиваемый скриншот, красивый экспорт, линейка, QR-сканер и офлайн-OCR.">
   <meta property="og:type" content="website">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -68,19 +68,19 @@
   </header>
 
   <main id="main">
-    <!-- Hero Section with REAL SnipTen Screenshots -->
+    <!-- Hero Section with REAL SnipTen v1.0.16 Screenshots -->
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
           <div class="version-strip">
             <span class="version-dot" aria-hidden="true"></span>
-            <span id="heroReleaseLabel">Версия 1.0.15 для Windows 10 и 11 (x64)</span>
+            <span id="heroReleaseLabel">Версия 1.0.16 для Windows 10 и 11 (x64)</span>
           </div>
 
-          <h1 data-i18n="heroTitle">Скриншоты на Windows 10 без лишнего груза</h1>
+          <h1 data-i18n="heroTitle">Скриншоты и видео на Windows 10 без лишнего груза</h1>
 
           <p class="hero-lead" data-i18n="heroLead">
-            SnipTen запускается по PrintScreen, занимает около 6 МБ в системном трее и объединяет быструю разметку на экране, автоскрытие личных данных, красивый экспорт, линейку в пикселях, зум-лупу, OCR с переводом, чтение QR-кодов и опциональный аддон записи видео (MP4, GIF, WebM + звук).
+            SnipTen запускается по PrintScreen, занимает около 6 МБ в системном трее и объединяет редактор с поворотом, коллажами «До/После» и автоскрытием личных данных, прокручиваемый скриншот, красивый экспорт, линейку, независимые лупу и HEX-пипетку, офлайн-OCR с переводом, QR-сканер и модульную запись видео на GPU с NLE-монтажом.
           </p>
 
           <div class="hero-cta">
@@ -91,7 +91,7 @@
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
               </svg>
               <span data-i18n="ctaInstaller">Скачать SnipTen (без .NET)</span>
-              <span id="installerSizeBadge" class="size-tag">~68 МБ</span>
+              <span id="installerSizeBadge" class="size-tag">~65 МБ</span>
             </a>
 
             <a id="portableQuickLink"
@@ -101,7 +101,7 @@
           </div>
 
           <p class="hero-meta">
-            <span data-i18n="heroMetaReq">Бесплатно, открытый код на GitHub, 6 языков интерфейса, установка без прав администратора.</span>
+            <span data-i18n="heroMetaReq">Бесплатно, открытый код на GitHub, 6 языков интерфейса, универсальный установщик работает на любой Windows 10/11 без прав администратора.</span>
           </p>
         </div>
 
@@ -109,24 +109,26 @@
         <div class="hero-stage" aria-label="Реальные скриншоты SnipTen">
           <div class="stage-topbar">
             <div class="stage-mode-pill" role="tablist" aria-label="Экраны SnipTen">
-              <button class="mode-tab is-active" type="button" role="tab" aria-selected="true" data-shot="editor" data-i18n="tabEditor">Редактор и PII</button>
-              <button class="mode-tab" type="button" role="tab" aria-selected="false" data-shot="beautify" data-i18n="tabBeautify">Красивый экспорт</button>
+              <button class="mode-tab is-active" type="button" role="tab" aria-selected="true" data-shot="editor" data-i18n="tabEditor">Редактор</button>
+              <button class="mode-tab" type="button" role="tab" aria-selected="false" data-shot="video" data-i18n="tabVideo">Видео (NLE)</button>
+              <button class="mode-tab" type="button" role="tab" aria-selected="false" data-shot="beautify" data-i18n="tabBeautify">Оформление</button>
               <button class="mode-tab" type="button" role="tab" aria-selected="false" data-shot="ruler" data-i18n="tabRuler">Линейка</button>
-              <button class="mode-tab" type="button" role="tab" aria-selected="false" data-shot="ocr" data-i18n="tabOcr">OCR и перевод</button>
-              <button class="mode-tab" type="button" role="tab" aria-selected="false" data-shot="qr" data-i18n="tabQr">QR-код</button>
+              <button class="mode-tab" type="button" role="tab" aria-selected="false" data-shot="ocr" data-i18n="tabOcr">OCR</button>
+              <button class="mode-tab" type="button" role="tab" aria-selected="false" data-shot="qr" data-i18n="tabQr">QR</button>
+              <button class="mode-tab" type="button" role="tab" aria-selected="false" data-shot="tray" data-i18n="tabTray">Трей</button>
             </div>
           </div>
 
           <button type="button" class="stage-shot-btn" id="heroShotTrigger" aria-label="Открыть скриншот крупнее">
             <img id="heroShotImg"
                  src="/screenshots/real-editor.png"
-                 alt="Реальный интерфейс редактора SnipTen с автоматическим скрытием почты, телефона и номера карты"
+                 alt="Реальный интерфейс редактора SnipTen с инструментами разметки, преобразования холста, коллажа и автоскрытия личных данных"
                  width="1080"
                  height="720">
           </button>
 
           <div class="stage-caption-bar">
-            <span id="heroShotCaption" data-i18n="capEditor">Реальный скриншот редактора SnipTen: одна кнопка нашла через OCR и скрыла почту, телефон и номер карты.</span>
+            <span id="heroShotCaption" data-i18n="capEditor">Реальный редактор SnipTen v1.0.16: разметка, выноска-увеличитель, акцент Spotlight, поворот и автообрезка полей, коллаж «До/После» и автоскрытие PII.</span>
             <span class="zoom-cue" data-i18n="clickToZoom">Нажмите на снимок для увеличения</span>
           </div>
         </div>
@@ -141,8 +143,8 @@
           <span class="metric-desc" data-i18n="metricRam">ОЗУ в фоне при сворачивании в системный трей</span>
         </div>
         <div class="metric-item">
-          <strong class="metric-val">6</strong>
-          <span class="metric-desc" data-i18n="metricModes">режимов захвата: область, окно, экран, лассо, линейка, видео</span>
+          <strong class="metric-val">7</strong>
+          <span class="metric-desc" data-i18n="metricModes">режимов захвата: область, окно, экран, лассо, прокрутка, линейка, видео</span>
         </div>
         <div class="metric-item">
           <strong class="metric-val">7</strong>
@@ -160,30 +162,50 @@
       <div class="container">
         <div class="section-head">
           <h2 data-i18n="showHeading">Как SnipTen выглядит и работает на самом деле</h2>
-          <p data-i18n="showSub">Все изображения ниже — настоящие снимки окон SnipTen на Windows 10, без рисованных макетов и приукрашивания.</p>
+          <p data-i18n="showSub">Все изображения ниже — настоящие снимки окон SnipTen v1.0.16 на Windows 10, без рисованных макетов и приукрашивания.</p>
         </div>
 
         <div class="showcase-list">
-          <!-- Block 1: Editor & Auto-Redact PII -->
+          <!-- Block 1: Full Screenshot Editor, Transforms, Stitch & PII -->
           <article class="showcase-row">
             <div class="showcase-text">
-              <h3 data-i18n="s1Title">Автоскрытие личных данных в один клик и полный редактор</h3>
-              <p data-i18n="s1Body">Нажмите кнопку со щитом — SnipTen прогонит снимок через локальный OCR Windows 10, найдёт адреса почты, номера телефонов и банковских карт, закроет их пикселизацией или размытием и автоматически перезапишет автосохранённый файл в папке Screenshots, чтобы оригинал не оставался на диске. Каждый скрытый блок отменяется по Ctrl+Z. Перед отправкой всё равно стоит проверить снимок глазами.</p>
+              <h3 data-i18n="s1Title">Редактор снимков, поворот, склейка «До/После» и автоскрытие PII</h3>
+              <p data-i18n="s1Body">Выделяйте, масштабируйте и дублируйте любые объекты (Ctrl+D), поворачивайте и отражайте холст, автоматически обрезайте однотонные поля, склеивайте 2 снимка с настраиваемым отступом и подписями «До / После», ставьте акцент Spotlight, выноску-увеличитель, метки 1-2-3 и водяной знак. Кнопка со щитом через локальный OCR находит почты, телефоны и карты и сразу обновляет автосохранённый файл в Screenshots.</p>
               <div class="hotkey-list">
-                <span><kbd>B</kbd> <em data-i18n="hkBlur">Размытие вручную</em></span>
+                <span><kbd>Ctrl</kbd>+<kbd>D</kbd> <em data-i18n="hkDup">Дублировать</em></span>
+                <span><kbd>B</kbd> <em data-i18n="hkBlur">Размытие</em></span>
+                <span><kbd>F</kbd> <em data-i18n="hkSpotlight">Акцент</em></span>
                 <span><kbd>N</kbd> <em data-i18n="hkSteps">Метки 1, 2, 3</em></span>
                 <span><kbd>Space</kbd> <em data-i18n="hkPan">Панорамирование</em></span>
               </div>
             </div>
             <figure class="showcase-media">
-              <button type="button" class="shot-card" data-lightbox="/screenshots/real-editor.png" data-lightbox-alt="Редактор SnipTen — автоскрытие личных данных">
-                <img src="/screenshots/real-editor.png" alt="Редактор SnipTen с автоматическим скрытием почты, телефона и карты" loading="lazy">
+              <button type="button" class="shot-card" data-lightbox="/screenshots/real-editor.png" data-lightbox-alt="Редактор SnipTen v1.0.16 — разметка, преобразование холста, коллажи и автоскрытие PII">
+                <img src="/screenshots/real-editor.png" alt="Редактор SnipTen v1.0.16 с панелью инструментов разметки, преобразования холста, склейки и автоскрытия PII" loading="lazy">
               </button>
             </figure>
           </article>
 
-          <!-- Block 2: Beautify Export -->
+          <!-- Block 2: GPU Video Recording & Built-in NLE Video Editor -->
           <article class="showcase-row is-reversed">
+            <div class="showcase-text">
+              <h3 data-i18n="sVideoTitle">Запись видео с GPU (NVENC / AMF / QSV) и встроенный NLE-видеоредактор</h3>
+              <p data-i18n="sVideoBody">Модульный аддон (~32 МБ) скачивается по желанию в установщике или в 1 клик в Параметрах, сохраняя базовое приложение лёгким. Записывайте монитор (как в OBS), отдельное окно или область с DXGI ddagrab, аппаратным кодированием видеокарты (с авто-откатом на ЦП) и отдельным балансом громкости системы и микрофона (10–200%). Встроенный NLE-редактор умеет разрезать ролик (S), перетаскивать фрагменты, масштабировать таймлайн до 8×, кадрировать кадр, менять скорость (0.5×–2×), извлекать кадр в PNG и сжимать под лимит Telegram/Discord.</p>
+              <div class="hotkey-list">
+                <span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> <em data-i18n="hkVideo">Запись / Стоп</em></span>
+                <span><kbd>S</kbd> <em data-i18n="hkSplit">Разрезать клип</em></span>
+                <span><kbd>Ctrl</kbd>+<kbd>Wheel</kbd> <em data-i18n="hkTimelineZoom">Зум таймлайна 1×–8×</em></span>
+              </div>
+            </div>
+            <figure class="showcase-media">
+              <button type="button" class="shot-card" data-lightbox="/screenshots/real-video-trim.png" data-lightbox-alt="Встроенный NLE-видеоредактор SnipTen — раскадровка, нарезка, зум таймлайна и кадрирование">
+                <img src="/screenshots/real-video-trim.png" alt="Встроенный NLE-видеоредактор SnipTen с раскадровкой, нарезкой клипов, зумом таймлайна, кадрированием и скоростью" loading="lazy">
+              </button>
+            </figure>
+          </article>
+
+          <!-- Block 3: Beautify Export -->
+          <article class="showcase-row">
             <div class="showcase-text">
               <h3 data-i18n="s2Title">Красивый экспорт для постов, GitHub и презентаций</h3>
               <p data-i18n="s2Body">Кнопка оформления оборачивает готовый снимок в аккуратную рамку: выберите градиент или прозрачный фон, настройте отступы, скругление углов, мягкую тень и пропорции (Авто, 16:9, 4:3 или 1:1) с мгновенным плавным предпросмотром без задержек. Само содержимое скриншота остаётся чётким.</p>
@@ -198,15 +220,16 @@
             </figure>
           </article>
 
-          <!-- Block 3: Pixel Ruler & Zoomable Loupe -->
-          <article class="showcase-row">
+          <!-- Block 4: Scrolling Capture, Pixel Ruler & Independent Loupe + HEX -->
+          <article class="showcase-row is-reversed">
             <div class="showcase-text">
-              <h3 data-i18n="s3Title">Линейка в пикселях, зум-лупа и быстрая разметка на экране</h3>
-              <p data-i18n="s3Body">Измеряйте расстояния в пикселях (ширина, высота, диагональ и привязка по Shift) прямо поверх экрана или внутри редактора. При выделении области рядом с курсором сразу появляется пиксельная лупа с приближением на колёсико мыши и копированием HEX-цвета по клавише C. Режим быстрой разметки позволяет рисовать стрелки, текст и размытие сразу на экране до копирования.</p>
+              <h3 data-i18n="s3Title">Прокручиваемый скриншот, линейка в пикселях и раздельные лупа + HEX</h3>
+              <p data-i18n="s3Body">Снимайте длинные страницы, чаты и документы целиком через автопрокрутку со склейкой и защитой от закреплённых шапок. Измеряйте точные расстояния в пикселях поверх экрана или в редакторе, а рамку выделения подгоняйте стрелками по 1 пикселю. Пиксельная лупа (1.2×–26×) и пипетка HEX/RGB/HSL включаются полностью независимо друг от друга — с настройкой момента появления (сразу, при выделении или по клавише M).</p>
               <div class="hotkey-list">
+                <span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> <em data-i18n="hkScroll">Прокручиваемый снимок</em></span>
                 <span><kbd>R</kbd> <em data-i18n="hkRuler">Линейка в редакторе</em></span>
-                <span><kbd>C</kbd> <em data-i18n="hkHex">Копировать HEX или размер</em></span>
-                <span><kbd>M</kbd> <em data-i18n="hkLoupe">Вкл/выкл лупу</em></span>
+                <span><kbd>C</kbd> <em data-i18n="hkHex">Копировать HEX / RGB</em></span>
+                <span><kbd>M</kbd> <em data-i18n="hkLoupe">Лупа и пипетка</em></span>
               </div>
             </div>
             <figure class="showcase-media">
@@ -216,8 +239,8 @@
             </figure>
           </article>
 
-          <!-- Block 4: Enhanced OCR + Translation & QR Code Reader -->
-          <article class="showcase-row is-reversed">
+          <!-- Block 5: Enhanced OCR + Translation & QR Code Reader -->
+          <article class="showcase-row">
             <div class="showcase-text">
               <h3 data-i18n="s4Title">Улучшенный офлайн-OCR, онлайн-перевод и чтение QR-кодов</h3>
               <p data-i18n="s4Body">Распознавание текста работает полностью офлайн через встроенный движок Windows 10: SnipTen увеличивает мелкие шрифты и инвертирует тёмные темы для чистого результата. Опциональный переводчик на 12 языков отправляет выбранный текст в интернет (Google Translate / MyMemory) — об этом прямо предупреждает окно OCR. QR-сканер считывает ссылки и Wi-Fi прямо с экрана.</p>
@@ -237,21 +260,34 @@
             </figure>
           </article>
 
-          <!-- Block 5: Custom Hotkeys & Pre-configured Installer -->
-          <article class="showcase-row">
+          <!-- Block 6: Categorized Settings, Custom Tray Menu & Mode Memory -->
+          <article class="showcase-row is-reversed">
             <div class="showcase-text">
-              <h3 data-i18n="s5Title">Любые горячие клавиши и преднастройка в установщике</h3>
-              <p data-i18n="s5Body">Низкоуровневый перехват позволяет назначить любую клавишу и любую комбинацию — включая PrintScreen, Win+*, Alt+*, Backspace, Delete, F1–F24 и медиа-клавиши. Установщик SnipTenSetup.exe начинается с выбора языка (6 языков), позволяет сразу настроить тему, режим работы, клавиши, форматы и по желанию доустановить модуль записи видео (~32 МБ).</p>
+              <h3 data-i18n="s5Title">Настраиваемый трей, категории параметров и запоминание режимов</h3>
+              <p data-i18n="s5Body">Параметры разбиты по 7 разделам — включая отдельный конструктор меню трея (уберите лишние пункты и выберите действие по клику ЛКМ), гибкое запоминание режимов захвата и инструментов, 3 тихих звука затвора на выбор (+ свой .wav), режим «Не беспокоить в играх», любые свои горячие клавиши и экспорт/импорт настроек в .json.</p>
               <div class="hotkey-list">
                 <span><kbd>PNG</kbd><kbd>JPEG</kbd><kbd>PDF</kbd><kbd>ICO</kbd><kbd>TIFF</kbd><kbd>BMP</kbd><kbd>GIF</kbd></span>
               </div>
             </div>
-            <figure class="showcase-media dual-shots">
-              <button type="button" class="shot-card" data-lightbox="/screenshots/real-settings.png" data-lightbox-alt="Параметры SnipTen — запись любых горячих клавиш и автоскрытие личных данных">
-                <img src="/screenshots/real-settings.png" alt="Окно параметров SnipTen с записью любых горячих клавиш" loading="lazy">
+            <figure class="showcase-media dual-shots-tray">
+              <button type="button" class="shot-card" data-lightbox="/screenshots/real-settings.png" data-lightbox-alt="Параметры SnipTen — категории настроек, OBS-захват монитора, GPU-кодирование и баланс звука">
+                <img src="/screenshots/real-settings.png" alt="Окно параметров SnipTen с боковой навигацией по категориям и настройками записи видео" loading="lazy">
               </button>
-              <button type="button" class="shot-card" data-lightbox="/screenshots/real-installer.png" data-lightbox-alt="Установщик SnipTenSetup.exe — шаг преднастройки">
-                <img src="/screenshots/real-installer.png" alt="Установщик SnipTen с шагом преднастройки" loading="lazy">
+              <button type="button" class="shot-card" data-lightbox="/screenshots/real-tray.png" data-lightbox-alt="Настраиваемое меню системного трея SnipTen">
+                <img src="/screenshots/real-tray.png" alt="Тёмное Fluent-меню системного трея SnipTen v1.0.16" loading="lazy">
+              </button>
+            </figure>
+          </article>
+
+          <!-- Block 7: Universal Installer with Quick Presets & Zero .NET Friction -->
+          <article class="showcase-row">
+            <div class="showcase-text">
+              <h3 data-i18n="s6Title">Универсальный установщик: 1-клик пресеты и запуск без .NET 8</h3>
+              <p data-i18n="s6Body">Мастер установки написан на встроенном в Windows .NET Framework 4.8 — он запускается на любом ПК с Windows 10/11 даже без установленного .NET 8. На шаге 0 выбирается язык (6 языков), на шаге 2 доступны готовые пресеты («Стандартный», «Быстрый и тихий», «Для игр»), импорт своего settings.json, настройка лупы/HEX, горячих клавиш и установка модуля видео. Автономная сборка весит ~65 МБ, а компактный установщик (~7 МБ) сам установит официальный .NET 8 при необходимости.</p>
+            </div>
+            <figure class="showcase-media">
+              <button type="button" class="shot-card" data-lightbox="/screenshots/real-installer.png" data-lightbox-alt="Установщик SnipTenSetup v1.0.16 — 1-клик пресеты, импорт .json и преднастройка">
+                <img src="/screenshots/real-installer.png" alt="Установщик SnipTen v1.0.16 с быстрыми пресетами, импортом .json и настройкой параметров до запуска" loading="lazy">
               </button>
             </figure>
           </article>
@@ -264,7 +300,7 @@
       <div class="container">
         <div class="section-head">
           <h2 data-i18n="cmpHeading">Честное сравнение с Ножницами Windows 11, Lightshot и Windows 10</h2>
-          <p data-i18n="cmpSub">Без приукрашивания: показываем сильные стороны SnipTen и честные нюансы — например, запись видео в SnipTen вынесена в опциональный аддон (~32 МБ), чтобы базовое приложение оставалось ~7 МБ.</p>
+          <p data-i18n="cmpSub">Без приукрашивания: показываем сильные стороны SnipTen и честные нюансы — например, запись видео и NLE-монтаж вынесены в опциональный аддон (~32 МБ), чтобы базовое приложение оставалось ~7 МБ.</p>
         </div>
 
         <div class="table-scroll">
@@ -287,16 +323,23 @@
                 <td><span class="mark-yes" data-i18n="yes">Да</span></td>
               </tr>
               <tr>
-                <td data-i18n="cmpRowMarkup">Быстрая разметка на экране + полный редактор</td>
-                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpBothModes">Оба режима</span></td>
-                <td><span class="mark-partial" data-i18n="cmpWin11Markup">Редактор + базовая на экране</span></td>
-                <td><span class="mark-partial" data-i18n="cmpLightshotOnlyInline">Только на экране</span></td>
-                <td><span class="mark-partial" data-i18n="cmpWinOnlyEditor">Только редактор</span></td>
+                <td data-i18n="cmpRowMarkup">Редактор: поворот, автообрезка, коллаж «До/После», Spotlight</td>
+                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpBothModes">Полный редактор + коллаж и трансформ</span></td>
+                <td><span class="mark-partial" data-i18n="cmpWin11Markup">Базовый редактор</span></td>
+                <td><span class="mark-partial" data-i18n="cmpLightshotOnlyInline">Только базовая разметка</span></td>
+                <td><span class="mark-partial" data-i18n="cmpWinOnlyEditor">Базовый редактор</span></td>
               </tr>
               <tr>
-                <td data-i18n="cmpRowVideo">Запись видео с экрана (MP4 / звук)</td>
-                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpSniptenVideo">Да — аддон (MP4, GIF, WebM + звук)</span></td>
-                <td><span class="mark-yes" data-i18n="cmpYesVideo">Да (видео + звук)</span></td>
+                <td data-i18n="cmpRowVideo">Запись видео на GPU, микшер звука и NLE-видеоредактор</td>
+                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpSniptenVideo">Да — аддон (NVENC/AMF/QSV, NLE, звук)</span></td>
+                <td><span class="mark-partial" data-i18n="cmpYesVideo">Базовая запись (без NLE и микшера)</span></td>
+                <td><span class="mark-no" data-i18n="no">Нет</span></td>
+                <td><span class="mark-no" data-i18n="no">Нет</span></td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRowScrolling">Прокручиваемый скриншот длинных страниц</td>
+                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpSniptenScrolling">Да (автопрокрутка и склейка)</span></td>
+                <td><span class="mark-no" data-i18n="no">Нет</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
               </tr>
@@ -329,15 +372,22 @@
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
               </tr>
               <tr>
-                <td data-i18n="cmpRowLoupeRuler">Зум-лупа, HEX-пипетка и линейка в пикселях</td>
-                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpSniptenRuler">Лупа + HEX + замер в px</span></td>
+                <td data-i18n="cmpRowLoupeRuler">Независимые зум-лупа, HEX-пипетка и линейка в пикселях</td>
+                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpSniptenRuler">Лупа (1.2×–26×) + HEX + замер в px</span></td>
                 <td><span class="mark-partial" data-i18n="cmpWin11Ruler">Пипетка + линейка для линий</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
                 <td><span class="mark-partial" data-i18n="cmpWin10Ruler">Линейка для линий</span></td>
               </tr>
               <tr>
-                <td data-i18n="cmpRowPinSteps">Метки 1-2-3, закрепление поверх окон и Drag &amp; Drop</td>
+                <td data-i18n="cmpRowPinSteps">Метки 1-2-3, выноска-лупа, закрепление поверх окон и Drag &amp; Drop</td>
                 <td class="col-snipten"><span class="mark-yes" data-i18n="yes">Да</span></td>
+                <td><span class="mark-no" data-i18n="no">Нет</span></td>
+                <td><span class="mark-no" data-i18n="no">Нет</span></td>
+                <td><span class="mark-no" data-i18n="no">Нет</span></td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRowTrayHist">Конструктор трея, история файлов и сжатие для чатов</td>
+                <td class="col-snipten"><span class="mark-yes" data-i18n="cmpSniptenTrayHist">Да (трей + история + сжатие)</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
                 <td><span class="mark-no" data-i18n="no">Нет</span></td>
@@ -368,7 +418,7 @@
         </div>
 
         <p class="compare-note" data-i18n="cmpSummary">
-          Коротко: Ножницы Windows 11 уже встроены в Win 11 вместе с видео, но недоступны на Windows 10 и тяжелее в фоне. SnipTen работает на Windows 10 и 11, весит ~7 МБ (~6 МБ в трее), даёт разметку как в Lightshot, автоскрытие, красивый экспорт и свои клавиши — а запись видео (MP4, GIF, WebM + звук) подключается в 1 клик опциональным аддоном (~32 МБ).
+          Коротко: Ножницы Windows 11 уже встроены в Win 11, но недоступны на Windows 10 и заметно тяжелее в фоне. SnipTen работает на Windows 10 и 11, занимает ~6 МБ в трее, даёт прокручиваемый скриншот, автоскрытие PII, коллажи, красивый экспорт, конструктор трея и любые клавиши — а запись видео на GPU (NVENC/AMF/QSV) с NLE-видеоредактором и микшером звука подключается в 1 клик опциональным аддоном (~32 МБ).
         </p>
       </div>
     </section>
@@ -378,9 +428,9 @@
       <div class="container">
         <div class="download-layout">
           <div class="download-primary-box">
-            <div class="download-badge" id="dlReleaseVersion">SnipTen v1.0.15</div>
+            <div class="download-badge" id="dlReleaseVersion">SnipTen v1.0.16</div>
             <h2 data-i18n="dlHeading">Скачать SnipTen для Windows</h2>
-            <p data-i18n="dlSub">Установщик открывается на любой Windows 10/11 с выбора языка (6 языков) и позволяет сразу задать тему, клавиши, режим работы и форматы сохранения ещё до первого запуска. Полная и портативная сборки работают без .NET.</p>
+            <p data-i18n="dlSub">Универсальный установщик запускается на любой Windows 10/11 без .NET 8: на шаге 0 выбирается язык (6 языков), а на шаге 2 — готовый пресет, тема, клавиши, лупа/HEX, импорт настроек и опциональный видеоаддон.</p>
 
             <div class="dl-buttons">
               <a id="dlInstallerBtn"
@@ -390,7 +440,7 @@
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
                 <span data-i18n="dlInstallerLabel">Установщик (всё включено, без .NET)</span>
-                <span id="dlInstallerSize" class="size-tag">~68 МБ</span>
+                <span id="dlInstallerSize" class="size-tag">~65 МБ</span>
               </a>
 
               <a id="dlStandaloneBtn"
@@ -409,7 +459,7 @@
             </div>
 
             <div class="dl-notes">
-              <p><strong data-i18n="dlReqLabel">Требования:</strong> <span data-i18n="dlReqText">Windows 10 (1903+) или Windows 11 (x64). Полная и портативная версии не требуют</span> <a href="https://dotnet.microsoft.com/download/dotnet/8.0" target="_blank" rel="noopener">.NET 8 Desktop Runtime</a>, <span data-i18n="dlReqStandalone">а компактный установщик (~7 МБ) сам установит его при необходимости.</span></p>
+              <p><strong data-i18n="dlReqLabel">Требования:</strong> <span data-i18n="dlReqText">Windows 10 (1903+) или Windows 11 (x64). Полная (~65 МБ) и портативная версии не требуют</span> <a href="https://dotnet.microsoft.com/download/dotnet/8.0" target="_blank" rel="noopener">.NET 8 Desktop Runtime</a>, <span data-i18n="dlReqStandalone">а компактный установщик (~7 МБ) сам загрузит и установит его с проверкой SHA-512 при необходимости.</span></p>
               <p id="dlReleaseDateLine"></p>
             </div>
           </div>
@@ -418,16 +468,16 @@
             <h3 data-i18n="stepsTitle">Установка и первый снимок</h3>
             <ol class="steps-list">
               <li>
-                <strong data-i18n="step1Title">Откройте SnipTenSetup.exe и выберите язык</strong>
-                <span data-i18n="step1Desc">6 языков интерфейса сразу на первом шаге. Установка в папку пользователя без прав администратора.</span>
+                <strong data-i18n="step1Title">Откройте SnipTenSetup и выберите язык</strong>
+                <span data-i18n="step1Desc">6 языков интерфейса сразу на шаге 0. Установка в папку пользователя без прав администратора.</span>
               </li>
               <li>
-                <strong data-i18n="step2Title">Настройте параметры перед запуском</strong>
-                <span data-i18n="step2Desc">Выберите режим после выделения, любые горячие клавиши, тему и форматы сохранения.</span>
+                <strong data-i18n="step2Title">Выберите пресет или настройте детали</strong>
+                <span data-i18n="step2Desc">Задайте тему, клавиши, лупу/HEX, форматы, импорт .json и при желании модуль видеозаписи.</span>
               </li>
               <li>
                 <strong data-i18n="step3Title">Нажмите PrintScreen</strong>
-                <span data-i18n="step3Desc">Сделайте снимок — дальше SnipTen тихо работает в трее и проверяет обновления через GitHub Releases.</span>
+                <span data-i18n="step3Desc">Сделайте снимок — дальше SnipTen тихо работает в трее (~6 МБ ОЗУ) и проверяет обновления на GitHub.</span>
               </li>
             </ol>
 

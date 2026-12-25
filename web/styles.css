@@ -687,6 +687,19 @@ button:focus-visible, a:focus-visible {
   align-items: start;
 }
 
+.dual-shots-tray {
+  display: grid;
+  grid-template-columns: 1.55fr 0.72fr;
+  gap: 14px;
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .dual-shots-tray {
+    grid-template-columns: 1fr;
+  }
+}
+
 .hotkey-list {
   display: flex;
   flex-wrap: wrap;

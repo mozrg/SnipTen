@@ -121,3 +121,11 @@ public enum LoupeDisplayTrigger
     OnlyWhileSelecting = 1,
     ManualOnly = 2
 }
+
+public enum ShutterSoundPreset
+{
+    SoftShutter = 0,
+    CalmClick = 1,
+    SoftTap = 2,
+    CustomFile = 3
+}
