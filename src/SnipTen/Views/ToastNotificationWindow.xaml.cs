@@ -44,7 +44,7 @@ public partial class ToastNotificationWindow : Window
         _loc = loc;
         _onOpenEditor = onOpenEditor;
         _onPinImage = onPinImage;
-        _remainingSeconds = Math.Clamp(durationSeconds, 2, 30);
+        _remainingSeconds = Math.Clamp(durationSeconds, 1, 120);
 
         AppIconImage.Source = TrayIconService.GetCachedWpfAppIcon(32);
         ThumbnailImage.Source = CreateCompactThumbnail(result.Image);
@@ -77,7 +77,7 @@ public partial class ToastNotificationWindow : Window
         _onOpenEditor = _ => { };
         _onTrimVideo = onTrimVideo;
         _onCompressVideo = onCompressVideo;
-        _remainingSeconds = Math.Clamp(durationSeconds, 3, 30);
+        _remainingSeconds = Math.Clamp(durationSeconds, 1, 120);
 
         AppIconImage.Source = TrayIconService.GetCachedWpfAppIcon(32);
         ThumbnailImage.Source = TrayIconService.GetCachedWpfAppIcon(64);
@@ -134,7 +134,7 @@ public partial class ToastNotificationWindow : Window
         _loc = loc;
         _onOpenEditor = _ => { };
         _excludeFromCapture = excludeFromCapture;
-        _remainingSeconds = Math.Clamp(durationSeconds, 2, 10);
+        _remainingSeconds = Math.Clamp(durationSeconds, 1, 30);
 
         AppIconImage.Source = TrayIconService.GetCachedWpfAppIcon(32);
         ThumbnailImage.Source = TrayIconService.GetCachedWpfAppIcon(64);

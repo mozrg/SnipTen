@@ -190,7 +190,7 @@ public sealed class AppSettings
             VideoSaveFolder = GetDefaultVideosFolder();
         if (EnabledSaveFormats == null || EnabledSaveFormats.Count == 0)
             EnabledSaveFormats = [DefaultSaveFormat];
-        ToastDurationSeconds = Math.Clamp(ToastDurationSeconds, 3, 30);
+        ToastDurationSeconds = Math.Clamp(ToastDurationSeconds, 0, 120);
         VideoFps = VideoFps is 15 or 24 or 30 or 60 ? VideoFps : 30;
         VideoStartDelaySeconds = VideoStartDelaySeconds is 0 or 3 or 5 ? VideoStartDelaySeconds : 0;
         VideoAudioBitrateKbps = VideoAudioBitrateKbps is 128 or 192 or 256 or 320 ? VideoAudioBitrateKbps : 192;

@@ -841,7 +841,7 @@ public partial class App : WpfApplication
             ? $"GIF • {Math.Clamp(opts.Fps, 10, 20)}"
             : $"{opts.Format.ToString().ToUpperInvariant()} • {opts.Fps}";
 
-        if (s.VideoShowStartToast)
+        if (s.VideoShowStartToast && s.ToastDurationSeconds > 0)
         {
             try { _activeToast?.Close(); } catch { }
             string stopHintKey = s.CustomVideoHotkey?.FormatDisplay(_localization["HotkeyNone"]) ?? "Ctrl + Shift + V";
@@ -852,7 +852,7 @@ public partial class App : WpfApplication
                 sub,
                 meta,
                 _localization,
-                durationSeconds: Math.Clamp(s.ToastDurationSeconds, 2, 5));
+                durationSeconds: Math.Clamp(s.ToastDurationSeconds, 1, 10));
             _activeToast.Closed += (_, _) => _activeToast = null;
             _activeToast.Show();
         }
@@ -935,7 +935,7 @@ public partial class App : WpfApplication
                 {
                     OpenVideoTrimWindow(result.OutputPath);
                 }
-                else if (_settingsService.Current.VideoShowToast)
+                else if (_settingsService.Current.VideoShowToast && _settingsService.Current.ToastDurationSeconds > 0)
                 {
                     try { _activeToast?.Close(); } catch { }
                     _activeToast = new ToastNotificationWindow(
@@ -1233,6 +1233,10 @@ public partial class App : WpfApplication
         _activeRecordingBar = null;
         try { _historyWindow?.Close(); } catch { }
         try { _activeToast?.Close(); } catch { }
+
+        // 0 seconds disables floating toast notifications completely
+        if (_settingsService.Current.ToastDurationSeconds <= 0)
+            return;
 
         _activeToast = new ToastNotificationWindow(
             result,

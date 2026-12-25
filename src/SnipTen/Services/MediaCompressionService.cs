@@ -7,6 +7,11 @@ using System.Windows.Media.Imaging;
 
 namespace SnipTen.Services;
 
+public sealed record VideoClipSegment(double Start, double End)
+{
+    public double Duration => Math.Max(0, End - Start);
+}
+
 public sealed record MediaProcessResult(
     bool Success,
     string? OutputPath,
@@ -430,6 +435,142 @@ public static partial class MediaCompressionService
             }
 
             await RunFfmpegWithProgressAsync(verifiedFfmpegPath, args, duration, progress, ct);
+
+            if (!File.Exists(outputPath) || new FileInfo(outputPath).Length < 128)
+                return new MediaProcessResult(false, null, origBytes, 0, "OUTPUT_EMPTY");
+
+            return new MediaProcessResult(true, outputPath, origBytes, new FileInfo(outputPath).Length);
+        }
+        catch (OperationCanceledException)
+        {
+            TryDelete(outputPath);
+            return new MediaProcessResult(false, null, origBytes, 0, "CANCELLED");
+        }
+        catch (Exception ex)
+        {
+            TryDelete(outputPath);
+            return new MediaProcessResult(false, null, origBytes, 0, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Builds an FFmpeg filter_complex graph that slices and concatenates multiple kept segments frame-accurately.
+    /// </summary>
+    public static string BuildMultiSegmentFilterComplex(
+        IReadOnlyList<VideoClipSegment> segments,
+        bool hasAudio,
+        bool isGif)
+    {
+        var sb = new System.Text.StringBuilder();
+        var concatInputs = new System.Text.StringBuilder();
+
+        for (int i = 0; i < segments.Count; i++)
+        {
+            string s = Math.Max(0, segments[i].Start).ToString("0.###", CultureInfo.InvariantCulture);
+            string e = Math.Max(segments[i].Start + 0.1, segments[i].End).ToString("0.###", CultureInfo.InvariantCulture);
+
+            sb.Append($"[0:v]trim=start={s}:end={e},setpts=PTS-STARTPTS[v{i}];");
+            if (hasAudio && !isGif)
+            {
+                sb.Append($"[0:a]atrim=start={s}:end={e},asetpts=PTS-STARTPTS[a{i}];");
+                concatInputs.Append($"[v{i}][a{i}]");
+            }
+            else
+            {
+                concatInputs.Append($"[v{i}]");
+            }
+        }
+
+        if (isGif)
+        {
+            sb.Append($"{concatInputs}concat=n={segments.Count}:v=1:a=0[vcat];");
+            sb.Append("[vcat]split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3[vout]");
+        }
+        else if (hasAudio)
+        {
+            sb.Append($"{concatInputs}concat=n={segments.Count}:v=1:a=1[vout][aout]");
+        }
+        else
+        {
+            sb.Append($"{concatInputs}concat=n={segments.Count}:v=1:a=0[vout]");
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Exports either a single trimmed segment (fast copy or re-encode) or multiple kept NLE segments
+    /// cleanly stitched together (removing deleted middle sections frame-accurately).
+    /// </summary>
+    public static async Task<MediaProcessResult> ExportEditedVideoAsync(
+        string verifiedFfmpegPath,
+        string inputPath,
+        IReadOnlyList<VideoClipSegment> segments,
+        bool hasAudio,
+        bool fastStreamCopy,
+        string outputPath,
+        IProgress<double>? progress = null,
+        CancellationToken ct = default)
+    {
+        var valid = segments
+            .Where(s => s.End - s.Start >= 0.15)
+            .OrderBy(s => s.Start)
+            .ToList();
+
+        if (valid.Count == 0)
+            return new MediaProcessResult(false, null, 0, 0, "NO_SEGMENTS");
+
+        if (valid.Count == 1)
+        {
+            return await TrimVideoAsync(
+                verifiedFfmpegPath, inputPath, valid[0].Start, valid[0].End,
+                fastStreamCopy, outputPath, progress, ct);
+        }
+
+        if (!File.Exists(inputPath))
+            return new MediaProcessResult(false, null, 0, 0, "FILE_NOT_FOUND");
+
+        long origBytes = new FileInfo(inputPath).Length;
+        double totalDuration = Math.Max(0.2, valid.Sum(s => s.Duration));
+        string ext = Path.GetExtension(outputPath).ToLowerInvariant();
+        bool isGif = ext == ".gif";
+        bool isWebm = ext == ".webm";
+
+        try
+        {
+            string? outDir = Path.GetDirectoryName(outputPath);
+            if (!string.IsNullOrEmpty(outDir))
+                Directory.CreateDirectory(outDir);
+
+            string filterComplex = BuildMultiSegmentFilterComplex(valid, hasAudio, isGif);
+            var args = new List<string>
+            {
+                "-y", "-hide_banner", "-loglevel", "info",
+                "-i", inputPath,
+                "-filter_complex", filterComplex,
+                "-map", "[vout]"
+            };
+
+            if (isGif)
+            {
+                args.AddRange(["-loop", "0", outputPath]);
+            }
+            else if (isWebm)
+            {
+                if (hasAudio) args.AddRange(["-map", "[aout]"]);
+                args.AddRange(["-c:v", "libvpx", "-b:v", "4M", "-crf", "20", "-deadline", "realtime", "-cpu-used", "5"]);
+                if (hasAudio) args.AddRange(["-c:a", "libopus", "-b:a", "192k"]);
+                args.Add(outputPath);
+            }
+            else
+            {
+                if (hasAudio) args.AddRange(["-map", "[aout]"]);
+                args.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]);
+                if (hasAudio) args.AddRange(["-c:a", "aac", "-b:a", "192k"]);
+                args.AddRange(["-movflags", "+faststart", outputPath]);
+            }
+
+            await RunFfmpegWithProgressAsync(verifiedFfmpegPath, args, totalDuration, progress, ct);
 
             if (!File.Exists(outputPath) || new FileInfo(outputPath).Length < 128)
                 return new MediaProcessResult(false, null, origBytes, 0, "OUTPUT_EMPTY");

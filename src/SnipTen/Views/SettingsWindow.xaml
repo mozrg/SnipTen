@@ -474,24 +474,62 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Toast Auto-Close Timer Duration -->
+                            <!-- Toast Auto-Close Timer Duration (custom seconds; 0 = disable notifications) -->
                             <Border Style="{StaticResource SettingsCardStyle}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="155"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                                         <TextBlock Text="{DynamicResource SettingsToastDuration}" Style="{StaticResource RowTitleStyle}"/>
-                                        <TextBlock Text="{DynamicResource SettingsToastDurationDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        <TextBlock x:Name="TxtToastDurationStatus" Text="{DynamicResource SettingsToastDurationDesc}" Style="{StaticResource RowDescStyle}"/>
                                     </StackPanel>
-                                    <ComboBox x:Name="ComboToastDuration" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}"
-                                              VerticalAlignment="Center" SelectionChanged="SettingsControl_Changed">
-                                        <ComboBoxItem Content="{DynamicResource ToastSec3}" Tag="3"/>
-                                        <ComboBoxItem Content="{DynamicResource ToastSec5}" Tag="5"/>
-                                        <ComboBoxItem Content="{DynamicResource ToastSec8}" Tag="8"/>
-                                        <ComboBoxItem Content="{DynamicResource ToastSec10}" Tag="10"/>
-                                    </ComboBox>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="BtnToastDec"
+                                                Style="{StaticResource FluentButtonStyle}"
+                                                Width="30" Height="32" Padding="0"
+                                                Content="−"
+                                                FontSize="15"
+                                                Click="BtnToastDec_Click"/>
+                                        <Border Background="{DynamicResource ControlFillBrush}"
+                                                BorderBrush="{DynamicResource BorderStrongBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Height="32"
+                                                Margin="5,0"
+                                                Padding="6,0">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBox x:Name="TxtToastDuration"
+                                                         Width="42"
+                                                         MaxLength="3"
+                                                         Background="Transparent"
+                                                         BorderThickness="0"
+                                                         Foreground="{DynamicResource TextPrimaryBrush}"
+                                                         CaretBrush="{DynamicResource AccentBrush}"
+                                                         FontFamily="Consolas"
+                                                         FontSize="13.5"
+                                                         FontWeight="SemiBold"
+                                                         TextAlignment="Center"
+                                                         VerticalAlignment="Center"
+                                                         PreviewTextInput="TxtToastDuration_PreviewTextInput"
+                                                         TextChanged="TxtToastDuration_TextChanged"
+                                                         LostFocus="TxtToastDuration_LostFocus"/>
+                                                <TextBlock x:Name="TxtToastDurationUnit"
+                                                           Text="{DynamicResource CountdownSec}"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           FontSize="12"
+                                                           VerticalAlignment="Center"
+                                                           Margin="2,0,3,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Button x:Name="BtnToastInc"
+                                                Style="{StaticResource FluentButtonStyle}"
+                                                Width="30" Height="32" Padding="0"
+                                                Content="+"
+                                                FontSize="15"
+                                                Click="BtnToastInc_Click"/>
+                                    </StackPanel>
                                 </Grid>
                             </Border>
 

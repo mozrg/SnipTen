@@ -23,6 +23,7 @@ public partial class VideoTrimWindow : Window
     private int _videoHeight;
     private bool _hasAudio;
     private bool _isPlaying;
+    private int _playingSegmentIndex = -1;
     private bool _userMuted;
     private bool _busy;
 
@@ -50,11 +51,12 @@ public partial class VideoTrimWindow : Window
         {
             if (_isPlaying) PausePlayback();
         };
-        Timeline.TrimRangeChanged += (_, _) => UpdateReadouts();
+        Timeline.SegmentsChanged += UpdateReadouts;
         Timeline.SeekRequested += sec =>
         {
             TxtCurrentTime.Text = FormatSec(sec);
             _player.RequestSeekFrame(sec);
+            UpdateToolbarButtonStates();
         };
 
         Loaded += OnLoaded;
@@ -101,7 +103,6 @@ public partial class VideoTrimWindow : Window
         double dur = info.DurationSeconds > 0.2 ? info.DurationSeconds : 5.0;
         InitializeDuration(dur);
 
-        // Initialize universal HD FFmpeg video player (no legacy Windows Media Player required!)
         var frameBmp = _player.Initialize(ffmpegPath, _videoPath, _videoWidth, _videoHeight, _durationSeconds, _hasAudio);
         _player.SetMuted(_userMuted);
         VideoPreviewImage.Source = frameBmp;
@@ -110,8 +111,8 @@ public partial class VideoTrimWindow : Window
         Timeline.CurrentTime = firstFrameSec;
         TxtCurrentTime.Text = FormatSec(firstFrameSec);
         _player.RequestSeekFrame(firstFrameSec);
+        UpdateToolbarButtonStates();
 
-        // Extract lightweight filmstrip thumbnails for the NLE timeline track in the background
         _ = Task.Run(async () =>
         {
             var thumbs = await MediaCompressionService.ExtractTimelineThumbnailsAsync(ffmpegPath, _videoPath, dur, frameCount: 14, ct);
@@ -139,8 +140,6 @@ public partial class VideoTrimWindow : Window
     {
         _durationSeconds = Math.Max(0.4, seconds);
         Timeline.Duration = _durationSeconds;
-        Timeline.StartTime = 0;
-        Timeline.EndTime = _durationSeconds;
         TxtTotalTime.Text = FormatSec(_durationSeconds);
         UpdateReadouts();
     }
@@ -148,21 +147,44 @@ public partial class VideoTrimWindow : Window
     private void OnPlayerPositionChanged(double currentSec)
     {
         if (!_isPlaying) return;
-        if (currentSec >= Timeline.EndTime - 0.03)
-        {
-            PausePlayback();
-            SeekTo(Timeline.StartTime);
-            return;
-        }
-
         Timeline.CurrentTime = Math.Clamp(currentSec, 0, _durationSeconds);
         TxtCurrentTime.Text = FormatSec(currentSec);
+
+        if (_playingSegmentIndex >= 0 && _playingSegmentIndex < Timeline.Segments.Count)
+        {
+            var curSeg = Timeline.Segments[_playingSegmentIndex];
+            if (currentSec >= curSeg.End - 0.03)
+            {
+                AdvanceToNextKeptSegmentOrStop();
+            }
+        }
     }
 
     private void OnPlayerPlaybackEnded()
     {
-        SetPlayingVisual(false);
-        SeekTo(Timeline.StartTime);
+        if (!_isPlaying) return;
+        AdvanceToNextKeptSegmentOrStop();
+    }
+
+    private void AdvanceToNextKeptSegmentOrStop()
+    {
+        int nextIdx = _playingSegmentIndex + 1;
+        if (nextIdx >= 0 && nextIdx < Timeline.Segments.Count)
+        {
+            // Seamlessly jump over deleted cut-out gaps straight into the next kept segment!
+            _playingSegmentIndex = nextIdx;
+            var seg = Timeline.Segments[nextIdx];
+            Timeline.CurrentTime = seg.Start;
+            TxtCurrentTime.Text = FormatSec(seg.Start);
+            _player.SetMuted(_userMuted);
+            _player.Play(seg.Start, seg.End);
+            return;
+        }
+
+        _playingSegmentIndex = -1;
+        PausePlayback();
+        if (Timeline.Segments.Count > 0)
+            SeekTo(Timeline.Segments[0].Start);
     }
 
     private void SeekTo(double seconds)
@@ -171,33 +193,39 @@ public partial class VideoTrimWindow : Window
         Timeline.CurrentTime = clamped;
         TxtCurrentTime.Text = FormatSec(clamped);
         _player.RequestSeekFrame(clamped);
+        UpdateToolbarButtonStates();
     }
 
     private void TogglePlayPause()
     {
-        if (_busy) return;
+        if (_busy || Timeline.Segments.Count == 0) return;
         if (_isPlaying)
         {
             PausePlayback();
         }
         else
         {
-            double startFrom = Timeline.CurrentTime;
-            if (startFrom < Timeline.StartTime || startFrom >= Timeline.EndTime - 0.08)
-            {
-                startFrom = Timeline.StartTime;
-                Timeline.CurrentTime = startFrom;
-                TxtCurrentTime.Text = FormatSec(startFrom);
-            }
+            int segIdx = Timeline.FindPlaybackSegmentIndex(Timeline.CurrentTime);
+            if (segIdx < 0)
+                segIdx = 0;
 
+            var seg = Timeline.Segments[segIdx];
+            double startFrom = Math.Clamp(Timeline.CurrentTime, seg.Start, seg.End);
+            if (startFrom >= seg.End - 0.08)
+                startFrom = seg.Start;
+
+            _playingSegmentIndex = segIdx;
+            Timeline.CurrentTime = startFrom;
+            TxtCurrentTime.Text = FormatSec(startFrom);
             SetPlayingVisual(true);
             _player.SetMuted(_userMuted);
-            _player.Play(startFrom, Timeline.EndTime);
+            _player.Play(startFrom, seg.End);
         }
     }
 
     private void PausePlayback()
     {
+        _playingSegmentIndex = -1;
         _player.Stop();
         SetPlayingVisual(false);
     }
@@ -226,16 +254,46 @@ public partial class VideoTrimWindow : Window
         SeekTo(Timeline.CurrentTime + 0.1);
     }
 
+    private void BtnSplit_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        if (_isPlaying) PausePlayback();
+        Timeline.SplitAtCurrentTime();
+    }
+
+    private void BtnDeleteSegment_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        if (_isPlaying) PausePlayback();
+        Timeline.DeleteSelectedSegment();
+    }
+
     private void BtnSetStartHere_Click(object sender, RoutedEventArgs e)
     {
-        Timeline.StartTime = Math.Min(Timeline.CurrentTime, Math.Max(0, Timeline.EndTime - 0.2));
-        UpdateReadouts();
+        if (_busy) return;
+        if (_isPlaying) PausePlayback();
+        Timeline.TrimSelectedStartTo(Timeline.CurrentTime);
     }
 
     private void BtnSetEndHere_Click(object sender, RoutedEventArgs e)
     {
-        Timeline.EndTime = Math.Max(Timeline.CurrentTime, Math.Min(_durationSeconds, Timeline.StartTime + 0.2));
-        UpdateReadouts();
+        if (_busy) return;
+        if (_isPlaying) PausePlayback();
+        Timeline.TrimSelectedEndTo(Timeline.CurrentTime);
+    }
+
+    private void BtnUndoCut_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        if (_isPlaying) PausePlayback();
+        Timeline.UndoEdit();
+    }
+
+    private void BtnResetCuts_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        if (_isPlaying) PausePlayback();
+        Timeline.ResetAllCuts();
     }
 
     private void BtnMute_Click(object sender, RoutedEventArgs e)
@@ -250,9 +308,39 @@ public partial class VideoTrimWindow : Window
     private void UpdateReadouts()
     {
         if (TxtTrimRange == null || TxtClipDuration == null) return;
-        TxtTrimRange.Text = $"{FormatSec(Timeline.StartTime)} — {FormatSec(Timeline.EndTime)}";
-        double clipLen = Math.Max(0.2, Timeline.EndTime - Timeline.StartTime);
-        TxtClipDuration.Text = FormatSec(clipLen);
+
+        int segCount = Timeline.Segments.Count;
+        if (segCount == 1)
+        {
+            var s = Timeline.Segments[0];
+            TxtTrimRange.Text = $"{FormatSec(s.Start)} — {FormatSec(s.End)}";
+        }
+        else
+        {
+            TxtTrimRange.Text = string.Format(_loc["VideoTrimClipsCount"], segCount);
+        }
+
+        double totalKept = Math.Max(0.2, Timeline.TotalKeptDuration);
+        TxtClipDuration.Text = FormatSec(totalKept);
+
+        // Multi-segment stitch always uses frame-accurate filter_complex so there are zero keyframe glitches
+        if (ChkFastCopy != null)
+        {
+            bool singleSeg = segCount == 1;
+            ChkFastCopy.IsEnabled = singleSeg;
+            ChkFastCopy.Opacity = singleSeg ? 1.0 : 0.45;
+        }
+
+        UpdateToolbarButtonStates();
+    }
+
+    private void UpdateToolbarButtonStates()
+    {
+        if (BtnSplit == null) return;
+        BtnSplit.IsEnabled = !_busy && Timeline.CanSplitAtCurrentTime();
+        BtnDeleteSegment.IsEnabled = !_busy && Timeline.CanDeleteSelected;
+        BtnUndoCut.IsEnabled = !_busy && Timeline.CanUndo;
+        BtnResetCuts.IsEnabled = !_busy && Timeline.HasCustomEdits;
     }
 
     private async void BtnTrimSave_Click(object sender, RoutedEventArgs e)
@@ -269,18 +357,19 @@ public partial class VideoTrimWindow : Window
         _busy = true;
         BtnTrimSave.IsEnabled = false;
         BtnCompress.IsEnabled = false;
+        UpdateToolbarButtonStates();
         ProgressPanel.Visibility = Visibility.Visible;
         StatusText.Text = _loc["VideoTrimWorking"];
         ProgressFill.Width = 0;
 
         bool overwrite = ChkOverwrite.IsChecked == true;
         bool fastCopy = ChkFastCopy.IsChecked == true;
-        double start = Timeline.StartTime;
-        double end = Timeline.EndTime;
+        var segmentsSnapshot = Timeline.Segments.ToList();
+        double finalDur = Math.Max(0.2, segmentsSnapshot.Sum(s => s.Duration));
 
         string targetOut = overwrite
             ? Path.Combine(Path.GetDirectoryName(_videoPath)!, $".trim_tmp_{Guid.NewGuid():N}{Path.GetExtension(_videoPath)}")
-            : MediaCompressionService.GenerateDerivedOutputPath(_videoPath, "trimmed");
+            : MediaCompressionService.GenerateDerivedOutputPath(_videoPath, "edited");
 
         _trimCts?.Cancel();
         _trimCts = new CancellationTokenSource();
@@ -288,12 +377,12 @@ public partial class VideoTrimWindow : Window
         {
             var progress = new Progress<double>(pct =>
             {
-                double trackW = Math.Max(40, ProgressTrack.ActualWidth > 0 ? ProgressTrack.ActualWidth : 740);
+                double trackW = Math.Max(40, ProgressTrack.ActualWidth > 0 ? ProgressTrack.ActualWidth : 760);
                 ProgressFill.Width = trackW * (pct / 100.0);
             });
 
-            var res = await MediaCompressionService.TrimVideoAsync(
-                ffmpegPath, _videoPath, start, end, fastCopy, targetOut, progress, _trimCts.Token);
+            var res = await MediaCompressionService.ExportEditedVideoAsync(
+                ffmpegPath, _videoPath, segmentsSnapshot, _hasAudio, fastCopy, targetOut, progress, _trimCts.Token);
 
             if (res.Success && !string.IsNullOrWhiteSpace(res.OutputPath))
             {
@@ -316,7 +405,7 @@ public partial class VideoTrimWindow : Window
                 catch { }
 
                 StatusText.Text = $"✓ {_loc["VideoTrimDone"]}: {Path.GetFileName(finalPath)} ({new FileInfo(finalPath).Length / (1024.0 * 1024.0):0.00} MB)";
-                _onVideoTrimmed?.Invoke(finalPath, TimeSpan.FromSeconds(Math.Max(0.2, end - start)));
+                _onVideoTrimmed?.Invoke(finalPath, TimeSpan.FromSeconds(finalDur));
                 UpdateFileBadge();
                 await LoadMediaAndFilmstripAsync();
             }
@@ -330,6 +419,7 @@ public partial class VideoTrimWindow : Window
             _busy = false;
             BtnTrimSave.IsEnabled = true;
             BtnCompress.IsEnabled = true;
+            UpdateToolbarButtonStates();
         }
     }
 
@@ -351,11 +441,35 @@ public partial class VideoTrimWindow : Window
     {
         if (_busy) return;
 
+        bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+
+        if (ctrl && e.Key == Key.Z)
+        {
+            BtnUndoCut_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (ctrl && e.Key == Key.B)
+        {
+            BtnSplit_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.Space:
                 TogglePlayPause();
+                e.Handled = true;
+                break;
+            case Key.S when !ctrl:
+                BtnSplit_Click(this, new RoutedEventArgs());
+                e.Handled = true;
+                break;
+            case Key.Delete:
+            case Key.Back:
+                BtnDeleteSegment_Click(this, new RoutedEventArgs());
                 e.Handled = true;
                 break;
             case Key.I:

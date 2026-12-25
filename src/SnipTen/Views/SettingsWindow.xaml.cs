@@ -209,6 +209,7 @@ public partial class SettingsWindow : Window
         PopulateWindowTargets();
         PopulateMicrophoneDevices();
         UpdateVideoAddonUi();
+        UpdateToastDurationFeedback();
     }
 
     private void UpdateVideoAddonUi()
@@ -527,7 +528,8 @@ public partial class SettingsWindow : Window
             ToggleAutoRedactPii.IsChecked = _settings.AutoRedactPersonalDataEnabled;
             ToggleLoupe.IsChecked = _settings.ShowMagnifierLoupe;
             SelectComboByTag(ComboPostCapture, _settings.PostCaptureBehavior.ToString());
-            SelectComboByTag(ComboToastDuration, _settings.ToastDurationSeconds.ToString());
+            TxtToastDuration.Text = _settings.ToastDurationSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            UpdateToastDurationFeedback();
             ToggleHideWindow.IsChecked = _settings.HideWindowDuringCapture;
 
             ToggleAutoCopy.IsChecked = _settings.AutoCopyToClipboard;
@@ -729,8 +731,6 @@ public partial class SettingsWindow : Window
         _settings.ShowMagnifierLoupe = ToggleLoupe.IsChecked == true;
         if (Enum.TryParse<PostCaptureBehavior>(GetSelectedTag(ComboPostCapture), out var postCap))
             _settings.PostCaptureBehavior = postCap;
-        if (int.TryParse(GetSelectedTag(ComboToastDuration), out int toastSec))
-            _settings.ToastDurationSeconds = toastSec;
         _settings.HideWindowDuringCapture = ToggleHideWindow.IsChecked == true;
 
         _settings.AutoCopyToClipboard = ToggleAutoCopy.IsChecked == true;
@@ -783,6 +783,88 @@ public partial class SettingsWindow : Window
         UpdateVideoAudioGroupState();
 
         _onSettingsChanged();
+    }
+
+    private void UpdateToastDurationFeedback()
+    {
+        if (TxtToastDurationStatus == null || BtnToastDec == null || BtnToastInc == null) return;
+        int sec = _settings.ToastDurationSeconds;
+        BtnToastDec.IsEnabled = sec > 0;
+        BtnToastInc.IsEnabled = sec < 120;
+
+        if (sec <= 0)
+        {
+            TxtToastDurationStatus.Text = _loc["SettingsToastDisabledDesc"];
+            if (TryFindResource("AccentBrush") is System.Windows.Media.Brush ab)
+                TxtToastDurationStatus.Foreground = ab;
+        }
+        else
+        {
+            TxtToastDurationStatus.Text = _loc["SettingsToastDurationDesc"];
+            if (TryFindResource("TextSecondaryBrush") is System.Windows.Media.Brush sb)
+                TxtToastDurationStatus.Foreground = sb;
+        }
+    }
+
+    private void SetToastDuration(int value)
+    {
+        int clamped = Math.Clamp(value, 0, 120);
+        _settings.ToastDurationSeconds = clamped;
+        _isLoading = true;
+        try
+        {
+            TxtToastDuration.Text = clamped.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+        UpdateToastDurationFeedback();
+        _onSettingsChanged();
+    }
+
+    private void BtnToastDec_Click(object sender, RoutedEventArgs e) => SetToastDuration(_settings.ToastDurationSeconds - 1);
+    private void BtnToastInc_Click(object sender, RoutedEventArgs e) => SetToastDuration(_settings.ToastDurationSeconds + 1);
+
+    private void TxtToastDuration_PreviewTextInput(object sender, TextCompositionEventArgs e)
+    {
+        e.Handled = e.Text.Any(c => !char.IsDigit(c));
+    }
+
+    private void TxtToastDuration_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isLoading) return;
+        string digits = new(TxtToastDuration.Text.Where(char.IsDigit).ToArray());
+        if (digits != TxtToastDuration.Text)
+        {
+            _isLoading = true;
+            TxtToastDuration.Text = digits;
+            TxtToastDuration.CaretIndex = digits.Length;
+            _isLoading = false;
+        }
+
+        if (int.TryParse(digits, out int val))
+        {
+            int clamped = Math.Clamp(val, 0, 120);
+            _settings.ToastDurationSeconds = clamped;
+            if (clamped != val)
+            {
+                _isLoading = true;
+                TxtToastDuration.Text = clamped.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                TxtToastDuration.CaretIndex = TxtToastDuration.Text.Length;
+                _isLoading = false;
+            }
+            UpdateToastDurationFeedback();
+            _onSettingsChanged();
+        }
+    }
+
+    private void TxtToastDuration_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(TxtToastDuration.Text) || !int.TryParse(TxtToastDuration.Text, out int val))
+            SetToastDuration(0);
+        else
+            SetToastDuration(val);
     }
 
     private void UpdateAutoSaveFolderState()

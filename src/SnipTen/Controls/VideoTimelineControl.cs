@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using SnipTen.Services;
 using MediaColor = System.Windows.Media.Color;
 using MediaPen = System.Windows.Media.Pen;
 using WpfBrushes = System.Windows.Media.Brushes;
@@ -15,9 +16,12 @@ using WpfRect = System.Windows.Rect;
 namespace SnipTen.Controls;
 
 /// <summary>
-/// Non-linear video editor (NLE) timeline control with a calibrated time ruler,
-/// filmstrip thumbnail track, draggable In/Out trim brackets, dimmed cut-off zones,
-/// draggable range sliding, live playhead scrubbing, and floating handle timecodes.
+/// Non-linear video editor (NLE) multi-segment timeline control:
+/// - Calibrated timecode ruler + live playhead scrubbing
+/// - Filmstrip thumbnail track across full video duration
+/// - Razor Split at playhead (slice into multiple clips) + Delete segment (cut out middle sections!)
+/// - Independent left/right edge trim handles + range sliding on ANY kept clip segment
+/// - Undo stack + Reset all cuts + darkened diagonal hatch over deleted gaps
 /// </summary>
 public sealed class VideoTimelineControl : FrameworkElement
 {
@@ -25,29 +29,33 @@ public sealed class VideoTimelineControl : FrameworkElement
     {
         None,
         Playhead,
-        TrimIn,
-        TrimOut,
-        MoveRange
+        TrimSegStart,
+        TrimSegEnd,
+        MoveSegment
     }
 
     private const double HorizontalPad = 14.0;
     private const double RulerHeight = 24.0;
     private const double TrackTop = 28.0;
-    private const double TrackHeight = 64.0;
-    private const double HandleWidth = 14.0;
+    private const double TrackHeight = 68.0;
+    private const double HandleWidth = 12.0;
     private const double MinClipSeconds = 0.2;
 
     private double _duration = 10.0;
-    private double _startTime = 0.0;
-    private double _endTime = 10.0;
     private double _currentTime = 0.0;
     private IReadOnlyList<BitmapSource> _thumbnails = [];
 
+    private readonly List<VideoClipSegment> _segments = [new(0.0, 10.0)];
+    private readonly Stack<List<VideoClipSegment>> _undoStack = new();
+    private int _selectedIndex;
+
     private DragMode _dragMode = DragMode.None;
     private DragMode _hoverMode = DragMode.None;
+    private int _dragSegIndex = -1;
+    private int _hoverSegIndex = -1;
     private double _dragAnchorTime;
-    private double _dragOrigStart;
-    private double _dragOrigEnd;
+    private VideoClipSegment _dragOrigSeg = new(0, 10);
+    private List<VideoClipSegment>? _preDragSnapshot;
 
     public double Duration
     {
@@ -55,30 +63,13 @@ public sealed class VideoTimelineControl : FrameworkElement
         set
         {
             _duration = Math.Max(0.3, value);
-            _startTime = Math.Clamp(_startTime, 0, Math.Max(0, _duration - MinClipSeconds));
-            _endTime = Math.Clamp(_endTime, _startTime + MinClipSeconds, _duration);
+            _segments.Clear();
+            _segments.Add(new VideoClipSegment(0.0, _duration));
+            _undoStack.Clear();
+            _selectedIndex = 0;
             _currentTime = Math.Clamp(_currentTime, 0, _duration);
             InvalidateVisual();
-        }
-    }
-
-    public double StartTime
-    {
-        get => _startTime;
-        set
-        {
-            _startTime = Math.Clamp(value, 0, Math.Max(0, _endTime - MinClipSeconds));
-            InvalidateVisual();
-        }
-    }
-
-    public double EndTime
-    {
-        get => _endTime;
-        set
-        {
-            _endTime = Math.Clamp(value, Math.Min(_duration, _startTime + MinClipSeconds), _duration);
-            InvalidateVisual();
+            SegmentsChanged?.Invoke();
         }
     }
 
@@ -92,6 +83,27 @@ public sealed class VideoTimelineControl : FrameworkElement
         }
     }
 
+    public IReadOnlyList<VideoClipSegment> Segments => _segments;
+    public int SelectedSegmentIndex => Math.Clamp(_selectedIndex, 0, Math.Max(0, _segments.Count - 1));
+    public VideoClipSegment SelectedSegment => _segments[SelectedSegmentIndex];
+    public double TotalKeptDuration => _segments.Sum(s => s.Duration);
+    public bool CanUndo => _undoStack.Count > 0;
+    public bool CanDeleteSelected => _segments.Count > 1;
+    public bool HasCustomEdits => _segments.Count > 1
+        || (_segments.Count == 1 && (_segments[0].Start > 0.05 || _segments[0].End < _duration - 0.05));
+
+    public double StartTime
+    {
+        get => _segments.Count > 0 ? _segments[0].Start : 0;
+        set => TrimSelectedStartTo(value);
+    }
+
+    public double EndTime
+    {
+        get => _segments.Count > 0 ? _segments[^1].End : _duration;
+        set => TrimSelectedEndTo(value);
+    }
+
     public IReadOnlyList<BitmapSource> Thumbnails
     {
         get => _thumbnails;
@@ -102,7 +114,7 @@ public sealed class VideoTimelineControl : FrameworkElement
         }
     }
 
-    public event Action<double, double>? TrimRangeChanged;
+    public event Action? SegmentsChanged;
     public event Action<double>? SeekRequested;
     public event Action? InteractionStarted;
 
@@ -112,6 +124,149 @@ public sealed class VideoTimelineControl : FrameworkElement
         SnapsToDevicePixels = true;
         UseLayoutRounding = true;
         ClipToBounds = false;
+    }
+
+    public bool CanSplitAtCurrentTime()
+    {
+        return FindSegmentContaining(_currentTime, margin: MinClipSeconds) >= 0;
+    }
+
+    /// <summary>
+    /// Razor tool: splits the kept clip segment under the playhead into two independent editable clips.
+    /// </summary>
+    public bool SplitAtCurrentTime()
+    {
+        int idx = FindSegmentContaining(_currentTime, margin: MinClipSeconds);
+        if (idx < 0) return false;
+
+        PushUndoSnapshot();
+        var seg = _segments[idx];
+        var left = new VideoClipSegment(seg.Start, _currentTime);
+        var right = new VideoClipSegment(_currentTime, seg.End);
+        _segments[idx] = left;
+        _segments.Insert(idx + 1, right);
+        _selectedIndex = idx + 1;
+
+        InvalidateVisual();
+        SegmentsChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>
+    /// Deletes the currently selected clip segment (creating a cut-out gap in the final video).
+    /// </summary>
+    public bool DeleteSelectedSegment()
+    {
+        if (_segments.Count <= 1) return false;
+        int idx = SelectedSegmentIndex;
+
+        PushUndoSnapshot();
+        _segments.RemoveAt(idx);
+        _selectedIndex = Math.Clamp(idx, 0, _segments.Count - 1);
+
+        // If playhead fell inside the deleted gap, move it cleanly to the next (or previous) kept clip
+        if (FindSegmentContaining(_currentTime, margin: 0) < 0)
+        {
+            _currentTime = _segments[_selectedIndex].Start;
+            SeekRequested?.Invoke(_currentTime);
+        }
+
+        InvalidateVisual();
+        SegmentsChanged?.Invoke();
+        return true;
+    }
+
+    public void TrimSelectedStartTo(double time)
+    {
+        if (_segments.Count == 0) return;
+        int idx = FindSegmentContaining(time, 0);
+        if (idx < 0) idx = SelectedSegmentIndex;
+
+        double minStart = idx > 0 ? _segments[idx - 1].End : 0.0;
+        double maxStart = _segments[idx].End - MinClipSeconds;
+        double next = Math.Clamp(time, minStart, maxStart);
+        if (Math.Abs(next - _segments[idx].Start) < 0.005) return;
+
+        PushUndoSnapshot();
+        _segments[idx] = _segments[idx] with { Start = next };
+        _selectedIndex = idx;
+        InvalidateVisual();
+        SegmentsChanged?.Invoke();
+    }
+
+    public void TrimSelectedEndTo(double time)
+    {
+        if (_segments.Count == 0) return;
+        int idx = FindSegmentContaining(time, 0);
+        if (idx < 0) idx = SelectedSegmentIndex;
+
+        double minEnd = _segments[idx].Start + MinClipSeconds;
+        double maxEnd = idx < _segments.Count - 1 ? _segments[idx + 1].Start : _duration;
+        double next = Math.Clamp(time, minEnd, maxEnd);
+        if (Math.Abs(next - _segments[idx].End) < 0.005) return;
+
+        PushUndoSnapshot();
+        _segments[idx] = _segments[idx] with { End = next };
+        _selectedIndex = idx;
+        InvalidateVisual();
+        SegmentsChanged?.Invoke();
+    }
+
+    public bool UndoEdit()
+    {
+        if (_undoStack.Count == 0) return false;
+        var prev = _undoStack.Pop();
+        _segments.Clear();
+        _segments.AddRange(prev);
+        _selectedIndex = Math.Clamp(_selectedIndex, 0, _segments.Count - 1);
+        InvalidateVisual();
+        SegmentsChanged?.Invoke();
+        return true;
+    }
+
+    public void ResetAllCuts()
+    {
+        if (!HasCustomEdits) return;
+        PushUndoSnapshot();
+        _segments.Clear();
+        _segments.Add(new VideoClipSegment(0.0, _duration));
+        _selectedIndex = 0;
+        InvalidateVisual();
+        SegmentsChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Finds the active kept segment at/after the given timestamp so playback skips deleted middle gaps seamlessly.
+    /// </summary>
+    public int FindPlaybackSegmentIndex(double time)
+    {
+        for (int i = 0; i < _segments.Count; i++)
+        {
+            if (time <= _segments[i].End - 0.04)
+                return i;
+        }
+        return -1;
+    }
+
+    private int FindSegmentContaining(double time, double margin)
+    {
+        for (int i = 0; i < _segments.Count; i++)
+        {
+            if (time >= _segments[i].Start + margin && time <= _segments[i].End - margin)
+                return i;
+        }
+        return -1;
+    }
+
+    private void PushUndoSnapshot(List<VideoClipSegment>? custom = null)
+    {
+        _undoStack.Push(custom ?? [.. _segments]);
+        if (_undoStack.Count > 30)
+        {
+            var keep = _undoStack.Take(30).Reverse().ToList();
+            _undoStack.Clear();
+            foreach (var s in keep) _undoStack.Push(s);
+        }
     }
 
     private double TrackLeft => HorizontalPad;
@@ -128,58 +283,83 @@ public sealed class VideoTimelineControl : FrameworkElement
     private double XToTime(double x)
     {
         if (TrackWidth <= 1.0) return 0;
-        double frac = Math.Clamp((x - TrackLeft) / TrackWidth, 0.0, 1.0);
-        return frac * _duration;
+        return Math.Clamp((x - TrackLeft) / TrackWidth, 0.0, 1.0) * _duration;
     }
 
-    private DragMode HitTest(WpfPoint pt)
+    private (DragMode Mode, int SegIndex) HitTest(WpfPoint pt)
     {
-        double inX = TimeToX(_startTime);
-        double outX = TimeToX(_endTime);
         double playX = TimeToX(_currentTime);
 
         // Priority 1: Playhead cap in the ruler
         if (pt.Y <= TrackTop + 2 && Math.Abs(pt.X - playX) <= 11)
-            return DragMode.Playhead;
+            return (DragMode.Playhead, -1);
 
-        // Priority 2: In & Out chunky NLE trim handles
+        // Priority 2: Segment trim handles (check selected segment first, then all others)
         if (pt.Y >= TrackTop - 4 && pt.Y <= TrackBottom + 4)
         {
-            var inRect = new WpfRect(inX - HandleWidth, TrackTop - 3, HandleWidth + 4, TrackHeight + 6);
-            var outRect = new WpfRect(outX - 4, TrackTop - 3, HandleWidth + 4, TrackHeight + 6);
-            bool hitIn = inRect.Contains(pt);
-            bool hitOut = outRect.Contains(pt);
+            var order = Enumerable.Range(0, _segments.Count)
+                .OrderByDescending(i => i == _selectedIndex);
 
-            if (hitIn && hitOut)
-                return Math.Abs(pt.X - inX) <= Math.Abs(pt.X - outX) ? DragMode.TrimIn : DragMode.TrimOut;
-            if (hitIn) return DragMode.TrimIn;
-            if (hitOut) return DragMode.TrimOut;
+            foreach (int i in order)
+            {
+                var seg = _segments[i];
+                double sx = TimeToX(seg.Start);
+                double ex = TimeToX(seg.End);
 
-            // Grabbing the top or bottom accent rail slides the entire trimmed selection window!
-            bool onRail = pt.X > inX + 4 && pt.X < outX - 4 &&
-                          (Math.Abs(pt.Y - TrackTop) <= 8 || Math.Abs(pt.Y - TrackBottom) <= 8);
-            if (onRail && (_endTime - _startTime) < _duration - 0.05)
-                return DragMode.MoveRange;
+                // Left trim handle
+                double leftHitMin = i == 0 || seg.Start > _segments[i - 1].End + 0.01 ? sx - HandleWidth : sx - 5;
+                double leftHitMax = sx + 6;
+                // Right trim handle
+                double rightHitMin = ex - 6;
+                double rightHitMax = i == _segments.Count - 1 || seg.End < _segments[i + 1].Start - 0.01 ? ex + HandleWidth : ex + 5;
+
+                bool hitL = pt.X >= leftHitMin && pt.X <= leftHitMax;
+                bool hitR = pt.X >= rightHitMin && pt.X <= rightHitMax;
+
+                if (hitL && hitR)
+                    return (Math.Abs(pt.X - sx) <= Math.Abs(pt.X - ex) ? DragMode.TrimSegStart : DragMode.TrimSegEnd, i);
+                if (hitL) return (DragMode.TrimSegStart, i);
+                if (hitR) return (DragMode.TrimSegEnd, i);
+
+                // Top/bottom rail inside a segment slides that segment within free space
+                bool insideX = pt.X > sx + 6 && pt.X < ex - 6;
+                bool onRail = insideX && (Math.Abs(pt.Y - TrackTop) <= 8 || Math.Abs(pt.Y - TrackBottom) <= 8);
+                if (onRail)
+                {
+                    double minL = i > 0 ? _segments[i - 1].End : 0;
+                    double maxR = i < _segments.Count - 1 ? _segments[i + 1].Start : _duration;
+                    if (maxR - minL > seg.Duration + 0.05)
+                        return (DragMode.MoveSegment, i);
+                }
+            }
         }
 
-        // Priority 3: Clicking anywhere on ruler or track scrubs the playhead immediately
+        // Priority 3: Clicking ruler or track scrubs playhead (and selects clicked kept segment!)
         if (pt.Y >= 0 && pt.Y <= TrackBottom + 6)
-            return DragMode.Playhead;
+        {
+            double t = XToTime(pt.X);
+            int hitSeg = pt.Y >= TrackTop ? FindSegmentContaining(t, 0) : -1;
+            return (DragMode.Playhead, hitSeg);
+        }
 
-        return DragMode.None;
+        return (DragMode.None, -1);
     }
 
     protected override void OnMouseLeftButtonDown(WpfMouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
         var pt = e.GetPosition(this);
-        var mode = HitTest(pt);
+        var (mode, segIdx) = HitTest(pt);
         if (mode == DragMode.None) return;
 
+        if (segIdx >= 0 && segIdx < _segments.Count)
+            _selectedIndex = segIdx;
+
         _dragMode = mode;
+        _dragSegIndex = segIdx >= 0 ? segIdx : SelectedSegmentIndex;
         _dragAnchorTime = XToTime(pt.X);
-        _dragOrigStart = _startTime;
-        _dragOrigEnd = _endTime;
+        _dragOrigSeg = _segments[Math.Clamp(_dragSegIndex, 0, _segments.Count - 1)];
+        _preDragSnapshot = mode != DragMode.Playhead ? [.. _segments] : null;
 
         InteractionStarted?.Invoke();
         CaptureMouse();
@@ -188,10 +368,28 @@ public sealed class VideoTimelineControl : FrameworkElement
         {
             _currentTime = _dragAnchorTime;
             SeekRequested?.Invoke(_currentTime);
+            SegmentsChanged?.Invoke();
         }
 
         InvalidateVisual();
         e.Handled = true;
+    }
+
+    protected override void OnMouseRightButtonUp(WpfMouseButtonEventArgs e)
+    {
+        base.OnMouseRightButtonUp(e);
+        var pt = e.GetPosition(this);
+        if (pt.Y >= TrackTop && pt.Y <= TrackBottom && _segments.Count > 1)
+        {
+            int idx = FindSegmentContaining(XToTime(pt.X), 0);
+            if (idx >= 0)
+            {
+                InteractionStarted?.Invoke();
+                _selectedIndex = idx;
+                DeleteSelectedSegment();
+                e.Handled = true;
+            }
+        }
     }
 
     protected override void OnMouseMove(WpfMouseEventArgs e)
@@ -202,6 +400,9 @@ public sealed class VideoTimelineControl : FrameworkElement
         if (_dragMode != DragMode.None && IsMouseCaptured)
         {
             double t = XToTime(pt.X);
+            int idx = Math.Clamp(_dragSegIndex, 0, _segments.Count - 1);
+            double minBound = idx > 0 ? _segments[idx - 1].End : 0.0;
+            double maxBound = idx < _segments.Count - 1 ? _segments[idx + 1].Start : _duration;
 
             switch (_dragMode)
             {
@@ -210,29 +411,34 @@ public sealed class VideoTimelineControl : FrameworkElement
                     SeekRequested?.Invoke(_currentTime);
                     break;
 
-                case DragMode.TrimIn:
-                    _startTime = Math.Clamp(t, 0, Math.Max(0, _endTime - MinClipSeconds));
-                    _currentTime = _startTime;
-                    TrimRangeChanged?.Invoke(_startTime, _endTime);
+                case DragMode.TrimSegStart:
+                {
+                    double newStart = Math.Clamp(t, minBound, _segments[idx].End - MinClipSeconds);
+                    _segments[idx] = _segments[idx] with { Start = newStart };
+                    _currentTime = newStart;
+                    SegmentsChanged?.Invoke();
                     SeekRequested?.Invoke(_currentTime);
                     break;
+                }
 
-                case DragMode.TrimOut:
-                    _endTime = Math.Clamp(t, Math.Min(_duration, _startTime + MinClipSeconds), _duration);
-                    _currentTime = _endTime;
-                    TrimRangeChanged?.Invoke(_startTime, _endTime);
+                case DragMode.TrimSegEnd:
+                {
+                    double newEnd = Math.Clamp(t, _segments[idx].Start + MinClipSeconds, maxBound);
+                    _segments[idx] = _segments[idx] with { End = newEnd };
+                    _currentTime = newEnd;
+                    SegmentsChanged?.Invoke();
                     SeekRequested?.Invoke(_currentTime);
                     break;
+                }
 
-                case DragMode.MoveRange:
+                case DragMode.MoveSegment:
                 {
                     double dt = t - _dragAnchorTime;
-                    double span = _dragOrigEnd - _dragOrigStart;
-                    double nextStart = Math.Clamp(_dragOrigStart + dt, 0, Math.Max(0, _duration - span));
-                    _startTime = nextStart;
-                    _endTime = nextStart + span;
-                    _currentTime = Math.Clamp(_currentTime, _startTime, _endTime);
-                    TrimRangeChanged?.Invoke(_startTime, _endTime);
+                    double span = _dragOrigSeg.Duration;
+                    double nextStart = Math.Clamp(_dragOrigSeg.Start + dt, minBound, Math.Max(minBound, maxBound - span));
+                    _segments[idx] = new VideoClipSegment(nextStart, nextStart + span);
+                    _currentTime = Math.Clamp(_currentTime, nextStart, nextStart + span);
+                    SegmentsChanged?.Invoke();
                     SeekRequested?.Invoke(_currentTime);
                     break;
                 }
@@ -242,14 +448,15 @@ public sealed class VideoTimelineControl : FrameworkElement
             return;
         }
 
-        var hovered = HitTest(pt);
-        if (hovered != _hoverMode)
+        var (hovered, hIdx) = HitTest(pt);
+        if (hovered != _hoverMode || hIdx != _hoverSegIndex)
         {
             _hoverMode = hovered;
+            _hoverSegIndex = hIdx;
             Cursor = hovered switch
             {
-                DragMode.TrimIn or DragMode.TrimOut => WpfCursors.SizeWE,
-                DragMode.MoveRange => WpfCursors.SizeAll,
+                DragMode.TrimSegStart or DragMode.TrimSegEnd => WpfCursors.SizeWE,
+                DragMode.MoveSegment => WpfCursors.SizeAll,
                 DragMode.Playhead => WpfCursors.Hand,
                 _ => WpfCursors.Arrow
             };
@@ -262,9 +469,18 @@ public sealed class VideoTimelineControl : FrameworkElement
         base.OnMouseLeftButtonUp(e);
         if (_dragMode != DragMode.None)
         {
+            if (_preDragSnapshot != null && _dragSegIndex >= 0 && _dragSegIndex < _segments.Count)
+            {
+                var cur = _segments[_dragSegIndex];
+                if (Math.Abs(cur.Start - _dragOrigSeg.Start) > 0.005 || Math.Abs(cur.End - _dragOrigSeg.End) > 0.005)
+                    PushUndoSnapshot(_preDragSnapshot);
+            }
+
             _dragMode = DragMode.None;
+            _preDragSnapshot = null;
             if (IsMouseCaptured) ReleaseMouseCapture();
             InvalidateVisual();
+            SegmentsChanged?.Invoke();
             e.Handled = true;
         }
     }
@@ -272,9 +488,10 @@ public sealed class VideoTimelineControl : FrameworkElement
     protected override void OnMouseLeave(WpfMouseEventArgs e)
     {
         base.OnMouseLeave(e);
-        if (_dragMode == DragMode.None && _hoverMode != DragMode.None)
+        if (_dragMode == DragMode.None && (_hoverMode != DragMode.None || _hoverSegIndex != -1))
         {
             _hoverMode = DragMode.None;
+            _hoverSegIndex = -1;
             Cursor = WpfCursors.Arrow;
             InvalidateVisual();
         }
@@ -294,7 +511,7 @@ public sealed class VideoTimelineControl : FrameworkElement
         // 1. Calibrated Time Ruler
         DrawTimeRuler(dc, dpi, textSecBrush);
 
-        // 2. Filmstrip Track Background + Rounded Clip
+        // 2. Base Filmstrip Track
         var trackRect = new WpfRect(TrackLeft, TrackTop, TrackWidth, TrackHeight);
         var trackClip = new RectangleGeometry(trackRect, 7, 7);
 
@@ -307,38 +524,165 @@ public sealed class VideoTimelineControl : FrameworkElement
         dc.PushClip(trackClip);
         DrawFilmstrip(dc, trackRect);
 
-        // 3. Dimmed Cut-Off Regions (Left of In, Right of Out)
-        double inX = TimeToX(_startTime);
-        double outX = TimeToX(_endTime);
-        var cutScrim = new SolidColorBrush(MediaColor.FromArgb(0xBA, 0x07, 0x09, 0x0E));
-        cutScrim.Freeze();
-        if (inX > TrackLeft)
-            dc.DrawRectangle(cutScrim, null, new WpfRect(TrackLeft, TrackTop, inX - TrackLeft, TrackHeight));
-        if (outX < TrackRight)
-            dc.DrawRectangle(cutScrim, null, new WpfRect(outX, TrackTop, TrackRight - outX, TrackHeight));
+        // 3. Dimmed + Diagonal-Hatched Cut-Out Gaps (every region NOT in _segments!)
+        DrawDeletedGapMasks(dc);
         dc.Pop();
 
-        // 4. Active Kept-Range NLE Selection Frame + Chunky In/Out Trim Handles
-        DrawSelectionFrameAndHandles(dc, inX, outX, accentBrush);
+        // 4. Kept Segments (subtle border for unselected, bright accent + chunky handles for selected!)
+        DrawKeptSegments(dc, dpi, accentBrush);
 
-        // 5. Playhead Needle + Editorial Cap
+        // 5. Playhead Needle + Editorial Red Cap
         double playX = TimeToX(_currentTime);
         DrawPlayhead(dc, playX);
 
-        // 6. Floating Precision Timecode Pill while actively dragging a handle or playhead
+        // 6. Floating Precision Timecode Pill while dragging
         if (_dragMode != DragMode.None)
         {
+            int idx = Math.Clamp(_dragSegIndex, 0, _segments.Count - 1);
+            var seg = _segments[idx];
             double pillX = _dragMode switch
             {
-                DragMode.TrimIn => inX,
-                DragMode.TrimOut => outX,
-                DragMode.MoveRange => (inX + outX) * 0.5,
+                DragMode.TrimSegStart => TimeToX(seg.Start),
+                DragMode.TrimSegEnd => TimeToX(seg.End),
+                DragMode.MoveSegment => (TimeToX(seg.Start) + TimeToX(seg.End)) * 0.5,
                 _ => playX
             };
-            string pillLabel = _dragMode == DragMode.MoveRange
-                ? $"{FormatShort(_startTime)} — {FormatShort(_endTime)}"
-                : FormatShort(_dragMode == DragMode.TrimIn ? _startTime : _dragMode == DragMode.TrimOut ? _endTime : _currentTime);
+            string pillLabel = _dragMode == DragMode.MoveSegment
+                ? $"{FormatShort(seg.Start)} — {FormatShort(seg.End)}"
+                : FormatShort(_dragMode == DragMode.TrimSegStart ? seg.Start : _dragMode == DragMode.TrimSegEnd ? seg.End : _currentTime);
             DrawFloatingTimePill(dc, dpi, pillX, pillLabel);
+        }
+    }
+
+    private void DrawDeletedGapMasks(DrawingContext dc)
+    {
+        var cutScrim = new SolidColorBrush(MediaColor.FromArgb(0xC6, 0x07, 0x09, 0x0E));
+        cutScrim.Freeze();
+
+        var hatchBrush = BuildDiagonalHatchBrush();
+
+        double cursorX = TrackLeft;
+        foreach (var seg in _segments)
+        {
+            double sx = TimeToX(seg.Start);
+            double ex = TimeToX(seg.End);
+            if (sx - cursorX > 1.0)
+            {
+                var gap = new WpfRect(cursorX, TrackTop, sx - cursorX, TrackHeight);
+                dc.DrawRectangle(cutScrim, null, gap);
+                dc.DrawRectangle(hatchBrush, null, gap);
+            }
+            cursorX = Math.Max(cursorX, ex);
+        }
+
+        if (TrackRight - cursorX > 1.0)
+        {
+            var tail = new WpfRect(cursorX, TrackTop, TrackRight - cursorX, TrackHeight);
+            dc.DrawRectangle(cutScrim, null, tail);
+            dc.DrawRectangle(hatchBrush, null, tail);
+        }
+    }
+
+    private static DrawingBrush BuildDiagonalHatchBrush()
+    {
+        var group = new DrawingGroup();
+        var pen = new MediaPen(new SolidColorBrush(MediaColor.FromArgb(0x22, 0xFF, 0xFF, 0xFF)), 1.0);
+        pen.Freeze();
+        group.Children.Add(new GeometryDrawing(null, pen, new LineGeometry(new WpfPoint(0, 10), new WpfPoint(10, 0))));
+        group.Freeze();
+        var brush = new DrawingBrush(group)
+        {
+            TileMode = TileMode.Tile,
+            Viewport = new WpfRect(0, 0, 10, 10),
+            ViewportUnits = BrushMappingMode.Absolute
+        };
+        brush.Freeze();
+        return brush;
+    }
+
+    private void DrawKeptSegments(DrawingContext dc, double dpi, System.Windows.Media.Brush accentBrush)
+    {
+        var dimBlueBrush = new SolidColorBrush(MediaColor.FromArgb(0x98, 0x60, 0xCD, 0xFF));
+        var selectedTint = new SolidColorBrush(MediaColor.FromArgb(0x16, 0x60, 0xCD, 0xFF));
+        var seamBrush = new SolidColorBrush(MediaColor.FromRgb(0x0B, 0x0D, 0x13));
+        var badgeBg = new SolidColorBrush(MediaColor.FromArgb(0xCC, 0x10, 0x13, 0x1B));
+        dimBlueBrush.Freeze();
+        selectedTint.Freeze();
+        seamBrush.Freeze();
+        badgeBg.Freeze();
+
+        var badgeFont = new Typeface(new System.Windows.Media.FontFamily("Consolas"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+
+        // First draw unselected kept segments, then selected segment on top so its handles win cleanly
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = 0; i < _segments.Count; i++)
+            {
+                bool isSel = i == SelectedSegmentIndex;
+                if ((pass == 0 && isSel) || (pass == 1 && !isSel)) continue;
+
+                var seg = _segments[i];
+                double sx = TimeToX(seg.Start);
+                double ex = TimeToX(seg.End);
+                double w = Math.Max(4, ex - sx);
+
+                if (isSel)
+                    dc.DrawRectangle(selectedTint, null, new WpfRect(sx, TrackTop, w, TrackHeight));
+
+                double railH = isSel ? 3.0 : 2.0;
+                var railBrush = isSel ? accentBrush : dimBlueBrush;
+
+                // Top & bottom selection rails
+                dc.DrawRectangle(railBrush, null, new WpfRect(sx, TrackTop, w, railH));
+                dc.DrawRectangle(railBrush, null, new WpfRect(sx, TrackBottom - railH, w, railH));
+
+                // Vertical edge bars (or crisp cut seam when directly touching adjacent clip)
+                bool flushLeft = i > 0 && Math.Abs(seg.Start - _segments[i - 1].End) < 0.015;
+                bool flushRight = i < _segments.Count - 1 && Math.Abs(seg.End - _segments[i + 1].Start) < 0.015;
+
+                if (isSel)
+                {
+                    bool lActive = (_dragMode == DragMode.TrimSegStart && _dragSegIndex == i) || (_hoverMode == DragMode.TrimSegStart && _hoverSegIndex == i);
+                    bool rActive = (_dragMode == DragMode.TrimSegEnd && _dragSegIndex == i) || (_hoverMode == DragMode.TrimSegEnd && _hoverSegIndex == i);
+
+                    if (flushLeft)
+                    {
+                        dc.DrawRectangle(seamBrush, null, new WpfRect(sx - 1.5, TrackTop, 3, TrackHeight));
+                        dc.DrawRectangle(lActive ? WpfBrushes.White : accentBrush, null, new WpfRect(sx + 1, TrackTop, 4, TrackHeight));
+                    }
+                    else
+                    {
+                        DrawTrimHandle(dc, new WpfRect(sx - HandleWidth, TrackTop, HandleWidth, TrackHeight), isLeft: true, accentBrush, lActive);
+                    }
+
+                    if (flushRight)
+                    {
+                        dc.DrawRectangle(seamBrush, null, new WpfRect(ex - 1.5, TrackTop, 3, TrackHeight));
+                        dc.DrawRectangle(rActive ? WpfBrushes.White : accentBrush, null, new WpfRect(ex - 5, TrackTop, 4, TrackHeight));
+                    }
+                    else
+                    {
+                        DrawTrimHandle(dc, new WpfRect(ex, TrackTop, HandleWidth, TrackHeight), isLeft: false, accentBrush, rActive);
+                    }
+                }
+                else
+                {
+                    dc.DrawRectangle(dimBlueBrush, null, new WpfRect(sx, TrackTop, 2, TrackHeight));
+                    dc.DrawRectangle(dimBlueBrush, null, new WpfRect(ex - 2, TrackTop, 2, TrackHeight));
+                    if (flushRight)
+                        dc.DrawRectangle(seamBrush, null, new WpfRect(ex - 1.5, TrackTop, 3, TrackHeight));
+                }
+
+                // Show clean segment number badge (#1, #2, ...) whenever user has split into 2+ clips
+                if (_segments.Count > 1 && w >= 28)
+                {
+                    var ft = new FormattedText($"#{i + 1}", CultureInfo.InvariantCulture, System.Windows.FlowDirection.LeftToRight,
+                        badgeFont, 10.5, isSel ? accentBrush : WpfBrushes.White, dpi);
+                    var bRect = new WpfRect(sx + 6, TrackTop + 6, ft.Width + 8, ft.Height + 2);
+                    dc.DrawRoundedRectangle(badgeBg, null, bRect, 3.5, 3.5);
+                    dc.DrawText(ft, new WpfPoint(bRect.X + 4, bRect.Y + 1));
+                }
+            }
         }
     }
 
@@ -386,7 +730,6 @@ public sealed class VideoTimelineControl : FrameworkElement
                 dc.DrawImage(_thumbnails[i], cell);
             }
 
-            // Subtle dark vignette for legibility of playhead
             var sheen = new LinearGradientBrush(
                 MediaColor.FromArgb(0x28, 0x00, 0x00, 0x00),
                 MediaColor.FromArgb(0x18, 0x00, 0x00, 0x00),
@@ -396,42 +739,13 @@ public sealed class VideoTimelineControl : FrameworkElement
         }
         else
         {
-            // Clean NLE video strip placeholder while thumbnails extract
             var grad = new LinearGradientBrush(
                 MediaColor.FromRgb(0x1B, 0x20, 0x30),
                 MediaColor.FromRgb(0x15, 0x18, 0x24),
                 90);
             grad.Freeze();
             dc.DrawRectangle(grad, null, trackRect);
-
-            var divPen = new MediaPen(new SolidColorBrush(MediaColor.FromArgb(0x16, 0xFF, 0xFF, 0xFF)), 1.0);
-            divPen.Freeze();
-            int slots = 10;
-            double sw = trackRect.Width / slots;
-            for (int i = 1; i < slots; i++)
-            {
-                double sx = Math.Round(trackRect.X + i * sw) + 0.5;
-                dc.DrawLine(divPen, new WpfPoint(sx, trackRect.Top + 6), new WpfPoint(sx, trackRect.Bottom - 6));
-            }
         }
-    }
-
-    private void DrawSelectionFrameAndHandles(DrawingContext dc, double inX, double outX, System.Windows.Media.Brush accentBrush)
-    {
-        double railH = 3.0;
-        double selW = Math.Max(0, outX - inX);
-
-        // Top & bottom selection rails
-        dc.DrawRectangle(accentBrush, null, new WpfRect(inX, TrackTop, selW, railH));
-        dc.DrawRectangle(accentBrush, null, new WpfRect(inX, TrackBottom - railH, selW, railH));
-
-        // Left (In) trim handle pill
-        bool inActive = _dragMode == DragMode.TrimIn || _hoverMode == DragMode.TrimIn;
-        DrawTrimHandle(dc, new WpfRect(inX - HandleWidth, TrackTop, HandleWidth, TrackHeight), isLeft: true, accentBrush, inActive);
-
-        // Right (Out) trim handle pill
-        bool outActive = _dragMode == DragMode.TrimOut || _hoverMode == DragMode.TrimOut;
-        DrawTrimHandle(dc, new WpfRect(outX, TrackTop, HandleWidth, TrackHeight), isLeft: false, accentBrush, outActive);
     }
 
     private static void DrawTrimHandle(DrawingContext dc, WpfRect rect, bool isLeft, System.Windows.Media.Brush accentBrush, bool active)
@@ -440,9 +754,8 @@ public sealed class VideoTimelineControl : FrameworkElement
             ? new SolidColorBrush(MediaColor.FromRgb(0x88, 0xDC, 0xFF))
             : accentBrush;
 
-        // Outer rounded edge, flat inner edge flush against the video frame
         var geo = new StreamGeometry();
-        double r = 6.0;
+        double r = 5.5;
         using (var ctx = geo.Open())
         {
             if (isLeft)
@@ -467,8 +780,7 @@ public sealed class VideoTimelineControl : FrameworkElement
         geo.Freeze();
         dc.DrawGeometry(fill, null, geo);
 
-        // Crisp dark vertical grip bars inside the handle
-        var gripPen = new MediaPen(new SolidColorBrush(MediaColor.FromArgb(0xC8, 0x0B, 0x0E, 0x14)), 1.6)
+        var gripPen = new MediaPen(new SolidColorBrush(MediaColor.FromArgb(0xC8, 0x0B, 0x0E, 0x14)), 1.5)
         {
             StartLineCap = PenLineCap.Round,
             EndLineCap = PenLineCap.Round
@@ -476,15 +788,14 @@ public sealed class VideoTimelineControl : FrameworkElement
         gripPen.Freeze();
         double cx = rect.X + rect.Width * 0.5;
         double cy = rect.Y + rect.Height * 0.5;
-        dc.DrawLine(gripPen, new WpfPoint(cx - 1.8, cy - 9), new WpfPoint(cx - 1.8, cy + 9));
-        dc.DrawLine(gripPen, new WpfPoint(cx + 1.8, cy - 9), new WpfPoint(cx + 1.8, cy + 9));
+        dc.DrawLine(gripPen, new WpfPoint(cx - 1.5, cy - 9), new WpfPoint(cx - 1.5, cy + 9));
+        dc.DrawLine(gripPen, new WpfPoint(cx + 1.5, cy - 9), new WpfPoint(cx + 1.5, cy + 9));
     }
 
     private void DrawPlayhead(DrawingContext dc, double playX)
     {
         double x = Math.Round(playX) + 0.5;
 
-        // Shadow behind needle so it reads over white video frames too
         var shadowPen = new MediaPen(new SolidColorBrush(MediaColor.FromArgb(0x90, 0x00, 0x00, 0x00)), 4.0);
         var needlePen = new MediaPen(WpfBrushes.White, 2.0);
         shadowPen.Freeze();
@@ -493,7 +804,6 @@ public sealed class VideoTimelineControl : FrameworkElement
         dc.DrawLine(shadowPen, new WpfPoint(x, RulerHeight - 4), new WpfPoint(x, TrackBottom + 5));
         dc.DrawLine(needlePen, new WpfPoint(x, RulerHeight - 4), new WpfPoint(x, TrackBottom + 5));
 
-        // Editorial red pentagon playhead cap sitting cleanly on the ruler
         var cap = new StreamGeometry();
         using (var ctx = cap.Open())
         {

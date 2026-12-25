@@ -1,4 +1,30 @@
 {
+  "v1.0.13": {
+    "ru": [
+      "Добавлена полноценная нарезка видео в редакторе: можно разрезать дорожку в любом месте (S / Ctrl+B), удалять ненужные куски из середины (Del или ПКМ), отменять действия (Ctrl+Z), просматривать с автопропуском вырезанных фрагментов и склеивать оставшиеся клипы в один ролик.",
+      "В Параметрах теперь можно ввести своё время таймера уведомлений (0–120 с) — ввод 0 полностью отключает всплывающие уведомления."
+    ],
+    "en": [
+      "Added full NLE multi-segment video cutting: split the timeline anywhere (S / Ctrl+B), delete unwanted middle clips (Del or right-click), undo cuts (Ctrl+Z), preview seamlessly across deleted gaps, and stitch kept segments cleanly via FFmpeg.",
+      "Notification auto-close timer now accepts any custom duration in seconds (0–120 s); entering 0 disables popup notifications completely."
+    ],
+    "uk": [
+      "Додано повноцінну нарізку відео: розрізання доріжки у будь-якому місці (S / Ctrl+B), видалення зайвих шматків із середини (Del або ПКМ), скасування (Ctrl+Z) та безшовне склеювання фрагментів.",
+      "У Параметрах тепер можна ввести власний час таймера сповіщень (0–120 с) — введення 0 повністю вимикає сповіщення."
+    ],
+    "de": [
+      "Voller Mehrfach-Videoschnitt hinzugefügt: Clips überall teilen (S / Strg+B), Mittelteile entfernen (Entf / Rechtsklick), Rückgängig (Strg+Z), nahtlose Vorschau über Lücken hinweg und sauberer FFmpeg-Export.",
+      "Benachrichtigungs-Timer akzeptiert jetzt beliebige Sekundenwerte (0–120 s); 0 deaktiviert Benachrichtigungen vollständig."
+    ],
+    "es": [
+      "Añadido corte de vídeo por segmentos: divide la pista en cualquier punto (S / Ctrl+B), borra trozos del medio (Supr o clic derecho), deshaz (Ctrl+Z) y une automáticamente los fragmentos.",
+      "El temporizador de notificaciones ahora permite escribir cualquier duración (0–120 s); escribir 0 desactiva las notificaciones."
+    ],
+    "fr": [
+      "Ajout du découpage vidéo multi-segments : coupez n'importe où (S / Ctrl+B), supprimez les passages inutiles au milieu (Suppr ou clic droit), annulez (Ctrl+Z) et assemblez les clips.",
+      "Le minuteur des notifications accepte désormais une durée personnalisée (0–120 s) ; saisir 0 désactive totalement les notifications."
+    ]
+  },
   "v1.0.12": {
     "ru": [
       "Исправлено воспроизведение и мыльная картинка в окне «Обрезка видео»: встроен собственный HD-плеер на базе FFmpeg и нативного звука Windows (winmm), полностью независимый от Windows Media Player.",

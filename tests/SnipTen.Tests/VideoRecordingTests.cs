@@ -572,4 +572,103 @@ public sealed class VideoRecordingTests
         Assert.Equal((800, 600), FfmpegVideoPlayer.ComputePreviewDimensions(800, 600));
         Assert.Equal((640, 480), FfmpegVideoPlayer.ComputePreviewDimensions(641, 481));
     }
+
+    [Fact]
+    public void BuildMultiSegmentFilterComplexGeneratesValidConcatGraphForVideoAudioAndGif()
+    {
+        var segs = new List<VideoClipSegment> { new(0.5, 2.0), new(4.0, 6.5) };
+
+        string av = MediaCompressionService.BuildMultiSegmentFilterComplex(segs, hasAudio: true, isGif: false);
+        Assert.Contains("[0:v]trim=start=0.5:end=2,setpts=PTS-STARTPTS[v0];", av);
+        Assert.Contains("[0:a]atrim=start=0.5:end=2,asetpts=PTS-STARTPTS[a0];", av);
+        Assert.Contains("[v0][a0][v1][a1]concat=n=2:v=1:a=1[vout][aout]", av);
+
+        string gif = MediaCompressionService.BuildMultiSegmentFilterComplex(segs, hasAudio: false, isGif: true);
+        Assert.Contains("concat=n=2:v=1:a=0[vcat];", gif);
+        Assert.Contains("paletteuse=", gif);
+    }
+
+    [Fact]
+    public async Task ExportEditedVideoAsyncStitchesMultipleKeptSegmentsCuttingOutMiddle()
+    {
+        if (!VideoAddonService.VerifyInstalledBinaryIntegrity(out string ffmpegPath))
+            return;
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"snipten_multicut_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string srcMp4 = Path.Combine(tempDir, "src.mp4");
+            string outMp4 = Path.Combine(tempDir, "cut.mp4");
+
+            // Create a 3.0s test clip with video + sine audio
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = ffmpegPath,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true
+            };
+            foreach (string a in new[]
+            {
+                "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "testsrc2=s=320x240:r=24:d=3",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+                "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-shortest", srcMp4
+            })
+            {
+                psi.ArgumentList.Add(a);
+            }
+            using (var p = System.Diagnostics.Process.Start(psi)!)
+            {
+                await p.WaitForExitAsync();
+                Assert.Equal(0, p.ExitCode);
+            }
+
+            // Cut out the middle [0.8..2.0], keeping [0.0..0.8] + [2.0..3.0] => ~1.8s final clip!
+            var kept = new List<VideoClipSegment> { new(0.0, 0.8), new(2.0, 3.0) };
+            var res = await MediaCompressionService.ExportEditedVideoAsync(
+                ffmpegPath, srcMp4, kept, hasAudio: true, fastStreamCopy: true, outMp4);
+
+            Assert.True(res.Success, res.ErrorMessage);
+            Assert.True(File.Exists(outMp4));
+            var info = await MediaCompressionService.ProbeVideoInfoAsync(ffmpegPath, outMp4);
+            Assert.True(info.HasAudio);
+            Assert.InRange(info.DurationSeconds, 1.4, 2.2);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void ToastDurationZeroDisablesNotificationsAndPersistsWithoutClampingToThree()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"snipten_toast0_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string cfgPath = Path.Combine(tempDir, "settings.json");
+        try
+        {
+            var svc = new SettingsService(cfgPath);
+            svc.Current.ToastDurationSeconds = 0;
+            svc.Save();
+
+            var reloaded = new SettingsService(cfgPath).Current;
+            Assert.Equal(0, reloaded.ToastDurationSeconds);
+
+            svc.Current.ToastDurationSeconds = 45;
+            svc.Save();
+            Assert.Equal(45, new SettingsService(cfgPath).Current.ToastDurationSeconds);
+
+            var s = new Models.AppSettings { ToastDurationSeconds = 999 };
+            s.EnsureDefaultsValid();
+            Assert.Equal(120, s.ToastDurationSeconds);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
 }
