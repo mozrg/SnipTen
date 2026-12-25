@@ -357,6 +357,64 @@ public sealed class StepMarkerAnnotation : AnnotationItem
     }
 }
 
+public sealed class MagnifierCalloutAnnotation : AnnotationItem
+{
+    public WpfPoint SourceCenter { get; set; }
+    public WpfPoint CalloutCenter { get; set; }
+    public double CalloutRadius { get; set; } = 78.0;
+    public double ZoomFactor { get; set; } = 2.5;
+    public MediaColor BorderColor { get; set; } = MediaColor.FromRgb(0x60, 0xCD, 0xFF);
+    public double BorderThickness { get; set; } = 3.0;
+
+    public double EffectiveZoom => Math.Clamp(ZoomFactor, 1.5, 5.0);
+    public double EffectiveCalloutRadius => Math.Clamp(CalloutRadius, 36.0, 180.0);
+    public double SourceRadius => Math.Clamp(EffectiveCalloutRadius / EffectiveZoom, 10.0, 90.0);
+
+    public override AnnotationItem Clone()
+    {
+        return new MagnifierCalloutAnnotation
+        {
+            Id = Id,
+            SourceCenter = SourceCenter,
+            CalloutCenter = CalloutCenter,
+            CalloutRadius = CalloutRadius,
+            ZoomFactor = ZoomFactor,
+            BorderColor = BorderColor,
+            BorderThickness = BorderThickness
+        };
+    }
+
+    public override void Translate(double dx, double dy)
+    {
+        SourceCenter = new WpfPoint(SourceCenter.X + dx, SourceCenter.Y + dy);
+        CalloutCenter = new WpfPoint(CalloutCenter.X + dx, CalloutCenter.Y + dy);
+    }
+
+    public override WpfRect GetBounds()
+    {
+        double sr = SourceRadius + 4;
+        double cr = EffectiveCalloutRadius + BorderThickness + 6;
+        var sRect = new WpfRect(SourceCenter.X - sr, SourceCenter.Y - sr, sr * 2, sr * 2);
+        var cRect = new WpfRect(CalloutCenter.X - cr, CalloutCenter.Y - cr, cr * 2, cr * 2);
+        sRect.Union(cRect);
+        return sRect;
+    }
+
+    public override bool HitTest(WpfPoint point, double tolerance)
+    {
+        double cr = EffectiveCalloutRadius + tolerance;
+        if (StrokeAnnotation.DistanceSquared(point, CalloutCenter) <= cr * cr)
+            return true;
+
+        double sr = SourceRadius + tolerance;
+        if (StrokeAnnotation.DistanceSquared(point, SourceCenter) <= sr * sr)
+            return true;
+
+        double lineTol = Math.Max(tolerance, 8.0);
+        return StrokeAnnotation.DistanceToSegmentSquared(point, SourceCenter, CalloutCenter) <= lineTol * lineTol;
+    }
+}
+
 public sealed class EditorSnapshot
 {
     public required BitmapSource BaseImage { get; init; }

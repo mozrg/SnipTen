@@ -31,7 +31,10 @@ public sealed class AnnotationCanvas : FrameworkElement
         BottomLeft,
         Left,
         LineStart,
-        LineEnd
+        LineEnd,
+        MagnifierSource,
+        MagnifierCallout,
+        MagnifierResize
     }
 
     private BitmapSource? _baseImage;
@@ -62,6 +65,9 @@ public sealed class AnnotationCanvas : FrameworkElement
 
     public MediaColor StepMarkerColor { get; set; } = MediaColor.FromRgb(0xEF, 0x44, 0x44);
     public double StepMarkerRadius { get; set; } = 16.0;
+    public MediaColor MagnifierBorderColor { get; set; } = MediaColor.FromRgb(0x60, 0xCD, 0xFF);
+    public double MagnifierZoom { get; set; } = 2.5;
+    public double MagnifierRadius { get; set; } = 78.0;
     private int _stepCounterOverride;
 
     public int NextStepNumber
@@ -89,11 +95,13 @@ public sealed class AnnotationCanvas : FrameworkElement
     private StrokeAnnotation? _activeStroke;
     private ShapeAnnotation? _activeShape;
     private RedactionAnnotation? _activeRedaction;
-    private AnnotationItem? _selectedItem; // ShapeAnnotation, RedactionAnnotation, or TextAnnotation
+    private MagnifierCalloutAnnotation? _activeMagnifier;
+    private AnnotationItem? _selectedItem; // Shape, Redaction, Text, StepMarker, or MagnifierCallout
     private HandleKind _dragHandle = HandleKind.None;
     private WpfPoint _dragStartPt;
     private WpfPoint _dragOrigStart;
     private WpfPoint _dragOrigEnd;
+    private double _dragOrigRadius;
     private bool _isErasing;
     private bool _erasedAnyDuringDrag;
     private EditorSnapshot? _preInteractionSnapshot;
@@ -132,7 +140,7 @@ public sealed class AnnotationCanvas : FrameworkElement
             }
 
             _activeTool = value;
-            if (value is not (EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Text or EditorTool.StepMarker))
+            if (value is not (EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Text or EditorTool.StepMarker or EditorTool.Magnifier))
             {
                 _selectedItem = null;
             }
@@ -192,6 +200,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         _activeStroke = null;
         _activeShape = null;
         _activeRedaction = null;
+        _activeMagnifier = null;
         CancelCropInternal(notify: true);
 
         Width = _baseImage.PixelWidth;
@@ -437,6 +446,32 @@ public sealed class AnnotationCanvas : FrameworkElement
 
     public void CancelCrop() => CancelCropInternal(notify: true);
 
+    public bool NudgeCropRect(int dx, int dy, bool resize, bool topLeftEdge = false)
+    {
+        if (!_isCropping || _baseImage == null) return false;
+        var cur = new Int32Rect(
+            (int)Math.Round(_cropRect.X),
+            (int)Math.Round(_cropRect.Y),
+            (int)Math.Round(_cropRect.Width),
+            (int)Math.Round(_cropRect.Height));
+        var next = ImageExportService.NudgeSelectionRect(
+            cur, _baseImage.PixelWidth, _baseImage.PixelHeight, dx, dy, resize, topLeftEdge, minSize: 8);
+        _cropRect = new WpfRect(next.X, next.Y, next.Width, next.Height);
+        InvalidateVisual();
+        return true;
+    }
+
+    public bool NudgeSelectedItem(int dx, int dy)
+    {
+        if (_selectedItem == null || _baseImage == null || _isCropping) return false;
+        PushUndoSnapshot();
+        _selectedItem.Translate(dx, dy);
+        InvalidateVisual();
+        HistoryChanged?.Invoke();
+        DocumentModified?.Invoke();
+        return true;
+    }
+
     private void CancelCropInternal(bool notify)
     {
         if (!_isCropping) return;
@@ -499,6 +534,7 @@ public sealed class AnnotationCanvas : FrameworkElement
             EditorTool.Redact => WpfCursors.Cross,
             EditorTool.Text => WpfCursors.IBeam,
             EditorTool.StepMarker => WpfCursors.Hand,
+            EditorTool.Magnifier => WpfCursors.Cross,
             EditorTool.Eraser => WpfCursors.None,
             EditorTool.Crop => WpfCursors.Cross,
             EditorTool.Ruler => WpfCursors.Cross,
@@ -542,7 +578,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         }
 
         // Manipulate handles / body of already-selected item
-        if (_selectedItem != null && _activeTool is EditorTool.Select or EditorTool.Shape or EditorTool.Redact)
+        if (_selectedItem != null && _activeTool is EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Magnifier)
         {
             var handle = HitTestSelectedItemHandle(_selectedItem, pt);
             if (handle != HandleKind.None)
@@ -671,6 +707,36 @@ public sealed class AnnotationCanvas : FrameworkElement
                 break;
             }
 
+            case EditorTool.Magnifier:
+            {
+                var hitMag = FindTopmostSelectableAt(pt) as MagnifierCalloutAnnotation;
+                if (hitMag != null)
+                {
+                    _selectedItem = hitMag;
+                    var h = HitTestSelectedItemHandle(hitMag, pt);
+                    BeginSelectedItemDrag(hitMag, h != HandleKind.None ? h : HandleKind.MagnifierCallout, pt);
+                    InvalidateVisual();
+                }
+                else
+                {
+                    _selectedItem = null;
+                    _preInteractionSnapshot = CaptureSnapshot();
+                    _activeMagnifier = new MagnifierCalloutAnnotation
+                    {
+                        SourceCenter = pt,
+                        CalloutCenter = pt,
+                        CalloutRadius = MagnifierRadius,
+                        ZoomFactor = MagnifierZoom,
+                        BorderColor = MagnifierBorderColor,
+                        BorderThickness = 3.0
+                    };
+                    _annotations.Add(_activeMagnifier);
+                    CaptureMouse();
+                    InvalidateVisual();
+                }
+                break;
+            }
+
             case EditorTool.Ruler:
             {
                 _selectedItem = null;
@@ -723,6 +789,11 @@ public sealed class AnnotationCanvas : FrameworkElement
             case StepMarkerAnnotation sm:
                 _dragOrigStart = sm.Center;
                 _dragOrigEnd = sm.Center;
+                break;
+            case MagnifierCalloutAnnotation mag:
+                _dragOrigStart = mag.SourceCenter;
+                _dragOrigEnd = mag.CalloutCenter;
+                _dragOrigRadius = mag.CalloutRadius;
                 break;
         }
 
@@ -802,6 +873,13 @@ public sealed class AnnotationCanvas : FrameworkElement
             return;
         }
 
+        if (_activeMagnifier != null && IsMouseCaptured)
+        {
+            _activeMagnifier.CalloutCenter = pt;
+            InvalidateVisual();
+            return;
+        }
+
         if (_selectedItem != null && _dragHandle != HandleKind.None && IsMouseCaptured)
         {
             ApplySelectedItemDrag(_selectedItem, pt);
@@ -817,7 +895,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         }
 
         // Hover cursor feedback
-        if (_activeTool is EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Text)
+        if (_activeTool is EditorTool.Select or EditorTool.Shape or EditorTool.Redact or EditorTool.Text or EditorTool.Magnifier)
         {
             if (_selectedItem != null)
             {
@@ -913,6 +991,36 @@ public sealed class AnnotationCanvas : FrameworkElement
             return;
         }
 
+        if (_activeMagnifier != null)
+        {
+            double dx = _activeMagnifier.CalloutCenter.X - _activeMagnifier.SourceCenter.X;
+            double dy = _activeMagnifier.CalloutCenter.Y - _activeMagnifier.SourceCenter.Y;
+            if (dx * dx + dy * dy < 24.0 * 24.0 && _baseImage != null)
+            {
+                // Single-click auto-placement: offset callout neatly beside the detail inside image bounds
+                double r = _activeMagnifier.EffectiveCalloutRadius;
+                double offset = r + _activeMagnifier.SourceRadius + 28.0;
+                double cx = _activeMagnifier.SourceCenter.X + offset <= _baseImage.PixelWidth - r - 8
+                    ? _activeMagnifier.SourceCenter.X + offset
+                    : Math.Max(r + 8, _activeMagnifier.SourceCenter.X - offset);
+                double cy = _activeMagnifier.SourceCenter.Y - offset * 0.55 >= r + 8
+                    ? _activeMagnifier.SourceCenter.Y - offset * 0.55
+                    : Math.Min(_baseImage.PixelHeight - r - 8, _activeMagnifier.SourceCenter.Y + offset * 0.55);
+                _activeMagnifier.CalloutCenter = new WpfPoint(
+                    Math.Clamp(cx, r + 4, Math.Max(r + 4, _baseImage.PixelWidth - r - 4)),
+                    Math.Clamp(cy, r + 4, Math.Max(r + 4, _baseImage.PixelHeight - r - 4)));
+            }
+
+            PushUndoSnapshot(_preInteractionSnapshot);
+            _selectedItem = _activeMagnifier;
+            _activeMagnifier = null;
+            _preInteractionSnapshot = null;
+            HistoryChanged?.Invoke();
+            DocumentModified?.Invoke();
+            InvalidateVisual();
+            return;
+        }
+
         if (_selectedItem != null && _dragHandle != HandleKind.None)
         {
             bool moved = _selectedItem switch
@@ -921,6 +1029,7 @@ public sealed class AnnotationCanvas : FrameworkElement
                 RedactionAnnotation r => r.Start != _dragOrigStart || r.End != _dragOrigEnd,
                 TextAnnotation t => t.Position != _dragOrigStart,
                 StepMarkerAnnotation sm => sm.Center != _dragOrigStart,
+                MagnifierCalloutAnnotation mag => mag.SourceCenter != _dragOrigStart || mag.CalloutCenter != _dragOrigEnd || Math.Abs(mag.CalloutRadius - _dragOrigRadius) > 0.5,
                 _ => false
             };
 
@@ -987,7 +1096,7 @@ public sealed class AnnotationCanvas : FrameworkElement
         for (int i = _annotations.Count - 1; i >= 0; i--)
         {
             var item = _annotations[i];
-            if (item is ShapeAnnotation or RedactionAnnotation or TextAnnotation or StepMarkerAnnotation && item.HitTest(pt, tol))
+            if (item is ShapeAnnotation or RedactionAnnotation or TextAnnotation or StepMarkerAnnotation or MagnifierCalloutAnnotation && item.HitTest(pt, tol))
                 return item;
         }
         return null;
@@ -1003,6 +1112,22 @@ public sealed class AnnotationCanvas : FrameworkElement
 
         if (item is StepMarkerAnnotation sm)
             return sm.HitTest(pt, r * 0.4) ? HandleKind.Body : HandleKind.None;
+
+        if (item is MagnifierCalloutAnnotation mag)
+        {
+            var resizePt = new WpfPoint(mag.CalloutCenter.X + mag.EffectiveCalloutRadius, mag.CalloutCenter.Y);
+            if (StrokeAnnotation.DistanceSquared(pt, resizePt) <= rSq * 1.4)
+                return HandleKind.MagnifierResize;
+            double sr = mag.SourceRadius + r * 0.6;
+            if (StrokeAnnotation.DistanceSquared(pt, mag.SourceCenter) <= sr * sr)
+                return HandleKind.MagnifierSource;
+            double cr = mag.EffectiveCalloutRadius + r * 0.4;
+            if (StrokeAnnotation.DistanceSquared(pt, mag.CalloutCenter) <= cr * cr)
+                return HandleKind.MagnifierCallout;
+            if (mag.HitTest(pt, r))
+                return HandleKind.Body;
+            return HandleKind.None;
+        }
 
         if (item is ShapeAnnotation shape && shape.Kind is ShapeKind.Line or ShapeKind.Arrow)
         {
@@ -1047,6 +1172,28 @@ public sealed class AnnotationCanvas : FrameworkElement
         if (item is StepMarkerAnnotation sm)
         {
             sm.Center = new WpfPoint(_dragOrigStart.X + dx, _dragOrigStart.Y + dy);
+            return;
+        }
+
+        if (item is MagnifierCalloutAnnotation mag)
+        {
+            switch (_dragHandle)
+            {
+                case HandleKind.MagnifierSource:
+                    mag.SourceCenter = ClampToImage(new WpfPoint(_dragOrigStart.X + dx, _dragOrigStart.Y + dy));
+                    break;
+                case HandleKind.MagnifierCallout:
+                    mag.CalloutCenter = ClampToImage(new WpfPoint(_dragOrigEnd.X + dx, _dragOrigEnd.Y + dy));
+                    break;
+                case HandleKind.MagnifierResize:
+                    double newR = Math.Sqrt(StrokeAnnotation.DistanceSquared(current, mag.CalloutCenter));
+                    mag.CalloutRadius = Math.Clamp(newR, 36.0, 180.0);
+                    break;
+                default:
+                    mag.SourceCenter = new WpfPoint(_dragOrigStart.X + dx, _dragOrigStart.Y + dy);
+                    mag.CalloutCenter = new WpfPoint(_dragOrigEnd.X + dx, _dragOrigEnd.Y + dy);
+                    break;
+            }
             return;
         }
 
@@ -1191,9 +1338,9 @@ public sealed class AnnotationCanvas : FrameworkElement
         HandleKind.TopLeft or HandleKind.BottomRight => WpfCursors.SizeNWSE,
         HandleKind.TopRight or HandleKind.BottomLeft => WpfCursors.SizeNESW,
         HandleKind.Top or HandleKind.Bottom => WpfCursors.SizeNS,
-        HandleKind.Left or HandleKind.Right => WpfCursors.SizeWE,
+        HandleKind.Left or HandleKind.Right or HandleKind.MagnifierResize => WpfCursors.SizeWE,
         HandleKind.LineStart or HandleKind.LineEnd => WpfCursors.Cross,
-        HandleKind.Body => WpfCursors.SizeAll,
+        HandleKind.Body or HandleKind.MagnifierSource or HandleKind.MagnifierCallout => WpfCursors.SizeAll,
         _ => WpfCursors.Arrow
     };
 
@@ -1348,6 +1495,15 @@ public sealed class AnnotationCanvas : FrameworkElement
             return;
         }
 
+        if (item is MagnifierCalloutAnnotation mag)
+        {
+            dc.DrawEllipse(null, dashPen, mag.SourceCenter, mag.SourceRadius + 4 * inv, mag.SourceRadius + 4 * inv);
+            dc.DrawEllipse(null, dashPen, mag.CalloutCenter, mag.EffectiveCalloutRadius + 4 * inv, mag.EffectiveCalloutRadius + 4 * inv);
+            var resizePt = new WpfPoint(mag.CalloutCenter.X + mag.EffectiveCalloutRadius, mag.CalloutCenter.Y);
+            dc.DrawEllipse(WpfBrushes.White, handlePen, resizePt, hr, hr);
+            return;
+        }
+
         WpfRect r = item switch
         {
             ShapeAnnotation s => s.NormalizedRect,
@@ -1391,5 +1547,29 @@ public sealed class AnnotationCanvas : FrameworkElement
         {
             dc.DrawEllipse(WpfBrushes.White, handlePen, pt, hr, hr);
         }
+
+        // Crisp W × H pixel readout badge so 1px arrow adjustments are immediately visible
+        int cw = Math.Max(1, (int)Math.Round(_cropRect.Width));
+        int ch = Math.Max(1, (int)Math.Round(_cropRect.Height));
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var ft = new FormattedText(
+            $"{cw} × {ch}",
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Windows.FlowDirection.LeftToRight,
+            new Typeface(new System.Windows.Media.FontFamily("Consolas"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
+            12.0 * inv,
+            WpfBrushes.White,
+            dpi);
+        double bw = ft.Width + 14 * inv;
+        double bh = ft.Height + 8 * inv;
+        double bx = Math.Clamp(_cropRect.Left + 6 * inv, 4 * inv, Math.Max(4 * inv, fullRect.Width - bw - 4 * inv));
+        double by = _cropRect.Top - bh - 6 * inv;
+        if (by < 4 * inv) by = _cropRect.Top + 6 * inv;
+        var badgeRect = new WpfRect(bx, by, bw, bh);
+        dc.DrawRoundedRectangle(
+            new SolidColorBrush(MediaColor.FromArgb(0xE8, 0x16, 0x19, 0x22)),
+            new MediaPen(new SolidColorBrush(MediaColor.FromRgb(0x60, 0xCD, 0xFF)), 1.2 * inv),
+            badgeRect, 5 * inv, 5 * inv);
+        dc.DrawText(ft, new WpfPoint(badgeRect.X + 7 * inv, badgeRect.Y + 4 * inv));
     }
 }

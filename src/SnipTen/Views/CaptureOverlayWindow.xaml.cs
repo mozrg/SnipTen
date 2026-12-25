@@ -1533,6 +1533,7 @@ public partial class CaptureOverlayWindow : Window
             return;
 
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
 
         if (_activeMode == CaptureMode.Ruler)
         {
@@ -1577,6 +1578,54 @@ public partial class CaptureOverlayWindow : Window
                 e.Handled = true;
                 return;
             }
+
+            // 1-pixel precision selection adjustment with Arrow keys:
+            // Arrows = move frame by 1px; Shift + Arrows = resize by 1px; Ctrl+Shift + Arrows = adjust top/left edge
+            if (TryGetArrowDelta(e.Key, out int adx, out int ady))
+            {
+                int oldX = _selectionPhysical.X;
+                int oldY = _selectionPhysical.Y;
+                _selectionPhysical = ImageExportService.NudgeSelectionRect(
+                    _selectionPhysical,
+                    _snapshot.VirtualWidth,
+                    _snapshot.VirtualHeight,
+                    adx, ady,
+                    resize: shift,
+                    topLeftEdge: ctrl && shift,
+                    minSize: 8);
+
+                if (ctrl && shift)
+                {
+                    int shiftX = oldX - _selectionPhysical.X;
+                    int shiftY = oldY - _selectionPhysical.Y;
+                    if (shiftX != 0 || shiftY != 0)
+                    {
+                        foreach (var item in _inlineAnnotations)
+                            item.Translate(shiftX, shiftY);
+                    }
+                }
+
+                RefreshVisuals();
+                PositionQuickMarkupBars();
+                e.Handled = true;
+                return;
+            }
+        }
+        else if (_isDraggingSelection && _activeMode == CaptureMode.Rectangle && TryGetArrowDelta(e.Key, out int ddx, out int ddy))
+        {
+            // Also allow 1-pixel arrow-key nudging while dragging a rectangle before mouse release
+            if (shift)
+            {
+                _dragCurrentPhysical = new WpfPoint(_dragCurrentPhysical.X + ddx, _dragCurrentPhysical.Y + ddy);
+            }
+            else
+            {
+                _dragStartPhysical = new WpfPoint(_dragStartPhysical.X + ddx, _dragStartPhysical.Y + ddy);
+                _dragCurrentPhysical = new WpfPoint(_dragCurrentPhysical.X + ddx, _dragCurrentPhysical.Y + ddy);
+            }
+            RefreshVisuals();
+            e.Handled = true;
+            return;
         }
 
         switch (e.Key)
@@ -1633,6 +1682,20 @@ public partial class CaptureOverlayWindow : Window
                 BtnModeVideo_Click(this, new RoutedEventArgs());
                 e.Handled = true;
                 break;
+        }
+    }
+
+    private static bool TryGetArrowDelta(Key key, out int dx, out int dy)
+    {
+        dx = 0;
+        dy = 0;
+        switch (key)
+        {
+            case Key.Left: dx = -1; return true;
+            case Key.Right: dx = 1; return true;
+            case Key.Up: dy = -1; return true;
+            case Key.Down: dy = 1; return true;
+            default: return false;
         }
     }
 

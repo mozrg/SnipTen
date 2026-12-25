@@ -488,10 +488,79 @@ public sealed class VideoRecordingTests
             Assert.True(proc.ExitCode == 0, $"FFmpeg ASS burn-in failed ({proc.ExitCode}): {err}");
             Assert.True(File.Exists(outMp4));
             Assert.True(new FileInfo(outMp4).Length > 1024);
+
+            // Also verify filmstrip thumbnail extraction for the NLE video trimmer
+            var thumbs = await MediaCompressionService.ExtractTimelineThumbnailsAsync(ffmpegPath, outMp4, 1.0, frameCount: 6);
+            Assert.NotEmpty(thumbs);
         }
         finally
         {
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
+    }
+
+    [Fact]
+    public void BuildKeystrokesAssContentSupportsCustomNormalizedScreenPosition()
+    {
+        var events = new List<RecordedKeystrokeEvent> { new(0.1, 1.4, "Ctrl + C") };
+        string ass = VideoRecordingService.BuildKeystrokesAssContent(
+            events, 1920, 1080, KeystrokeOverlayPosition.Custom, customX: 0.75, customY: 0.25);
+
+        // 1920 * 0.75 = 1440, 1080 * 0.25 = 270
+        Assert.Contains(@"{\an5\pos(1440,270)\fad(75,190)}", ass);
+    }
+
+    [Fact]
+    public void NudgeSelectionRectMovesAndResizesByExactSinglePixelsWithinBounds()
+    {
+        var r = new System.Windows.Int32Rect(100, 200, 300, 150);
+
+        // Move by 1px
+        var moved = ImageExportService.NudgeSelectionRect(r, 1920, 1080, dx: 1, dy: -1, resize: false);
+        Assert.Equal(new System.Windows.Int32Rect(101, 199, 300, 150), moved);
+
+        // Shift+Arrow resize right/bottom by 1px
+        var resized = ImageExportService.NudgeSelectionRect(r, 1920, 1080, dx: -1, dy: 1, resize: true);
+        Assert.Equal(new System.Windows.Int32Rect(100, 200, 299, 151), resized);
+
+        // Ctrl+Shift+Arrow adjust top/left edge by 1px (right/bottom stays anchored)
+        var topLeft = ImageExportService.NudgeSelectionRect(r, 1920, 1080, dx: 1, dy: -1, resize: true, topLeftEdge: true);
+        Assert.Equal(new System.Windows.Int32Rect(101, 199, 299, 151), topLeft);
+
+        // Clamps safely at screen boundary
+        var atEdge = ImageExportService.NudgeSelectionRect(new System.Windows.Int32Rect(0, 0, 100, 100), 1920, 1080, dx: -5, dy: -5, resize: false);
+        Assert.Equal(0, atEdge.X);
+        Assert.Equal(0, atEdge.Y);
+    }
+
+    [Fact]
+    public void MagnifierCalloutAnnotationRendersAndHitTestsCleanly()
+    {
+        int w = 400, h = 300;
+        byte[] px = new byte[w * h * 4];
+        for (int i = 0; i < px.Length; i += 4) { px[i] = 40; px[i + 1] = 80; px[i + 2] = 180; px[i + 3] = 255; }
+        var bmp = System.Windows.Media.Imaging.BitmapSource.Create(w, h, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, w * 4);
+        bmp.Freeze();
+
+        var mag = new Models.MagnifierCalloutAnnotation
+        {
+            SourceCenter = new System.Windows.Point(80, 90),
+            CalloutCenter = new System.Windows.Point(260, 150),
+            CalloutRadius = 70,
+            ZoomFactor = 2.5
+        };
+
+        Assert.True(mag.HitTest(new System.Windows.Point(80, 90), 8));
+        Assert.True(mag.HitTest(new System.Windows.Point(260, 150), 8));
+        Assert.False(mag.HitTest(new System.Windows.Point(390, 290), 4));
+
+        var clone = (Models.MagnifierCalloutAnnotation)mag.Clone();
+        clone.Translate(10, -5);
+        Assert.Equal(90, clone.SourceCenter.X);
+        Assert.Equal(270, clone.CalloutCenter.X);
+
+        var rendered = ImageExportService.RenderComposite(bmp, [mag]);
+        Assert.Equal(w, rendered.PixelWidth);
+        Assert.Equal(h, rendered.PixelHeight);
     }
 }

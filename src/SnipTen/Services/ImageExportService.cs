@@ -68,6 +68,107 @@ public static class ImageExportService
         return false;
     }
 
+    /// <summary>
+    /// Reads an image from the Windows clipboard (PNG stream with alpha, DIB/bitmap, or copied image file path).
+    /// </summary>
+    public static BitmapSource? TryReadImageFromClipboard()
+    {
+        try
+        {
+            // 1. Prefer PNG stream so 32-bit alpha transparency from browsers / Figma / SnipTen is preserved
+            if (WpfClipboard.ContainsData("PNG"))
+            {
+                var raw = WpfClipboard.GetData("PNG");
+                if (raw is MemoryStream ms && ms.Length > 0)
+                {
+                    ms.Position = 0;
+                    var dec = new PngBitmapDecoder(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                    if (dec.Frames.Count > 0)
+                        return ScreenCaptureService.NormalizeTo96DpiBgra32(dec.Frames[0]);
+                }
+            }
+
+            // 2. Standard clipboard bitmap
+            if (WpfClipboard.ContainsImage())
+            {
+                var img = WpfClipboard.GetImage();
+                if (img != null && img.PixelWidth > 0 && img.PixelHeight > 0)
+                    return ScreenCaptureService.NormalizeTo96DpiBgra32(img);
+            }
+
+            // 3. Copied image file in Explorer (Ctrl+C on a .png / .jpg / .bmp file)
+            if (WpfClipboard.ContainsFileDropList())
+            {
+                var files = WpfClipboard.GetFileDropList();
+                if (files != null && files.Count > 0)
+                {
+                    string? first = files[0];
+                    if (!string.IsNullOrWhiteSpace(first) && File.Exists(first))
+                    {
+                        string ext = Path.GetExtension(first).ToLowerInvariant();
+                        if (ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".tif" or ".tiff")
+                        {
+                            var bmp = new BitmapImage();
+                            bmp.BeginInit();
+                            bmp.CacheOption = BitmapCacheOption.OnLoad;
+                            bmp.UriSource = new Uri(first, UriKind.Absolute);
+                            bmp.EndInit();
+                            bmp.Freeze();
+                            return ScreenCaptureService.NormalizeTo96DpiBgra32(bmp);
+                        }
+                    }
+                }
+            }
+        }
+        catch { }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Precision 1-pixel keyboard adjustment for selection / crop frames:
+    /// - resize == false: translates entire frame by (dx, dy) clamped within [0..maxWidth, 0..maxHeight].
+    /// - resize == true &amp; topLeftEdge == false: adjusts right/bottom edge (Width += dx, Height += dy).
+    /// - resize == true &amp; topLeftEdge == true: adjusts left/top edge keeping right/bottom anchored.
+    /// </summary>
+    public static Int32Rect NudgeSelectionRect(
+        Int32Rect rect,
+        int maxWidth,
+        int maxHeight,
+        int dx,
+        int dy,
+        bool resize,
+        bool topLeftEdge = false,
+        int minSize = 8)
+    {
+        maxWidth = Math.Max(minSize, maxWidth);
+        maxHeight = Math.Max(minSize, maxHeight);
+        int w = Math.Clamp(rect.Width, minSize, maxWidth);
+        int h = Math.Clamp(rect.Height, minSize, maxHeight);
+        int x = Math.Clamp(rect.X, 0, maxWidth - w);
+        int y = Math.Clamp(rect.Y, 0, maxHeight - h);
+
+        if (!resize)
+        {
+            int nx = Math.Clamp(x + dx, 0, maxWidth - w);
+            int ny = Math.Clamp(y + dy, 0, maxHeight - h);
+            return new Int32Rect(nx, ny, w, h);
+        }
+
+        if (topLeftEdge)
+        {
+            int right = x + w;
+            int bottom = y + h;
+            int nl = Math.Clamp(x + dx, 0, right - minSize);
+            int nt = Math.Clamp(y + dy, 0, bottom - minSize);
+            return new Int32Rect(nl, nt, right - nl, bottom - nt);
+        }
+
+        int nw = Math.Clamp(w + dx, minSize, maxWidth - x);
+        int nh = Math.Clamp(h + dy, minSize, maxHeight - y);
+        return new Int32Rect(x, y, nw, nh);
+    }
+
     public static string GetExtension(SaveImageFormat format) => format switch
     {
         SaveImageFormat.Jpeg => ".jpg",

@@ -20,7 +20,8 @@ public enum EditorTool
     Text = 6,
     Redact = 7,
     StepMarker = 8,
-    Ruler = 9
+    Ruler = 9,
+    Magnifier = 10
 }
 
 public enum ShapeKind

@@ -1,4 +1,48 @@
 {
+  "v1.0.11": {
+    "ru": [
+      "Полностью переработана обрезка видео в стиле видеомонтажа: линейка таймкода, раскадровка видео, синие ручки начала/конца, затемнение отрезаемых краёв, клавиши I/O/Пробел и скруглённые чекбоксы в дизайн приложения.",
+      "Добавлена вставка изображения из буфера обмена по Ctrl+V прямо в редакторе.",
+      "Добавлена точная подгонка выделения на 1 пиксель с клавиатуры: стрелки сдвигают рамку на 1 px, Shift + стрелки меняют размер на 1 px.",
+      "Добавлена «Выноска-увеличитель» (L) в редакторе — мелкая деталь крупно показывается рядом прямо на снимке.",
+      "В настройке нажатых клавиш блок выбора позиции отображается только при включённом показе клавиш, и добавлен ручной выбор позиции прямо на экране."
+    ],
+    "en": [
+      "Completely redesigned Video Trimmer like an NLE editor: calibrated time ruler, filmstrip thumbnails, draggable In/Out trim brackets, dimmed cut-off zones, I/O/Space shortcuts, and custom Fluent checkboxes.",
+      "Added Ctrl+V paste in the editor to paste clipboard images directly for instant markup.",
+      "Added 1-pixel keyboard nudging for selection and crop frames: Arrow keys move by 1 px, Shift + Arrows resize by 1 px.",
+      "Added the Magnifier Callout tool (L) in the editor to display an enlarged close-up of a small detail right beside it on the screenshot.",
+      "Keystroke placement settings now appear only when keystroke display is turned on, with a new manual on-screen position picker."
+    ],
+    "uk": [
+      "Повністю перероблено обрізання відео у стилі відеомонтажу: лінійка таймкоду, розкадровка, сині ручки початку/кінця, затемнення відрізаних країв та фірмові чекбокси.",
+      "Додано вставку зображення з буфера обміну за Ctrl+V просто в редакторі.",
+      "Додано попіксельне налаштування рамки стрілками: стрілки зсувають на 1 px, Shift + стрілки змінюють розмір на 1 px.",
+      "Додано «Виноску-лупу» (L) у редакторі — дрібна деталь крупно показується поруч на знімку.",
+      "Вибір розташування клавіш відображається лише при увімкненому показі клавіш, плюс додано ручний вибір місця прямо на екрані."
+    ],
+    "de": [
+      "Videoschnitt komplett im NLE-Stil neu gestaltet: Zeitlineal, Filmstreifen-Vorschau, ziehbare In/Out-Griffe, abgedunkelte Schnittbereiche und Fluent-Checkboxen.",
+      "Strg+V im Editor hinzugefügt, um Bilder direkt aus der Zwischenablage einzufügen.",
+      "1-Pixel-Feinjustierung mit Pfeiltasten: Pfeile verschieben um 1 px, Shift + Pfeile ändern die Größe um 1 px.",
+      "Lupen-Callout-Werkzeug (L) im Editor hinzugefügt, um kleine Details direkt daneben vergrößert anzuzeigen.",
+      "Tastenposition-Option wird nur bei aktivierter Tastenanzeige eingeblendet, inkl. manueller Positionswahl auf dem Bildschirm."
+    ],
+    "es": [
+      "Recortador de vídeo rediseñado al estilo editor profesional: regla de tiempo, tira de miniaturas, tiradores azules de inicio/fin, zonas oscurecidas y casillas Fluent.",
+      "Añadido Ctrl+V en el editor para pegar imágenes del portapapeles al instante.",
+      "Ajuste fino de 1 píxel con teclado: flechas mueven 1 px y Shift + flechas redimensionan 1 px.",
+      "Añadida la herramienta Lupa de detalle (L) para mostrar un detalle ampliado al lado en la propia captura.",
+      "La posición de teclas solo aparece cuando la opción está activada, e incluye selector manual directamente en pantalla."
+    ],
+    "fr": [
+      "Refonte complète du découpage vidéo façon logiciel de montage : règle temporelle, pellicule de vignettes, poignées bleues début/fin, zones coupées assombries et cases Fluent.",
+      "Ajout de Ctrl+V dans l'éditeur pour coller directement une image du presse-papiers.",
+      "Ajustement au pixel près au clavier : flèches pour déplacer de 1 px, Maj + flèches pour redimensionner de 1 px.",
+      "Ajout de l'outil Loupe d'appel (L) pour afficher un détail agrandi juste à côté sur la capture.",
+      "Le choix de position des touches ne s'affiche que si l'option est active, avec un sélecteur manuel directement sur l'écran."
+    ]
+  },
   "v1.0.10": {
     "ru": [
       "Исправлено открытие окна «Обрезать» для видео из уведомления, Истории и при автооткрытии после записи.",

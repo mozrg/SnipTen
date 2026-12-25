@@ -178,9 +178,10 @@ public static partial class MediaCompressionService
     }
 
     /// <summary>
-    /// Probes video duration in seconds via ffmpeg -i stderr (no ffprobe required).
+    /// Probes video duration and dimensions via ffmpeg -i stderr (no ffprobe required).
     /// </summary>
-    public static async Task<double> ProbeVideoDurationSecondsAsync(string verifiedFfmpegPath, string videoPath, CancellationToken ct = default)
+    public static async Task<(double DurationSeconds, int Width, int Height)> ProbeVideoInfoAsync(
+        string verifiedFfmpegPath, string videoPath, CancellationToken ct = default)
     {
         var psi = new ProcessStartInfo
         {
@@ -199,13 +200,108 @@ public static partial class MediaCompressionService
         string stderr = await proc.StandardError.ReadToEndAsync(ct);
         await proc.WaitForExitAsync(ct);
 
+        double dur = 0;
         var m = DurationRegex().Match(stderr);
-        if (!m.Success) return 0;
+        if (m.Success)
+        {
+            int h = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            int min = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+            double sec = double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+            dur = h * 3600 + min * 60 + sec;
+        }
 
-        int h = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
-        int min = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
-        double sec = double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
-        return h * 3600 + min * 60 + sec;
+        int w = 0, hPx = 0;
+        var dimMatch = VideoStreamDimRegex().Match(stderr);
+        if (dimMatch.Success)
+        {
+            int.TryParse(dimMatch.Groups[1].Value, CultureInfo.InvariantCulture, out w);
+            int.TryParse(dimMatch.Groups[2].Value, CultureInfo.InvariantCulture, out hPx);
+        }
+
+        return (dur, w, hPx);
+    }
+
+    public static async Task<double> ProbeVideoDurationSecondsAsync(string verifiedFfmpegPath, string videoPath, CancellationToken ct = default)
+    {
+        var info = await ProbeVideoInfoAsync(verifiedFfmpegPath, videoPath, ct);
+        return info.DurationSeconds;
+    }
+
+    /// <summary>
+    /// Extracts lightweight filmstrip thumbnails across the video for the NLE timeline track.
+    /// </summary>
+    public static async Task<List<BitmapSource>> ExtractTimelineThumbnailsAsync(
+        string verifiedFfmpegPath,
+        string videoPath,
+        double durationSeconds,
+        int frameCount = 12,
+        CancellationToken ct = default)
+    {
+        var frames = new List<BitmapSource>();
+        if (!File.Exists(verifiedFfmpegPath) || !File.Exists(videoPath) || durationSeconds <= 0.1)
+            return frames;
+
+        frameCount = Math.Clamp(frameCount, 4, 20);
+        string tempDir = Path.Combine(Path.GetTempPath(), $"SnipTen_Thumbs_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            double fps = frameCount / Math.Max(0.4, durationSeconds);
+            string fpsStr = fps.ToString("0.####", CultureInfo.InvariantCulture);
+            string outPattern = Path.Combine(tempDir, "thumb_%02d.jpg");
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = verifiedFfmpegPath,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true
+            };
+            foreach (string a in new[]
+            {
+                "-y", "-hide_banner", "-loglevel", "error",
+                "-i", videoPath,
+                "-vf", $"fps={fpsStr},scale=160:-1:flags=fast_bilinear",
+                "-frames:v", frameCount.ToString(CultureInfo.InvariantCulture),
+                "-q:v", "6",
+                outPattern
+            })
+            {
+                psi.ArgumentList.Add(a);
+            }
+
+            using var proc = new Process { StartInfo = psi };
+            proc.Start();
+            using var reg = ct.Register(() => { try { if (!proc.HasExited) proc.Kill(); } catch { } });
+            await proc.WaitForExitAsync(ct);
+
+            foreach (string file in Directory.EnumerateFiles(tempDir, "thumb_*.jpg").OrderBy(f => f, StringComparer.Ordinal))
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    byte[] bytes = await File.ReadAllBytesAsync(file, ct);
+                    using var ms = new MemoryStream(bytes);
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.StreamSource = ms;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    frames.Add(bmp);
+                }
+                catch { }
+            }
+        }
+        catch { }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+
+        return frames;
     }
 
     /// <summary>
@@ -412,6 +508,9 @@ public static partial class MediaCompressionService
 
     [GeneratedRegex(@"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")]
     private static partial Regex DurationRegex();
+
+    [GeneratedRegex(@"Video:.*?,\s*(\d{2,5})x(\d{2,5})(?:\s|,|\[)")]
+    private static partial Regex VideoStreamDimRegex();
 
     [GeneratedRegex(@"time=(\d+):(\d+):(\d+(?:\.\d+)?)")]
     private static partial Regex TimeRegex();

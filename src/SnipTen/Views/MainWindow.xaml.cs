@@ -474,6 +474,7 @@ public partial class MainWindow : Window
         var shapeFill = ParseColor(s.ShapeFillColor, Colors.Transparent);
         var textColor = ParseColor(s.TextColor, MediaColor.FromRgb(0xEF, 0x44, 0x44));
         var stepColor = ParseColor(s.StepMarkerColor, MediaColor.FromRgb(0xEF, 0x44, 0x44));
+        var magColor = ParseColor(s.MagnifierColor, MediaColor.FromRgb(0x60, 0xCD, 0xFF));
 
         EditorCanvas.PenColor = penColor;
         EditorCanvas.PenThickness = Math.Clamp(s.PenThickness, 1, 28);
@@ -494,6 +495,9 @@ public partial class MainWindow : Window
 
         EditorCanvas.StepMarkerColor = stepColor;
         EditorCanvas.StepMarkerRadius = Math.Clamp(s.StepMarkerRadius, 11, 28);
+        EditorCanvas.MagnifierBorderColor = magColor;
+        EditorCanvas.MagnifierZoom = Math.Clamp(s.MagnifierZoom, 1.5, 5.0);
+        EditorCanvas.MagnifierRadius = Math.Clamp(s.MagnifierRadius, 44, 150);
 
         SliderPenSize.Value = EditorCanvas.PenThickness;
         SliderHighlighterSize.Value = EditorCanvas.HighlighterThickness;
@@ -503,10 +507,12 @@ public partial class MainWindow : Window
         ToggleTextBg.IsChecked = EditorCanvas.TextBackgroundPill;
         SliderBlurStrength.Value = EditorCanvas.RedactionStrength;
         SliderStepSize.Value = EditorCanvas.StepMarkerRadius;
+        SliderMagnifierSize.Value = EditorCanvas.MagnifierRadius;
 
         UpdateToolColorPreviews();
         UpdateShapeKindUI();
         UpdateRedactionKindUI();
+        UpdateMagnifierZoomUI();
         UpdateStepCounterText(EditorCanvas.NextStepNumber);
     }
 
@@ -569,6 +575,16 @@ public partial class MainWindow : Window
             _settingsService.Save();
             UpdateToolColorPreviews();
             HighlightSelectedSwatch(StepSwatchesPanel, hex);
+        });
+
+        PopulateSwatchPanel(MagnifierSwatchesPanel, ShapeOutlineHex, hex =>
+        {
+            var c = ParseColor(hex, MediaColor.FromRgb(0x60, 0xCD, 0xFF));
+            EditorCanvas.MagnifierBorderColor = c;
+            _settingsService.Current.MagnifierColor = hex;
+            _settingsService.Save();
+            UpdateToolColorPreviews();
+            HighlightSelectedSwatch(MagnifierSwatchesPanel, hex);
         });
     }
 
@@ -689,6 +705,8 @@ public partial class MainWindow : Window
         BlurStrengthValueText.Text = $"{EditorCanvas.RedactionStrength}";
         StepColorDot.Fill = new SolidColorBrush(EditorCanvas.StepMarkerColor);
         StepSizeValueText.Text = $"{(int)Math.Round(EditorCanvas.StepMarkerRadius * 2)} px";
+        MagnifierColorDot.Fill = new SolidColorBrush(EditorCanvas.MagnifierBorderColor);
+        MagnifierSizeValueText.Text = $"{(int)Math.Round(EditorCanvas.MagnifierRadius * 2)} px";
 
         HighlightSelectedSwatch(PenSwatchesPanel, _settingsService.Current.PenColor);
         HighlightSelectedSwatch(HighlighterSwatchesPanel, _settingsService.Current.HighlighterColor);
@@ -696,6 +714,7 @@ public partial class MainWindow : Window
         HighlightSelectedSwatch(ShapeFillSwatchesPanel, _settingsService.Current.ShapeFillColor);
         HighlightSelectedSwatch(TextSwatchesPanel, _settingsService.Current.TextColor);
         HighlightSelectedSwatch(StepSwatchesPanel, _settingsService.Current.StepMarkerColor);
+        HighlightSelectedSwatch(MagnifierSwatchesPanel, _settingsService.Current.MagnifierColor);
     }
 
     private void UpdateStepCounterText(int nextNum)
@@ -707,6 +726,15 @@ public partial class MainWindow : Window
     {
         BtnRedactPixelate.IsChecked = EditorCanvas.ActiveRedactionKind == RedactionKind.Pixelate;
         BtnRedactBlur.IsChecked = EditorCanvas.ActiveRedactionKind == RedactionKind.Blur;
+    }
+
+    private void UpdateMagnifierZoomUI()
+    {
+        double z = EditorCanvas.MagnifierZoom;
+        BtnMagZoom20.IsChecked = Math.Abs(z - 2.0) < 0.2;
+        BtnMagZoom25.IsChecked = Math.Abs(z - 2.5) < 0.2;
+        BtnMagZoom30.IsChecked = Math.Abs(z - 3.0) < 0.2;
+        BtnMagZoom40.IsChecked = z >= 3.5;
     }
 
     private void UpdateShapeKindUI()
@@ -755,6 +783,7 @@ public partial class MainWindow : Window
         BtnToolText.IsChecked = tool == EditorTool.Text;
         BtnToolBlur.IsChecked = tool == EditorTool.Redact;
         BtnToolStepMarker.IsChecked = tool == EditorTool.StepMarker;
+        BtnToolMagnifier.IsChecked = tool == EditorTool.Magnifier;
         BtnToolEraser.IsChecked = tool == EditorTool.Eraser;
         BtnToolCrop.IsChecked = tool == EditorTool.Crop;
         BtnToolRuler.IsChecked = tool == EditorTool.Ruler;
@@ -769,6 +798,7 @@ public partial class MainWindow : Window
                 EditorTool.Text => PopupText,
                 EditorTool.Redact => PopupBlur,
                 EditorTool.StepMarker => PopupStepMarker,
+                EditorTool.Magnifier => PopupMagnifier,
                 EditorTool.Eraser => PopupEraser,
                 _ => null
             };
@@ -1246,7 +1276,31 @@ public partial class MainWindow : Window
     private void BtnToolBlur_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Redact, false); PopupBlur.IsOpen = true; }
     private void BtnToolStepMarker_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.StepMarker, true);
     private void BtnToolStepMarker_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.StepMarker, false); PopupStepMarker.IsOpen = true; }
+    private void BtnToolMagnifier_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Magnifier, true);
+    private void BtnToolMagnifier_RightClick(object sender, MouseButtonEventArgs e) { SelectTool(EditorTool.Magnifier, false); PopupMagnifier.IsOpen = true; }
     private void BtnToolEraser_Click(object sender, RoutedEventArgs e) => SelectTool(EditorTool.Eraser, true);
+
+    private void MagnifierZoom_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe &&
+            double.TryParse(fe.Tag?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double zoom))
+        {
+            EditorCanvas.MagnifierZoom = zoom;
+            _settingsService.Current.MagnifierZoom = zoom;
+            _settingsService.Save();
+            UpdateMagnifierZoomUI();
+            SelectTool(EditorTool.Magnifier, false);
+        }
+    }
+
+    private void SliderMagnifierSize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsLoaded) return;
+        EditorCanvas.MagnifierRadius = e.NewValue;
+        _settingsService.Current.MagnifierRadius = e.NewValue;
+        _settingsService.Save();
+        UpdateToolColorPreviews();
+    }
 
     private void SliderStepSize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -1510,7 +1564,37 @@ public partial class MainWindow : Window
     }
 
     private void MenuOpenFile_Click(object sender, RoutedEventArgs e) => OpenImageDialog();
+    private void MenuPasteImage_Click(object sender, RoutedEventArgs e) => PasteImageFromClipboard();
     private void EmptyOpenFile_Click(object sender, MouseButtonEventArgs e) => OpenImageDialog();
+    private void EmptyPasteImage_Click(object sender, MouseButtonEventArgs e) => PasteImageFromClipboard();
+
+    public void PasteImageFromClipboard()
+    {
+        var bmp = ImageExportService.TryReadImageFromClipboard();
+        if (bmp == null)
+        {
+            ShowFeedback(_loc["StatusClipboardNoImage"]);
+            return;
+        }
+
+        FlushAutoSaveSyncNow();
+        CancelInlineTextEdit();
+        _autoSavedFilePaths.Clear();
+        _autoSaveDirty = false;
+        _lastSavedFilePath = null;
+
+        EditorCanvas.LoadImage(bmp);
+        SwitchToEditorLayout();
+        UpdateDimensionsStatus();
+        UpdateSavedFileChip();
+
+        var rememberedTool = _settingsService.Current.LastEditorTool;
+        if (rememberedTool == EditorTool.Crop) rememberedTool = EditorTool.Pen;
+        SelectTool(rememberedTool, openFlyoutIfActive: false);
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, FitImageToViewport);
+        ShowFeedback(_loc["StatusPasted"]);
+    }
     private void MenuOpenFolder_Click(object sender, RoutedEventArgs e) => OpenScreenshotsFolderRequested?.Invoke();
 
     private void MenuAlwaysOnTop_Click(object sender, RoutedEventArgs e)
@@ -1639,6 +1723,10 @@ public partial class MainWindow : Window
                     OpenImageDialog();
                     e.Handled = true;
                     return;
+                case Key.V when !shift:
+                    PasteImageFromClipboard();
+                    e.Handled = true;
+                    return;
                 case Key.C when EditorCanvas.HasImage:
                     CopyCurrentImage();
                     e.Handled = true;
@@ -1691,6 +1779,23 @@ public partial class MainWindow : Window
             }
         }
 
+        // 1-pixel arrow-key adjustment in Crop mode (Arrows = move 1px, Shift+Arrows = resize 1px, Ctrl+Shift = top/left edge)
+        // and 1px / 10px nudging for selected annotations
+        if (EditorCanvas.HasImage && TryGetArrowDelta(e.Key, out int adx, out int ady))
+        {
+            if (EditorCanvas.IsCropping)
+            {
+                EditorCanvas.NudgeCropRect(adx, ady, resize: shift, topLeftEdge: ctrl && shift);
+                e.Handled = true;
+                return;
+            }
+            if (!ctrl && EditorCanvas.NudgeSelectedItem(adx * (shift ? 10 : 1), ady * (shift ? 10 : 1)))
+            {
+                e.Handled = true;
+                return;
+            }
+        }
+
         if (noMod && EditorCanvas.HasImage)
         {
             if (e.Key == Key.Space)
@@ -1728,10 +1833,25 @@ public partial class MainWindow : Window
                 case Key.T: SelectTool(EditorTool.Text, false); e.Handled = true; return;
                 case Key.B: SelectTool(EditorTool.Redact, false); e.Handled = true; return;
                 case Key.N: SelectTool(EditorTool.StepMarker, false); e.Handled = true; return;
+                case Key.L: SelectTool(EditorTool.Magnifier, false); e.Handled = true; return;
                 case Key.E: SelectTool(EditorTool.Eraser, false); e.Handled = true; return;
                 case Key.C: BtnToolCrop_Click(this, new RoutedEventArgs()); e.Handled = true; return;
                 case Key.R: SelectTool(EditorTool.Ruler, false); e.Handled = true; return;
             }
+        }
+    }
+
+    private static bool TryGetArrowDelta(Key key, out int dx, out int dy)
+    {
+        dx = 0;
+        dy = 0;
+        switch (key)
+        {
+            case Key.Left: dx = -1; return true;
+            case Key.Right: dx = 1; return true;
+            case Key.Up: dy = -1; return true;
+            case Key.Down: dy = 1; return true;
+            default: return false;
         }
     }
 

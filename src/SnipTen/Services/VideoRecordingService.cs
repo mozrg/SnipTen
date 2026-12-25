@@ -27,7 +27,8 @@ public enum KeystrokeOverlayPosition
     BottomRight = 2,
     TopCenter = 3,
     TopLeft = 4,
-    TopRight = 5
+    TopRight = 5,
+    Custom = 6
 }
 
 public sealed record RecordedKeystrokeEvent(
@@ -75,7 +76,9 @@ public sealed record VideoRecordingOptions(
     bool ShowRecordingFrame = true,
     VideoCaptureBackend Backend = VideoCaptureBackend.Auto,
     string? MicrophoneDeviceId = null,
-    KeystrokeOverlayPosition KeystrokePosition = KeystrokeOverlayPosition.BottomCenter);
+    KeystrokeOverlayPosition KeystrokePosition = KeystrokeOverlayPosition.BottomCenter,
+    double KeystrokeCustomX = 0.50,
+    double KeystrokeCustomY = 0.88);
 
 public sealed record VideoRecordingResult(
     bool Success,
@@ -327,7 +330,9 @@ public sealed class VideoRecordingService : IDisposable
         IReadOnlyList<RecordedKeystrokeEvent> events,
         int videoWidth,
         int videoHeight,
-        KeystrokeOverlayPosition position)
+        KeystrokeOverlayPosition position,
+        double customX = 0.50,
+        double customY = 0.88)
     {
         int w = Math.Max(64, videoWidth & ~1);
         int h = Math.Max(64, videoHeight & ~1);
@@ -338,6 +343,7 @@ public sealed class VideoRecordingService : IDisposable
         int marginH = Math.Clamp((int)Math.Round(w * 0.025), 16, 44);
         int marginV = Math.Clamp((int)Math.Round(h * 0.036), 16, 42);
 
+        bool isCustom = position == KeystrokeOverlayPosition.Custom;
         int alignment = position switch
         {
             KeystrokeOverlayPosition.BottomLeft => 1,
@@ -345,8 +351,15 @@ public sealed class VideoRecordingService : IDisposable
             KeystrokeOverlayPosition.TopLeft => 7,
             KeystrokeOverlayPosition.TopCenter => 8,
             KeystrokeOverlayPosition.TopRight => 9,
+            KeystrokeOverlayPosition.Custom => 5,
             _ => 2 // BottomCenter
         };
+
+        int customPxX = Math.Clamp((int)Math.Round(w * Math.Clamp(customX, 0.04, 0.96)), 32, Math.Max(32, w - 32));
+        int customPxY = Math.Clamp((int)Math.Round(h * Math.Clamp(customY, 0.04, 0.96)), 24, Math.Max(24, h - 24));
+        string overrideTag = isCustom
+            ? string.Create(CultureInfo.InvariantCulture, $"{{\\an5\\pos({customPxX},{customPxY})\\fad(75,190)}}")
+            : "{\\fad(75,190)}";
 
         var sb = new StringBuilder(512 + events.Count * 80);
         sb.AppendLine("[Script Info]");
@@ -371,7 +384,7 @@ public sealed class VideoRecordingService : IDisposable
             string startTs = FormatAssTimestamp(ev.StartSeconds);
             string endTs = FormatAssTimestamp(ev.EndSeconds);
             string escaped = EscapeAssText(ev.Label);
-            sb.AppendLine($"Dialogue: 0,{startTs},{endTs},KeyBadge,,0,0,0,,{{\\fad(75,190)}}\\h{escaped}\\h");
+            sb.AppendLine($"Dialogue: 0,{startTs},{endTs},KeyBadge,,0,0,0,,{overrideTag}\\h{escaped}\\h");
         }
 
         return sb.ToString();
@@ -575,7 +588,9 @@ public sealed class VideoRecordingService : IDisposable
         if (keySnapshot.Count > 0)
         {
             string assPath = Path.Combine(_sessionDir, "keystrokes.ass");
-            string assText = BuildKeystrokesAssContent(keySnapshot, w, h, _options.KeystrokePosition);
+            string assText = BuildKeystrokesAssContent(
+                keySnapshot, w, h, _options.KeystrokePosition,
+                _options.KeystrokeCustomX, _options.KeystrokeCustomY);
             await File.WriteAllTextAsync(assPath, assText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
             assFilter = $"ass='{EscapeFfmpegFilterPath(assPath)}'";
         }

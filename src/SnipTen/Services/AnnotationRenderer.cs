@@ -50,7 +50,113 @@ public static class AnnotationRenderer
             case StepMarkerAnnotation marker:
                 RenderStepMarker(dc, marker);
                 break;
+            case MagnifierCalloutAnnotation magnifier:
+                RenderMagnifierCallout(dc, magnifier, baseImage);
+                break;
         }
+    }
+
+    private static void RenderMagnifierCallout(DrawingContext dc, MagnifierCalloutAnnotation mag, BitmapSource? baseImage)
+    {
+        double zoom = mag.EffectiveZoom;
+        double calloutR = mag.EffectiveCalloutRadius;
+        double srcR = mag.SourceRadius;
+        var sc = mag.SourceCenter;
+        var cc = mag.CalloutCenter;
+
+        // 1. External bitangent cone & connector lines from source circle to magnified callout circle
+        double dx = sc.X - cc.X;
+        double dy = sc.Y - cc.Y;
+        double dist = Math.Sqrt(dx * dx + dy * dy);
+        if (dist > Math.Abs(calloutR - srcR) + 4.0)
+        {
+            double ux = dx / dist;
+            double uy = dy / dist;
+            double vx = -uy;
+            double vy = ux;
+            double cosB = Math.Clamp((calloutR - srcR) / dist, -0.99, 0.99);
+            double sinB = Math.Sqrt(Math.Max(0.0, 1.0 - cosB * cosB));
+
+            double n1x = cosB * ux + sinB * vx;
+            double n1y = cosB * uy + sinB * vy;
+            double n2x = cosB * ux - sinB * vx;
+            double n2y = cosB * uy - sinB * vy;
+
+            var s1 = new WpfPoint(sc.X + srcR * n1x, sc.Y + srcR * n1y);
+            var s2 = new WpfPoint(sc.X + srcR * n2x, sc.Y + srcR * n2y);
+            var e1 = new WpfPoint(cc.X + calloutR * n1x, cc.Y + calloutR * n1y);
+            var e2 = new WpfPoint(cc.X + calloutR * n2x, cc.Y + calloutR * n2y);
+
+            var beamGeo = new StreamGeometry();
+            using (var ctx = beamGeo.Open())
+            {
+                ctx.BeginFigure(s1, isFilled: true, isClosed: true);
+                ctx.LineTo(e1, true, false);
+                ctx.LineTo(e2, true, false);
+                ctx.LineTo(s2, true, false);
+            }
+            beamGeo.Freeze();
+
+            var beamFill = new SolidColorBrush(MediaColor.FromArgb(0x24, mag.BorderColor.R, mag.BorderColor.G, mag.BorderColor.B));
+            beamFill.Freeze();
+            dc.DrawGeometry(beamFill, null, beamGeo);
+
+            var lineBrush = new SolidColorBrush(MediaColor.FromArgb(0xC8, mag.BorderColor.R, mag.BorderColor.G, mag.BorderColor.B));
+            lineBrush.Freeze();
+            var tangentPen = new MediaPen(lineBrush, Math.Max(1.4, mag.BorderThickness * 0.55));
+            tangentPen.Freeze();
+            dc.DrawLine(tangentPen, s1, e1);
+            dc.DrawLine(tangentPen, s2, e2);
+        }
+
+        // 2. Source detail ring on original image
+        var srcHaloPen = new MediaPen(new SolidColorBrush(MediaColor.FromArgb(0x90, 0x00, 0x00, 0x00)), 4.0);
+        srcHaloPen.Freeze();
+        var srcRingBrush = new SolidColorBrush(mag.BorderColor);
+        srcRingBrush.Freeze();
+        var srcRingPen = new MediaPen(srcRingBrush, Math.Max(2.0, mag.BorderThickness * 0.72));
+        srcRingPen.Freeze();
+        dc.DrawEllipse(null, srcHaloPen, sc, srcR, srcR);
+        dc.DrawEllipse(null, srcRingPen, sc, srcR, srcR);
+
+        // 3. Soft multi-ring drop shadow beneath the enlarged callout lens
+        var shadowOuter = new SolidColorBrush(MediaColor.FromArgb(0x28, 0x00, 0x00, 0x00));
+        var shadowInner = new SolidColorBrush(MediaColor.FromArgb(0x4C, 0x00, 0x00, 0x00));
+        shadowOuter.Freeze();
+        shadowInner.Freeze();
+        dc.DrawEllipse(shadowOuter, null, new WpfPoint(cc.X + 2.5, cc.Y + 5.0), calloutR + 5.5, calloutR + 5.5);
+        dc.DrawEllipse(shadowInner, null, new WpfPoint(cc.X + 1.5, cc.Y + 3.0), calloutR + 2.0, calloutR + 2.0);
+
+        // 4. Magnified circular lens content (zero-allocation exact affine DrawImage inside ellipse clip!)
+        var clipEllipse = new EllipseGeometry(cc, calloutR, calloutR);
+        clipEllipse.Freeze();
+        dc.PushClip(clipEllipse);
+        try
+        {
+            var backdrop = new SolidColorBrush(MediaColor.FromRgb(0x14, 0x16, 0x1E));
+            backdrop.Freeze();
+            dc.DrawEllipse(backdrop, null, cc, calloutR + 1, calloutR + 1);
+
+            if (baseImage != null)
+            {
+                double destX = cc.X - sc.X * zoom;
+                double destY = cc.Y - sc.Y * zoom;
+                var destRect = new WpfRect(destX, destY, baseImage.PixelWidth * zoom, baseImage.PixelHeight * zoom);
+                dc.DrawImage(baseImage, destRect);
+            }
+        }
+        finally
+        {
+            dc.Pop();
+        }
+
+        // 5. Crisp inner white highlight + outer accent ring on the callout lens
+        var innerWhitePen = new MediaPen(new SolidColorBrush(MediaColor.FromArgb(0xCC, 0xFF, 0xFF, 0xFF)), 1.4);
+        innerWhitePen.Freeze();
+        var outerRingPen = new MediaPen(srcRingBrush, Math.Clamp(mag.BorderThickness, 2.0, 6.0));
+        outerRingPen.Freeze();
+        dc.DrawEllipse(null, innerWhitePen, cc, Math.Max(1.0, calloutR - 1.2), Math.Max(1.0, calloutR - 1.2));
+        dc.DrawEllipse(null, outerRingPen, cc, calloutR, calloutR);
     }
 
     private static void RenderStepMarker(DrawingContext dc, StepMarkerAnnotation marker)

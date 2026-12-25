@@ -258,8 +258,8 @@ public partial class SettingsWindow : Window
         VideoMicDevicePanel.Opacity = micOn ? 1.0 : 0.48;
 
         bool keysOn = ToggleVideoShowKeystrokes.IsChecked == true;
-        VideoKeystrokePosPanel.IsEnabled = keysOn;
-        VideoKeystrokePosPanel.Opacity = keysOn ? 1.0 : 0.48;
+        VideoKeystrokePosPanel.Visibility = keysOn ? Visibility.Visible : Visibility.Collapsed;
+        UpdateKeystrokeCustomCoordsLabel();
 
         VideoDisplaySubPanel.Visibility = _settings.VideoCaptureMode == VideoCaptureMode.Display
             ? Visibility.Visible
@@ -267,6 +267,73 @@ public partial class SettingsWindow : Window
         VideoWindowSubPanel.Visibility = _settings.VideoCaptureMode == VideoCaptureMode.Window
             ? Visibility.Visible
             : Visibility.Collapsed;
+    }
+
+    private void UpdateKeystrokeCustomCoordsLabel()
+    {
+        if (TxtKeystrokeCustomCoords == null) return;
+        if (_settings.VideoKeystrokePosition == KeystrokeOverlayPosition.Custom)
+        {
+            int px = (int)Math.Round(_settings.VideoKeystrokeCustomX * 100);
+            int py = (int)Math.Round(_settings.VideoKeystrokeCustomY * 100);
+            TxtKeystrokeCustomCoords.Text = $"{_loc["KeyPosCustomSaved"]}: X {px}% • Y {py}%";
+            if (TryFindResource("AccentBrush") is System.Windows.Media.Brush ab)
+                TxtKeystrokeCustomCoords.Foreground = ab;
+        }
+        else
+        {
+            TxtKeystrokeCustomCoords.Text = _loc["KeyPosPickOnScreenHint"];
+            if (TryFindResource("TextSecondaryBrush") is System.Windows.Media.Brush sb)
+                TxtKeystrokeCustomCoords.Foreground = sb;
+        }
+    }
+
+    private void BtnPickKeystrokePos_Click(object sender, RoutedEventArgs e)
+    {
+        // Show picker on the selected display (or primary monitor when set to ALL/Window/Region)
+        Int32Rect targetMon = !string.IsNullOrWhiteSpace(_settings.VideoTargetDisplay) &&
+                              !string.Equals(_settings.VideoTargetDisplay, "ALL", StringComparison.OrdinalIgnoreCase)
+            ? ScreenCaptureService.ResolveDisplayPhysicalRect(_settings.VideoTargetDisplay)
+            : ScreenCaptureService.GetPrimaryMonitorPhysicalRect();
+
+        bool wasVisible = IsVisible;
+        Hide();
+        try
+        {
+            var picker = new KeystrokePositionPickerWindow(
+                targetMon,
+                _settings.VideoKeystrokeCustomX,
+                _settings.VideoKeystrokeCustomY,
+                _loc);
+            bool? ok = picker.ShowDialog();
+            if (ok == true)
+            {
+                _settings.VideoKeystrokeCustomX = picker.SelectedX;
+                _settings.VideoKeystrokeCustomY = picker.SelectedY;
+                _settings.VideoKeystrokePosition = KeystrokeOverlayPosition.Custom;
+
+                _isLoading = true;
+                try
+                {
+                    SelectComboByTag(ComboVideoKeystrokePos, KeystrokeOverlayPosition.Custom.ToString());
+                }
+                finally
+                {
+                    _isLoading = false;
+                }
+
+                UpdateKeystrokeCustomCoordsLabel();
+                _onSettingsChanged();
+            }
+        }
+        finally
+        {
+            if (wasVisible)
+            {
+                Show();
+                Activate();
+            }
+        }
     }
 
     private void PopulateDisplayTargets()

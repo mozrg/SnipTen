@@ -411,6 +411,38 @@
                             </StackPanel>
                         </ToggleButton>
 
+                        <!-- Magnifier Callout Tool (zoom small detail nearby on screenshot) -->
+                        <ToggleButton x:Name="BtnToolMagnifier"
+                                      Style="{StaticResource ToolToggleButtonStyle}"
+                                      ToolTip="{DynamicResource ToolMagnifier}"
+                                      Margin="2,0,0,0"
+                                      Click="BtnToolMagnifier_Click"
+                                      MouseRightButtonUp="BtnToolMagnifier_RightClick">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Grid>
+                                    <Path Data="{StaticResource IconLoupe}"
+                                          Stroke="{DynamicResource TextPrimaryBrush}"
+                                          StrokeThickness="1.6"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          Width="17" Height="17" Stretch="Uniform"/>
+                                    <Ellipse x:Name="MagnifierColorDot"
+                                             Width="7" Height="7"
+                                             Fill="#FF60CDFF"
+                                             Stroke="{DynamicResource ToolbarBgBrush}"
+                                             StrokeThickness="1"
+                                             HorizontalAlignment="Right"
+                                             VerticalAlignment="Bottom"
+                                             Margin="0,0,-2,-2"/>
+                                </Grid>
+                                <Path Data="{StaticResource IconChevronDown}"
+                                      Stroke="{DynamicResource TextSecondaryBrush}"
+                                      StrokeThickness="1.4"
+                                      Width="8" Height="8" Stretch="Uniform"
+                                      Margin="5,1,0,0"/>
+                            </StackPanel>
+                        </ToggleButton>
+
                         <!-- Eraser -->
                         <ToggleButton x:Name="BtnToolEraser"
                                       Style="{StaticResource ToolToggleButtonStyle}"
@@ -652,6 +684,14 @@
                                               Click="MenuOpenFile_Click">
                                         <MenuItem.Icon>
                                             <Path Data="{StaticResource IconOpen}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform"/>
+                                        </MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Style="{StaticResource FluentMenuItemStyle}"
+                                              Header="{DynamicResource MenuPasteImage}"
+                                              InputGestureText="Ctrl+V"
+                                              Click="MenuPasteImage_Click">
+                                        <MenuItem.Icon>
+                                            <Path Data="{StaticResource IconPaste}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform"/>
                                         </MenuItem.Icon>
                                     </MenuItem>
                                     <MenuItem x:Name="MenuSaveAsItem"
@@ -1124,6 +1164,51 @@
                         </Border>
                     </Popup>
 
+                    <!-- POPUP: MAGNIFIER CALLOUT FLYOUT -->
+                    <Popup x:Name="PopupMagnifier"
+                           PlacementTarget="{Binding ElementName=BtnToolMagnifier}"
+                           Placement="Bottom"
+                           VerticalOffset="6"
+                           StaysOpen="False"
+                           AllowsTransparency="True"
+                           PopupAnimation="Fade"
+                           Closed="ToolPopup_Closed">
+                        <Border Background="{DynamicResource FlyoutBgBrush}"
+                                BorderBrush="{DynamicResource FlyoutBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="14"
+                                Width="256"
+                                TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
+                                TextElement.FontFamily="Segoe UI">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="20" ShadowDepth="6" Opacity="0.42" Color="#000000"/>
+                            </Border.Effect>
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource FlyoutMagnifierTitle}" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8"/>
+
+                                <TextBlock Text="{DynamicResource FlyoutMagnifierZoom}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,6"/>
+                                <UniformGrid Columns="4" Margin="0,0,0,10">
+                                    <ToggleButton x:Name="BtnMagZoom20" Style="{StaticResource ToolToggleButtonStyle}" Height="30" MinWidth="44" Content="2×" Tag="2.0" Click="MagnifierZoom_Click"/>
+                                    <ToggleButton x:Name="BtnMagZoom25" Style="{StaticResource ToolToggleButtonStyle}" Height="30" MinWidth="44" Content="2.5×" Tag="2.5" Click="MagnifierZoom_Click"/>
+                                    <ToggleButton x:Name="BtnMagZoom30" Style="{StaticResource ToolToggleButtonStyle}" Height="30" MinWidth="44" Content="3×" Tag="3.0" Click="MagnifierZoom_Click"/>
+                                    <ToggleButton x:Name="BtnMagZoom40" Style="{StaticResource ToolToggleButtonStyle}" Height="30" MinWidth="44" Content="4×" Tag="4.0" Click="MagnifierZoom_Click"/>
+                                </UniformGrid>
+
+                                <Grid Margin="0,0,0,4">
+                                    <TextBlock Text="{DynamicResource FlyoutMagnifierSize}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
+                                    <TextBlock x:Name="MagnifierSizeValueText" HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
+                                </Grid>
+                                <Slider x:Name="SliderMagnifierSize" Style="{StaticResource FluentSliderStyle}" Minimum="44" Maximum="150" Value="78" ValueChanged="SliderMagnifierSize_ValueChanged"/>
+
+                                <TextBlock Text="{DynamicResource FlyoutColor}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="0,10,0,6"/>
+                                <WrapPanel x:Name="MagnifierSwatchesPanel" Margin="0,0,0,8"/>
+
+                                <TextBlock Text="{DynamicResource FlyoutMagnifierHint}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11.5" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+
                     <!-- POPUP: ERASER FLYOUT -->
                     <Popup x:Name="PopupEraser"
                            PlacementTarget="{Binding ElementName=BtnToolEraser}"
@@ -1209,6 +1294,10 @@
                             <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="4"
                                     Cursor="Hand" MouseLeftButtonUp="EmptyOpenFile_Click">
                                 <TextBlock Text="{DynamicResource EmptyChipOpen}" Foreground="{DynamicResource AccentBrush}" FontSize="12"/>
+                            </Border>
+                            <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="4"
+                                    Cursor="Hand" MouseLeftButtonUp="EmptyPasteImage_Click">
+                                <TextBlock Text="{DynamicResource EmptyChipPaste}" Foreground="{DynamicResource AccentBrush}" FontSize="12"/>
                             </Border>
                         </WrapPanel>
                     </StackPanel>

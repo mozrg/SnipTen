@@ -95,6 +95,11 @@ public sealed class AppSettings
     public string StepMarkerColor { get; set; } = "#FFEF4444";
     public double StepMarkerRadius { get; set; } = 16.0;
 
+    // Magnifier callout preferences
+    public string MagnifierColor { get; set; } = "#FF60CDFF";
+    public double MagnifierZoom { get; set; } = 2.5;
+    public double MagnifierRadius { get; set; } = 78.0;
+
     // Quick Markup preferences
     public string QuickMarkupColor { get; set; } = "#FFEF4444";
     public double QuickMarkupThickness { get; set; } = 5.0;
@@ -135,6 +140,8 @@ public sealed class AppSettings
     public bool VideoHighlightClicks { get; set; } = false;
     public bool VideoShowKeystrokes { get; set; } = false;
     public Services.KeystrokeOverlayPosition VideoKeystrokePosition { get; set; } = Services.KeystrokeOverlayPosition.BottomCenter;
+    public double VideoKeystrokeCustomX { get; set; } = 0.50;
+    public double VideoKeystrokeCustomY { get; set; } = 0.88;
     public bool VideoCopyToClipboard { get; set; } = true;
     public bool VideoShowStartToast { get; set; } = true;
     public bool VideoShowToast { get; set; } = true;
@@ -210,6 +217,8 @@ public sealed class AppSettings
 
         if (!Enum.IsDefined(VideoKeystrokePosition))
             VideoKeystrokePosition = Services.KeystrokeOverlayPosition.BottomCenter;
+        VideoKeystrokeCustomX = Math.Clamp(double.IsFinite(VideoKeystrokeCustomX) ? VideoKeystrokeCustomX : 0.50, 0.04, 0.96);
+        VideoKeystrokeCustomY = Math.Clamp(double.IsFinite(VideoKeystrokeCustomY) ? VideoKeystrokeCustomY : 0.88, 0.04, 0.96);
 
         VideoTargetDisplay ??= "";
         VideoTargetWindowProcess ??= "";

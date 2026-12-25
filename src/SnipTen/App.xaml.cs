@@ -121,13 +121,14 @@ public partial class App : WpfApplication
         bool previewTrayRec = e.Args.Any(a => a.Equals("--preview-tray-rec", StringComparison.OrdinalIgnoreCase));
         bool previewHistory = e.Args.Any(a => a.Equals("--preview-history", StringComparison.OrdinalIgnoreCase));
         bool previewTrim = e.Args.Any(a => a.Equals("--preview-trim", StringComparison.OrdinalIgnoreCase));
+        bool previewKeyPos = e.Args.Any(a => a.Equals("--preview-keypos", StringComparison.OrdinalIgnoreCase));
         bool previewOcr = e.Args.Any(a => a.Equals("--preview-ocr", StringComparison.OrdinalIgnoreCase));
         bool previewBeautify = e.Args.Any(a => a.Equals("--preview-beautify", StringComparison.OrdinalIgnoreCase));
         bool previewQr = e.Args.Any(a => a.Equals("--preview-qr", StringComparison.OrdinalIgnoreCase));
         string? previewTab = e.Args
             .FirstOrDefault(a => a.StartsWith("--tab=", StringComparison.OrdinalIgnoreCase))?
             .Substring(6);
-        bool isPreviewMode = previewSettings || previewToast || previewTray || previewTrayRec || previewHistory || previewTrim || previewOcr || previewBeautify || previewQr;
+        bool isPreviewMode = previewSettings || previewToast || previewTray || previewTrayRec || previewHistory || previewTrim || previewKeyPos || previewOcr || previewBeautify || previewQr;
 
         // Clean up any legacy SnipTenAutoStart elevated scheduled task from v1.0.4/v1.0.5
         if (!isPreviewMode)
@@ -216,6 +217,15 @@ public partial class App : WpfApplication
         else if (previewTrim && !string.IsNullOrEmpty(imageFileArg))
         {
             OpenVideoTrimWindow(imageFileArg);
+        }
+        else if (previewKeyPos)
+        {
+            var picker = new KeystrokePositionPickerWindow(
+                ScreenCaptureService.GetPrimaryMonitorPhysicalRect(),
+                _settingsService.Current.VideoKeystrokeCustomX,
+                _settingsService.Current.VideoKeystrokeCustomY,
+                _localization);
+            picker.Show();
         }
         else if (previewOcr && !string.IsNullOrEmpty(imageFileArg))
         {
@@ -788,7 +798,9 @@ public partial class App : WpfApplication
             ShowRecordingFrame: s.VideoShowRecordingFrame,
             Backend: s.VideoCaptureBackend,
             MicrophoneDeviceId: string.IsNullOrWhiteSpace(s.VideoMicrophoneDeviceId) ? null : s.VideoMicrophoneDeviceId,
-            KeystrokePosition: s.VideoKeystrokePosition);
+            KeystrokePosition: s.VideoKeystrokePosition,
+            KeystrokeCustomX: s.VideoKeystrokeCustomX,
+            KeystrokeCustomY: s.VideoKeystrokeCustomY);
 
         var recorder = new VideoRecordingService(opts, ffmpegPath);
         if (!recorder.Start(out string? err))

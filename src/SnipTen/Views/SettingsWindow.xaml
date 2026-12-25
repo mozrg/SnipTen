@@ -1207,7 +1207,7 @@
                                             <CheckBox x:Name="ToggleVideoShowKeystrokes" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
                                         </Grid>
 
-                                        <StackPanel x:Name="VideoKeystrokePosPanel" Margin="0,11,0,0">
+                                        <StackPanel x:Name="VideoKeystrokePosPanel" Visibility="Collapsed" Margin="0,11,0,0">
                                             <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,10"/>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
@@ -1229,7 +1229,33 @@
                                                     <ComboBoxItem Content="{DynamicResource KeyPosTopCenter}" Tag="TopCenter"/>
                                                     <ComboBoxItem Content="{DynamicResource KeyPosTopLeft}" Tag="TopLeft"/>
                                                     <ComboBoxItem Content="{DynamicResource KeyPosTopRight}" Tag="TopRight"/>
+                                                    <ComboBoxItem Content="{DynamicResource KeyPosCustom}" Tag="Custom"/>
                                                 </ComboBox>
+                                            </Grid>
+
+                                            <Grid Margin="0,9,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock x:Name="TxtKeystrokeCustomCoords"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           FontSize="12"
+                                                           VerticalAlignment="Center"/>
+                                                <Button x:Name="BtnPickKeystrokePos"
+                                                        Grid.Column="1"
+                                                        Style="{StaticResource FluentButtonStyle}"
+                                                        Padding="11,6"
+                                                        Click="BtnPickKeystrokePos_Click">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Path Data="{StaticResource IconCrosshairPos}"
+                                                              Stroke="{DynamicResource AccentBrush}"
+                                                              StrokeThickness="1.6"
+                                                              Width="14" Height="14" Stretch="Uniform"
+                                                              Margin="0,0,7,0"/>
+                                                        <TextBlock Text="{DynamicResource KeyPosPickOnScreenBtn}" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Button>
                                             </Grid>
                                         </StackPanel>
                                     </StackPanel>
