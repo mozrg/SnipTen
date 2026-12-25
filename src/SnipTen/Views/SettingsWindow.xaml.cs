@@ -151,6 +151,29 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private sealed record WindowTargetTag(string ProcessName, string Title);
+
+    public void SelectCategory(string category)
+    {
+        if (string.IsNullOrWhiteSpace(category)) return;
+        string normalized = category.Trim();
+        var radio = normalized.ToLowerInvariant() switch
+        {
+            "general" => NavGeneral,
+            "capture" => NavCapture,
+            "hotkeys" => NavHotkeys,
+            "save" => NavSave,
+            "video" => NavVideo,
+            "updates" => NavUpdates,
+            _ => null
+        };
+        if (radio != null)
+        {
+            radio.IsChecked = true;
+            ShowCategory(radio.Tag?.ToString() ?? "General");
+        }
+    }
+
     private void NavCategory_Checked(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded) return;
@@ -182,6 +205,9 @@ public partial class SettingsWindow : Window
     {
         RefreshHotkeyButtons();
         UpdateAdminModeUi();
+        PopulateDisplayTargets();
+        PopulateWindowTargets();
+        PopulateMicrophoneDevices();
         UpdateVideoAddonUi();
     }
 
@@ -226,7 +252,180 @@ public partial class SettingsWindow : Window
         bool isGif = _settings.VideoFormat == VideoOutputFormat.Gif;
         VideoAudioSettingsGroup.IsEnabled = !isGif;
         VideoAudioSettingsGroup.Opacity = isGif ? 0.50 : 1.0;
+
+        bool micOn = !isGif && ToggleVideoMic.IsChecked == true;
+        VideoMicDevicePanel.IsEnabled = micOn;
+        VideoMicDevicePanel.Opacity = micOn ? 1.0 : 0.48;
+
+        bool keysOn = ToggleVideoShowKeystrokes.IsChecked == true;
+        VideoKeystrokePosPanel.IsEnabled = keysOn;
+        VideoKeystrokePosPanel.Opacity = keysOn ? 1.0 : 0.48;
+
+        VideoDisplaySubPanel.Visibility = _settings.VideoCaptureMode == VideoCaptureMode.Display
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        VideoWindowSubPanel.Visibility = _settings.VideoCaptureMode == VideoCaptureMode.Window
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
+
+    private void PopulateDisplayTargets()
+    {
+        bool prevLoading = _isLoading;
+        _isLoading = true;
+        try
+        {
+            ComboVideoDisplayTarget.Items.Clear();
+            var monitors = ScreenCaptureService.ListDisplayMonitors();
+            string saved = _settings.VideoTargetDisplay ?? "";
+            ComboBoxItem? match = null;
+
+            foreach (var mon in monitors)
+            {
+                string label = string.Format(_loc["VideoMonitorLabel"], mon.Index);
+                string primarySuffix = mon.IsPrimary ? $" ({_loc["VideoMonitorPrimaryTag"]})" : "";
+                string displayText = $"{label}{primarySuffix} — {mon.PhysicalBounds.Width}×{mon.PhysicalBounds.Height}";
+                string tag = mon.IsPrimary ? "" : mon.DeviceName;
+                var item = new ComboBoxItem { Content = displayText, Tag = tag };
+                ComboVideoDisplayTarget.Items.Add(item);
+
+                if ((mon.IsPrimary && string.IsNullOrEmpty(saved)) ||
+                    string.Equals(mon.DeviceName, saved, StringComparison.OrdinalIgnoreCase))
+                {
+                    match = item;
+                }
+            }
+
+            var allItem = new ComboBoxItem { Content = _loc["VideoModeAllMonitors"], Tag = "ALL" };
+            ComboVideoDisplayTarget.Items.Add(allItem);
+            if (string.Equals(saved, "ALL", StringComparison.OrdinalIgnoreCase))
+                match = allItem;
+
+            ComboVideoDisplayTarget.SelectedItem = match ?? (ComboVideoDisplayTarget.Items.Count > 0 ? ComboVideoDisplayTarget.Items[0] : null);
+        }
+        finally
+        {
+            _isLoading = prevLoading;
+        }
+    }
+
+    private void PopulateWindowTargets()
+    {
+        bool prevLoading = _isLoading;
+        _isLoading = true;
+        try
+        {
+            ComboVideoTargetWindow.Items.Clear();
+            var pickItem = new ComboBoxItem
+            {
+                Content = _loc["VideoWindowPickOnStart"],
+                Tag = new WindowTargetTag("", "")
+            };
+            ComboVideoTargetWindow.Items.Add(pickItem);
+
+            string savedProc = _settings.VideoTargetWindowProcess ?? "";
+            string savedTitle = _settings.VideoTargetWindowTitle ?? "";
+            ComboBoxItem? match = string.IsNullOrEmpty(savedProc) && string.IsNullOrEmpty(savedTitle) ? pickItem : null;
+
+            var windows = WindowEnumerator.GetSelectableAppWindows();
+            foreach (var w in windows)
+            {
+                string shortTitle = w.Title.Length > 48 ? w.Title[..48] + "…" : w.Title;
+                string label = string.IsNullOrWhiteSpace(w.ProcessName)
+                    ? shortTitle
+                    : $"{shortTitle} ({w.ProcessName})";
+                var item = new ComboBoxItem
+                {
+                    Content = label,
+                    Tag = new WindowTargetTag(w.ProcessName, w.Title)
+                };
+                ComboVideoTargetWindow.Items.Add(item);
+
+                if (match == null &&
+                    !string.IsNullOrEmpty(savedProc) &&
+                    w.ProcessName.Equals(savedProc, StringComparison.OrdinalIgnoreCase) &&
+                    (string.IsNullOrEmpty(savedTitle) || w.Title.Equals(savedTitle, StringComparison.OrdinalIgnoreCase)))
+                {
+                    match = item;
+                }
+            }
+
+            // Preserve user's saved target window even if that app isn't open right now
+            if (match == null && (!string.IsNullOrEmpty(savedProc) || !string.IsNullOrEmpty(savedTitle)))
+            {
+                string fallbackTitle = string.IsNullOrEmpty(savedTitle) ? savedProc : savedTitle;
+                if (fallbackTitle.Length > 48) fallbackTitle = fallbackTitle[..48] + "…";
+                string label = string.IsNullOrEmpty(savedProc) ? fallbackTitle : $"{fallbackTitle} ({savedProc})";
+                var savedItem = new ComboBoxItem
+                {
+                    Content = label,
+                    Tag = new WindowTargetTag(savedProc, savedTitle)
+                };
+                ComboVideoTargetWindow.Items.Add(savedItem);
+                match = savedItem;
+            }
+
+            ComboVideoTargetWindow.SelectedItem = match ?? pickItem;
+        }
+        finally
+        {
+            _isLoading = prevLoading;
+        }
+    }
+
+    private void PopulateMicrophoneDevices()
+    {
+        bool prevLoading = _isLoading;
+        _isLoading = true;
+        try
+        {
+            ComboVideoMicDevice.Items.Clear();
+            var defItem = new ComboBoxItem
+            {
+                Content = _loc["VideoMicDefaultDevice"],
+                Tag = ""
+            };
+            ComboVideoMicDevice.Items.Add(defItem);
+
+            string savedId = _settings.VideoMicrophoneDeviceId ?? "";
+            ComboBoxItem? match = string.IsNullOrEmpty(savedId) ? defItem : null;
+
+            var mics = WasapiAudioRecorder.ListCaptureMicrophones();
+            foreach (var mic in mics)
+            {
+                var item = new ComboBoxItem
+                {
+                    Content = mic.FriendlyName,
+                    Tag = mic.Id
+                };
+                ComboVideoMicDevice.Items.Add(item);
+                if (string.Equals(mic.Id, savedId, StringComparison.OrdinalIgnoreCase))
+                    match = item;
+            }
+
+            // Preserve disconnected/saved microphone ID without silently wiping user choice
+            if (match == null && !string.IsNullOrEmpty(savedId))
+            {
+                var savedItem = new ComboBoxItem
+                {
+                    Content = savedId,
+                    Tag = savedId
+                };
+                ComboVideoMicDevice.Items.Add(savedItem);
+                match = savedItem;
+            }
+
+            ComboVideoMicDevice.SelectedItem = match ?? defItem;
+        }
+        finally
+        {
+            _isLoading = prevLoading;
+        }
+    }
+
+    private void BtnRefreshDisplays_Click(object sender, RoutedEventArgs e) => PopulateDisplayTargets();
+    private void BtnRefreshWindows_Click(object sender, RoutedEventArgs e) => PopulateWindowTargets();
+    private void BtnRefreshMics_Click(object sender, RoutedEventArgs e) => PopulateMicrophoneDevices();
 
     private void UpdateAdminModeUi()
     {
@@ -281,6 +480,8 @@ public partial class SettingsWindow : Window
 
             // Video settings
             SelectComboByTag(ComboVideoCaptureMode, _settings.VideoCaptureMode.ToString());
+            PopulateDisplayTargets();
+            PopulateWindowTargets();
             SelectComboByTag(ComboVideoBackend, _settings.VideoCaptureBackend.ToString());
             SelectComboByTag(ComboVideoStartDelay, _settings.VideoStartDelaySeconds.ToString());
             TxtVideoSaveFolder.Text = _settings.VideoSaveFolder;
@@ -291,13 +492,16 @@ public partial class SettingsWindow : Window
             SelectComboByTag(ComboVideoAudioBitrate, _settings.VideoAudioBitrateKbps.ToString());
             ToggleVideoSysAudio.IsChecked = _settings.VideoRecordSystemAudio;
             ToggleVideoMic.IsChecked = _settings.VideoRecordMicrophone;
+            PopulateMicrophoneDevices();
             ToggleVideoCursor.IsChecked = _settings.VideoDrawCursor;
             ToggleVideoShowFrame.IsChecked = _settings.VideoShowRecordingFrame;
             ToggleVideoFloatingBar.IsChecked = _settings.VideoShowFloatingBar;
             ToggleVideoOpenTrim.IsChecked = _settings.VideoOpenTrimAfterRecord;
             ToggleVideoHighlightClicks.IsChecked = _settings.VideoHighlightClicks;
             ToggleVideoShowKeystrokes.IsChecked = _settings.VideoShowKeystrokes;
+            SelectComboByTag(ComboVideoKeystrokePos, _settings.VideoKeystrokePosition.ToString());
             ToggleVideoCopyClip.IsChecked = _settings.VideoCopyToClipboard;
+            ToggleVideoShowStartToast.IsChecked = _settings.VideoShowStartToast;
             ToggleVideoShowToast.IsChecked = _settings.VideoShowToast;
             UpdateVideoAddonUi();
         }
@@ -472,6 +676,13 @@ public partial class SettingsWindow : Window
         // Video settings
         if (Enum.TryParse<VideoCaptureMode>(GetSelectedTag(ComboVideoCaptureMode), out var vMode))
             _settings.VideoCaptureMode = vMode;
+        if (ComboVideoDisplayTarget.SelectedItem is ComboBoxItem dispItem)
+            _settings.VideoTargetDisplay = dispItem.Tag?.ToString() ?? "";
+        if (ComboVideoTargetWindow.SelectedItem is ComboBoxItem winItem && winItem.Tag is WindowTargetTag wt)
+        {
+            _settings.VideoTargetWindowProcess = wt.ProcessName;
+            _settings.VideoTargetWindowTitle = wt.Title;
+        }
         if (Enum.TryParse<VideoCaptureBackend>(GetSelectedTag(ComboVideoBackend), out var vBackend))
             _settings.VideoCaptureBackend = vBackend;
         if (int.TryParse(GetSelectedTag(ComboVideoStartDelay), out int vDelay))
@@ -489,13 +700,18 @@ public partial class SettingsWindow : Window
 
         _settings.VideoRecordSystemAudio = ToggleVideoSysAudio.IsChecked == true;
         _settings.VideoRecordMicrophone = ToggleVideoMic.IsChecked == true;
+        if (ComboVideoMicDevice.SelectedItem is ComboBoxItem micItem)
+            _settings.VideoMicrophoneDeviceId = micItem.Tag?.ToString() ?? "";
         _settings.VideoDrawCursor = ToggleVideoCursor.IsChecked == true;
         _settings.VideoShowRecordingFrame = ToggleVideoShowFrame.IsChecked == true;
         _settings.VideoShowFloatingBar = ToggleVideoFloatingBar.IsChecked == true;
         _settings.VideoOpenTrimAfterRecord = ToggleVideoOpenTrim.IsChecked == true;
         _settings.VideoHighlightClicks = ToggleVideoHighlightClicks.IsChecked == true;
         _settings.VideoShowKeystrokes = ToggleVideoShowKeystrokes.IsChecked == true;
+        if (Enum.TryParse<KeystrokeOverlayPosition>(GetSelectedTag(ComboVideoKeystrokePos), out var keyPos))
+            _settings.VideoKeystrokePosition = keyPos;
         _settings.VideoCopyToClipboard = ToggleVideoCopyClip.IsChecked == true;
+        _settings.VideoShowStartToast = ToggleVideoShowStartToast.IsChecked == true;
         _settings.VideoShowToast = ToggleVideoShowToast.IsChecked == true;
         UpdateVideoAudioGroupState();
 

@@ -16,10 +16,24 @@ public enum VideoOutputFormat
 public enum VideoCaptureMode
 {
     SelectRegion = 0,
-    ActiveMonitor = 1,
-    PrimaryMonitor = 2,
-    AllMonitors = 3
+    Display = 1,
+    Window = 4
 }
+
+public enum KeystrokeOverlayPosition
+{
+    BottomCenter = 0,
+    BottomLeft = 1,
+    BottomRight = 2,
+    TopCenter = 3,
+    TopLeft = 4,
+    TopRight = 5
+}
+
+public sealed record RecordedKeystrokeEvent(
+    double StartSeconds,
+    double EndSeconds,
+    string Label);
 
 public enum VideoQuality
 {
@@ -59,7 +73,9 @@ public sealed record VideoRecordingOptions(
     VideoEncoderPreset Preset = VideoEncoderPreset.Veryfast,
     int AudioBitrateKbps = 192,
     bool ShowRecordingFrame = true,
-    VideoCaptureBackend Backend = VideoCaptureBackend.Auto);
+    VideoCaptureBackend Backend = VideoCaptureBackend.Auto,
+    string? MicrophoneDeviceId = null,
+    KeystrokeOverlayPosition KeystrokePosition = KeystrokeOverlayPosition.BottomCenter);
 
 public sealed record VideoRecordingResult(
     bool Success,
@@ -79,6 +95,8 @@ public sealed class VideoRecordingService : IDisposable
     private readonly string _ffmpegPath;
     private readonly string _sessionDir;
     private readonly List<string> _segments = [];
+    private readonly List<RecordedKeystrokeEvent> _keystrokes = [];
+    private readonly object _keystrokeLock = new();
     private readonly Stopwatch _activeTimer = new();
 
     private Process? _activeFfmpeg;
@@ -233,7 +251,10 @@ public sealed class VideoRecordingService : IDisposable
 
                 if (_options.RecordMicrophone)
                 {
-                    _micAudio = new WasapiAudioRecorder(Path.Combine(_sessionDir, "mic.wav"), loopback: false);
+                    _micAudio = new WasapiAudioRecorder(
+                        Path.Combine(_sessionDir, "mic.wav"),
+                        loopback: false,
+                        deviceId: _options.MicrophoneDeviceId);
                     _micAudio.Start();
                 }
             }
@@ -258,6 +279,124 @@ public sealed class VideoRecordingService : IDisposable
         _systemAudio?.SetPaused(true);
         _micAudio?.SetPaused(true);
         StopCurrentVideoSegment();
+    }
+
+    /// <summary>
+    /// Silently records a pressed key/hotkey timestamped to the active recording timeline.
+    /// Nothing is displayed on screen during capture; keystrokes are burned into the final video on export.
+    /// </summary>
+    public void RecordKeystroke(string label)
+    {
+        if (_isStopped || _isPaused || string.IsNullOrWhiteSpace(label)) return;
+
+        string clean = label.Trim();
+        if (clean.Length > 40) clean = clean[..40];
+
+        double now = Math.Max(0.0, _activeTimer.Elapsed.TotalSeconds);
+        const double displayDuration = 1.35;
+
+        lock (_keystrokeLock)
+        {
+            if (_keystrokes.Count > 0)
+            {
+                var prev = _keystrokes[^1];
+                if (prev.EndSeconds > now)
+                {
+                    double clampedEnd = Math.Max(prev.StartSeconds + 0.08, now);
+                    _keystrokes[^1] = prev with { EndSeconds = clampedEnd };
+                }
+            }
+            _keystrokes.Add(new RecordedKeystrokeEvent(now, now + displayDuration, clean));
+        }
+    }
+
+    public static string EscapeFfmpegFilterPath(string filePath)
+    {
+        // FFmpeg filtergraph option value escaping for Windows paths (e.g. C\:/Users/.../keystrokes.ass)
+        return filePath
+            .Replace("\\", "/", StringComparison.Ordinal)
+            .Replace(":", "\\:", StringComparison.Ordinal)
+            .Replace("'", "\\'", StringComparison.Ordinal)
+            .Replace("[", "\\[", StringComparison.Ordinal)
+            .Replace("]", "\\]", StringComparison.Ordinal)
+            .Replace(",", "\\,", StringComparison.Ordinal)
+            .Replace(";", "\\;", StringComparison.Ordinal);
+    }
+
+    public static string BuildKeystrokesAssContent(
+        IReadOnlyList<RecordedKeystrokeEvent> events,
+        int videoWidth,
+        int videoHeight,
+        KeystrokeOverlayPosition position)
+    {
+        int w = Math.Max(64, videoWidth & ~1);
+        int h = Math.Max(64, videoHeight & ~1);
+        int minDim = Math.Min(w, h);
+
+        int fontSize = Math.Clamp((int)Math.Round(minDim * 0.036), 16, 42);
+        int boxPad = Math.Clamp((int)Math.Round(fontSize * 0.36), 6, 14);
+        int marginH = Math.Clamp((int)Math.Round(w * 0.025), 16, 44);
+        int marginV = Math.Clamp((int)Math.Round(h * 0.036), 16, 42);
+
+        int alignment = position switch
+        {
+            KeystrokeOverlayPosition.BottomLeft => 1,
+            KeystrokeOverlayPosition.BottomRight => 3,
+            KeystrokeOverlayPosition.TopLeft => 7,
+            KeystrokeOverlayPosition.TopCenter => 8,
+            KeystrokeOverlayPosition.TopRight => 9,
+            _ => 2 // BottomCenter
+        };
+
+        var sb = new StringBuilder(512 + events.Count * 80);
+        sb.AppendLine("[Script Info]");
+        sb.AppendLine("ScriptType: v4.00+");
+        sb.AppendLine("WrapStyle: 2");
+        sb.AppendLine("ScaledBorderAndShadow: yes");
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"PlayResX: {w}"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"PlayResY: {h}"));
+        sb.AppendLine();
+        sb.AppendLine("[V4+ Styles]");
+        sb.AppendLine("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding");
+        // BorderStyle=3 renders an opaque/translucent dark pill box around the keystroke text (&HAABBGGRR)
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
+            $"Style: KeyBadge,Segoe UI,{fontSize},&H00FFFFFF,&H00FFFFFF,&H24201816,&H60000000,-1,0,0,0,100,100,0.4,0,3,{boxPad},0,{alignment},{marginH},{marginH},{marginV},1"));
+        sb.AppendLine();
+        sb.AppendLine("[Events]");
+        sb.AppendLine("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text");
+
+        foreach (var ev in events)
+        {
+            if (string.IsNullOrWhiteSpace(ev.Label) || ev.EndSeconds <= ev.StartSeconds) continue;
+            string startTs = FormatAssTimestamp(ev.StartSeconds);
+            string endTs = FormatAssTimestamp(ev.EndSeconds);
+            string escaped = EscapeAssText(ev.Label);
+            sb.AppendLine($"Dialogue: 0,{startTs},{endTs},KeyBadge,,0,0,0,,{{\\fad(75,190)}}\\h{escaped}\\h");
+        }
+
+        return sb.ToString();
+    }
+
+    private static string FormatAssTimestamp(double seconds)
+    {
+        double clamped = Math.Max(0.0, seconds);
+        int totalCentis = (int)Math.Round(clamped * 100.0);
+        int cs = totalCentis % 100;
+        int totalSec = totalCentis / 100;
+        int s = totalSec % 60;
+        int m = (totalSec / 60) % 60;
+        int h = totalSec / 3600;
+        return string.Create(CultureInfo.InvariantCulture, $"{h}:{m:D2}:{s:D2}.{cs:D2}");
+    }
+
+    private static string EscapeAssText(string text)
+    {
+        return text
+            .Replace("\r", "", StringComparison.Ordinal)
+            .Replace("\n", " ", StringComparison.Ordinal)
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("{", "\\{", StringComparison.Ordinal)
+            .Replace("}", "\\}", StringComparison.Ordinal);
     }
 
     public void Resume()
@@ -424,6 +563,22 @@ public sealed class VideoRecordingService : IDisposable
     private async Task FinalizeOutputAsync(string videoInput, string outputPath, string? sysWav, string? micWav)
     {
         int audioBitrate = _options.AudioBitrateKbps is 128 or 192 or 256 or 320 ? _options.AudioBitrateKbps : 192;
+        var (w, h, _, _, crf, preset) = ComputeEncodingParams(_options);
+
+        string? assFilter = null;
+        List<RecordedKeystrokeEvent> keySnapshot;
+        lock (_keystrokeLock)
+        {
+            keySnapshot = [.. _keystrokes];
+        }
+
+        if (keySnapshot.Count > 0)
+        {
+            string assPath = Path.Combine(_sessionDir, "keystrokes.ass");
+            string assText = BuildKeystrokesAssContent(keySnapshot, w, h, _options.KeystrokePosition);
+            await File.WriteAllTextAsync(assPath, assText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            assFilter = $"ass='{EscapeFfmpegFilterPath(assPath)}'";
+        }
 
         if (_options.Format == VideoOutputFormat.Gif)
         {
@@ -435,7 +590,8 @@ public sealed class VideoRecordingService : IDisposable
                 VideoQuality.Ultra => 1920,
                 _ => 1280
             };
-            string filter = $"fps={gifFps},scale='min({maxWidth},iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3";
+            string prefixFilter = assFilter != null ? $"{assFilter}," : "";
+            string filter = $"{prefixFilter}fps={gifFps},scale='min({maxWidth},iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3";
             await RunFfmpegArgsAsync(["-y", "-hide_banner", "-loglevel", "error", "-i", videoInput, "-vf", filter, "-loop", "0", outputPath]);
             return;
         }
@@ -450,21 +606,31 @@ public sealed class VideoRecordingService : IDisposable
                 _ => ["-c:v", "libvpx", "-b:v", "6M", "-crf", "18", "-deadline", "realtime", "-cpu-used", "5"]
             };
             string[] audioArgs = ["-c:a", "libopus", "-b:a", $"{audioBitrate}k"];
-            await RunFfmpegArgsAsync(BuildMuxArgList(videoInput, outputPath, sysWav, micWav, vp8Args, audioArgs));
+            await RunFfmpegArgsAsync(BuildMuxArgList(videoInput, outputPath, sysWav, micWav, vp8Args, audioArgs, assFilter));
             return;
         }
 
-        // MP4: fast stream copy when no re-encode needed, plus AAC audio muxing
+        // MP4: burn keystrokes via libass re-encode if recorded, otherwise ultra-fast lossless stream copy!
+        string[] mp4VideoArgs = assFilter != null
+            ? ["-c:v", "libx264", "-preset", preset, "-crf", crf.ToString(CultureInfo.InvariantCulture), "-pix_fmt", "yuv420p"]
+            : ["-c:v", "copy"];
+
         if (sysWav == null && micWav == null)
         {
-            await RunFfmpegArgsAsync(["-y", "-hide_banner", "-loglevel", "error", "-i", videoInput, "-c", "copy", "-movflags", "+faststart", outputPath]);
+            var args = new List<string> { "-y", "-hide_banner", "-loglevel", "error", "-i", videoInput };
+            if (assFilter != null)
+                args.AddRange(["-vf", assFilter]);
+            args.AddRange(mp4VideoArgs);
+            args.AddRange(["-movflags", "+faststart", outputPath]);
+            await RunFfmpegArgsAsync(args);
         }
         else
         {
             await RunFfmpegArgsAsync(BuildMuxArgList(
                 videoInput, outputPath, sysWav, micWav,
-                ["-c:v", "copy"],
-                ["-c:a", "aac", "-b:a", $"{audioBitrate}k", "-movflags", "+faststart"]));
+                mp4VideoArgs,
+                ["-c:a", "aac", "-b:a", $"{audioBitrate}k", "-movflags", "+faststart"],
+                assFilter));
         }
     }
 
@@ -474,14 +640,25 @@ public sealed class VideoRecordingService : IDisposable
         string? sysWav,
         string? micWav,
         string[] videoCodecArgs,
-        string[] audioCodecArgs)
+        string[] audioCodecArgs,
+        string? videoFilter = null)
     {
         var args = new List<string> { "-y", "-hide_banner", "-loglevel", "error", "-i", video };
         if (sysWav != null && micWav != null)
         {
-            args.AddRange(["-i", sysWav, "-i", micWav,
-                "-filter_complex", "[1:a][2:a]amix=inputs=2:duration=longest:dropout_transition=2[aout]",
-                "-map", "0:v", "-map", "[aout]"]);
+            args.AddRange(["-i", sysWav, "-i", micWav]);
+            if (!string.IsNullOrEmpty(videoFilter))
+            {
+                args.AddRange([
+                    "-filter_complex", $"[0:v]{videoFilter}[vout];[1:a][2:a]amix=inputs=2:duration=longest:dropout_transition=2[aout]",
+                    "-map", "[vout]", "-map", "[aout]"]);
+            }
+            else
+            {
+                args.AddRange([
+                    "-filter_complex", "[1:a][2:a]amix=inputs=2:duration=longest:dropout_transition=2[aout]",
+                    "-map", "0:v", "-map", "[aout]"]);
+            }
             args.AddRange(videoCodecArgs);
             args.AddRange(audioCodecArgs);
             args.AddRange(["-shortest", output]);
@@ -492,12 +669,16 @@ public sealed class VideoRecordingService : IDisposable
         if (singleAudio != null)
         {
             args.AddRange(["-i", singleAudio, "-map", "0:v", "-map", "1:a"]);
+            if (!string.IsNullOrEmpty(videoFilter))
+                args.AddRange(["-vf", videoFilter]);
             args.AddRange(videoCodecArgs);
             args.AddRange(audioCodecArgs);
             args.AddRange(["-shortest", output]);
             return args;
         }
 
+        if (!string.IsNullOrEmpty(videoFilter))
+            args.AddRange(["-vf", videoFilter]);
         args.AddRange(videoCodecArgs);
         args.Add(output);
         return args;

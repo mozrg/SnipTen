@@ -24,6 +24,7 @@ public partial class ToastNotificationWindow : Window
     private readonly Action<BitmapSource>? _onPinImage;
     private readonly Action<string>? _onTrimVideo;
     private readonly Action<string>? _onCompressVideo;
+    private readonly bool _excludeFromCapture;
     private readonly DispatcherTimer _countdownTimer;
     private int _remainingSeconds;
     private bool _closing;
@@ -107,6 +108,59 @@ public partial class ToastNotificationWindow : Window
         Closed += OnClosed;
     }
 
+    /// <summary>
+    /// Compact notification shown when video recording starts (excluded from screen capture via WDA_EXCLUDEFROMCAPTURE
+    /// so the toast never leaks into the recorded video!).
+    /// </summary>
+    public static ToastNotificationWindow CreateRecordingStartedToast(
+        string title,
+        string subtitle,
+        string meta,
+        LocalizationService loc,
+        int durationSeconds = 3)
+    {
+        return new ToastNotificationWindow(title, subtitle, meta, loc, durationSeconds, excludeFromCapture: true);
+    }
+
+    private ToastNotificationWindow(
+        string title,
+        string subtitle,
+        string meta,
+        LocalizationService loc,
+        int durationSeconds,
+        bool excludeFromCapture)
+    {
+        InitializeComponent();
+        _loc = loc;
+        _onOpenEditor = _ => { };
+        _excludeFromCapture = excludeFromCapture;
+        _remainingSeconds = Math.Clamp(durationSeconds, 2, 10);
+
+        AppIconImage.Source = TrayIconService.GetCachedWpfAppIcon(32);
+        ThumbnailImage.Source = TrayIconService.GetCachedWpfAppIcon(64);
+        BtnPin.Visibility = Visibility.Collapsed;
+        ToastTitleText.Text = title;
+        ToastSubtitleText.Text = subtitle;
+        ToastMetaText.Text = meta;
+        UpdateTimerText();
+
+        _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _countdownTimer.Tick += CountdownTimer_Tick;
+
+        Opacity = 0;
+        if (_excludeFromCapture)
+        {
+            SourceInitialized += (_, _) =>
+            {
+                var hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd != IntPtr.Zero)
+                    NativeMethods.SetWindowDisplayAffinity(hwnd, NativeMethods.WDA_EXCLUDEFROMCAPTURE);
+            };
+        }
+        Loaded += OnLoaded;
+        Closed += OnClosed;
+    }
+
     private static BitmapSource CreateCompactThumbnail(BitmapSource source)
     {
         int maxDim = Math.Max(source.PixelWidth, source.PixelHeight);
@@ -126,6 +180,8 @@ public partial class ToastNotificationWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd != IntPtr.Zero)
         {
+            if (_excludeFromCapture)
+                NativeMethods.SetWindowDisplayAffinity(hwnd, NativeMethods.WDA_EXCLUDEFROMCAPTURE);
             NativeMethods.SetWindowPos(
                 hwnd,
                 NativeMethods.HWND_TOPMOST,
@@ -236,7 +292,11 @@ public partial class ToastNotificationWindow : Window
             return;
         }
 
-        if (_result == null) return;
+        if (_result == null)
+        {
+            DismissAnimated();
+            return;
+        }
 
         var res = _result;
         _countdownTimer.Stop();

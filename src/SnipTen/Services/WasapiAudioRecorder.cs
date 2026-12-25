@@ -4,16 +4,20 @@ using System.Runtime.InteropServices;
 
 namespace SnipTen.Services;
 
+public sealed record AudioDeviceOption(string Id, string FriendlyName);
+
 /// <summary>
 /// Zero-dependency native Windows Core Audio (WASAPI) recorder supporting BOTH:
 /// - System Audio Loopback (captures desktop/game/browser sound without Stereo Mix or virtual cables)
-/// - Default Microphone input
+/// - Any specific user-selected Microphone input (or default microphone)
 /// Outputs standard 16-bit Stereo PCM WAV kept in continuous wall-clock sync (writing silence during quiet desktop moments)
 /// with clean Pause / Resume support.
 /// </summary>
 public sealed class WasapiAudioRecorder : IDisposable
 {
     private const int CLSCTX_ALL = 23;
+    private const int DEVICE_STATE_ACTIVE = 0x00000001;
+    private const int STGM_READ = 0;
     private const int AUDCLNT_SHAREMODE_SHARED = 0;
     private const uint AUDCLNT_STREAMFLAGS_LOOPBACK = 0x00020000;
     private const uint AUDCLNT_BUFFERFLAGS_SILENT = 0x00000002;
@@ -23,9 +27,11 @@ public sealed class WasapiAudioRecorder : IDisposable
     private static readonly Guid KSDATAFORMAT_SUBTYPE_IEEE_FLOAT = new("00000003-0000-0010-8000-00aa00389b71");
     private static readonly Guid IID_IAudioClient = new("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
     private static readonly Guid IID_IAudioCaptureClient = new("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
+    private static readonly PROPERTYKEY PKEY_Device_FriendlyName = new(new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), 14);
 
     private readonly bool _loopback;
     private readonly string _wavPath;
+    private readonly string? _deviceId;
     private Thread? _captureThread;
     private volatile bool _stopRequested;
     private volatile bool _isPaused;
@@ -34,10 +40,83 @@ public sealed class WasapiAudioRecorder : IDisposable
     public bool HasCapturedAudio { get; private set; }
     public string WavPath => _wavPath;
 
-    public WasapiAudioRecorder(string wavPath, bool loopback)
+    public WasapiAudioRecorder(string wavPath, bool loopback, string? deviceId = null)
     {
         _wavPath = wavPath;
         _loopback = loopback;
+        _deviceId = deviceId;
+    }
+
+    /// <summary>
+    /// Enumerates all active Windows microphone / capture audio endpoints using native WASAPI COM.
+    /// </summary>
+    public static List<AudioDeviceOption> ListCaptureMicrophones()
+    {
+        var result = new List<AudioDeviceOption>();
+        IMMDeviceEnumerator? enumerator = null;
+        IMMDeviceCollection? collection = null;
+        try
+        {
+            var enumeratorType = Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"));
+            if (enumeratorType == null) return result;
+            enumerator = Activator.CreateInstance(enumeratorType) as IMMDeviceEnumerator;
+            if (enumerator == null) return result;
+
+            if (enumerator.EnumAudioEndpoints(1 /* eCapture */, DEVICE_STATE_ACTIVE, out collection) != 0 || collection == null)
+                return result;
+
+            if (collection.GetCount(out uint count) != 0)
+                return result;
+
+            for (uint i = 0; i < count; i++)
+            {
+                IMMDevice? dev = null;
+                IPropertyStore? store = null;
+                try
+                {
+                    if (collection.Item(i, out dev) != 0 || dev == null) continue;
+                    if (dev.GetId(out string id) != 0 || string.IsNullOrWhiteSpace(id)) continue;
+
+                    string name = id;
+                    if (dev.OpenPropertyStore(STGM_READ, out store) == 0 && store != null)
+                    {
+                        var key = PKEY_Device_FriendlyName;
+                        if (store.GetValue(ref key, out PROPVARIANT pv) == 0)
+                        {
+                            try
+                            {
+                                if (pv.vt == 31 /* VT_LPWSTR */ && pv.ptr != IntPtr.Zero)
+                                {
+                                    string? s = Marshal.PtrToStringUni(pv.ptr);
+                                    if (!string.IsNullOrWhiteSpace(s))
+                                        name = s;
+                                }
+                            }
+                            finally
+                            {
+                                PropVariantClear(ref pv);
+                            }
+                        }
+                    }
+
+                    result.Add(new AudioDeviceOption(id, name));
+                }
+                catch { }
+                finally
+                {
+                    if (store != null) Marshal.ReleaseComObject(store);
+                    if (dev != null) Marshal.ReleaseComObject(dev);
+                }
+            }
+        }
+        catch { }
+        finally
+        {
+            if (collection != null) Marshal.ReleaseComObject(collection);
+            if (enumerator != null) Marshal.ReleaseComObject(enumerator);
+        }
+
+        return result;
     }
 
     public bool Start()
@@ -95,8 +174,16 @@ public sealed class WasapiAudioRecorder : IDisposable
             if (enumerator == null) return;
 
             int dataFlow = _loopback ? 0 : 1; // 0 = eRender (Loopback), 1 = eCapture (Mic)
-            if (enumerator.GetDefaultAudioEndpoint(dataFlow, 1 /* eMultimedia */, out device) != 0 || device == null)
-                return;
+            if (!_loopback && !string.IsNullOrWhiteSpace(_deviceId))
+            {
+                if (enumerator.GetDevice(_deviceId, out device) != 0)
+                    device = null;
+            }
+            if (device == null)
+            {
+                if (enumerator.GetDefaultAudioEndpoint(dataFlow, 1 /* eMultimedia */, out device) != 0 || device == null)
+                    return;
+            }
 
             Guid iidClient = IID_IAudioClient;
             if (device.Activate(ref iidClient, CLSCTX_ALL, IntPtr.Zero, out object clientObj) != 0)
@@ -340,17 +427,55 @@ public sealed class WasapiAudioRecorder : IDisposable
         public Guid SubFormat;
     }
 
+    [DllImport("ole32.dll")]
+    private static extern int PropVariantClear(ref PROPVARIANT pvar);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROPERTYKEY
+    {
+        public Guid fmtid;
+        public uint pid;
+        public PROPERTYKEY(Guid g, uint p) { fmtid = g; pid = p; }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROPVARIANT
+    {
+        public ushort vt;
+        public ushort r1, r2, r3;
+        public IntPtr ptr;
+        public IntPtr ptr2;
+    }
+
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDeviceEnumerator
     {
-        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IMMDeviceCollection ppDevices);
         [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppEndpoint);
+        [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string pwstrId, out IMMDevice ppDevice);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out uint pcDevices);
+        [PreserveSig] int Item(uint nDevice, out IMMDevice ppDevice);
     }
 
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDevice
     {
         [PreserveSig] int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+        [PreserveSig] int OpenPropertyStore(int stgmAccess, out IPropertyStore ppProperties);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string ppstrId);
+    }
+
+    [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint cProps);
+        [PreserveSig] int GetAt(uint iProp, out PROPERTYKEY pkey);
+        [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);
     }
 
     [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

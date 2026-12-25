@@ -802,25 +802,82 @@
                             <!-- Locked until Video Addon is downloaded (grayed out & disabled until installed!) -->
                             <StackPanel x:Name="VideoSettingsPanel">
 
-                                <!-- Video Capture Region Mode (Manual / Active Monitor / Primary / All) -->
+                                <!-- Video Capture Mode (OBS-style: Display / Window / Manual Region) + Dynamic Sub-settings -->
                                 <Border Style="{StaticResource SettingsCardStyle}">
-                                    <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="Auto"/>
-                                        </Grid.RowDefinitions>
-                                        <StackPanel>
-                                            <TextBlock Text="{DynamicResource SettingsVideoCaptureMode}" Style="{StaticResource RowTitleStyle}"/>
-                                            <TextBlock Text="{DynamicResource SettingsVideoCaptureModeDesc}" Style="{StaticResource RowDescStyle}"/>
-                                        </StackPanel>
-                                        <ComboBox x:Name="ComboVideoCaptureMode" Grid.Row="1" Style="{StaticResource FluentComboBoxStyle}"
+                                    <StackPanel>
+                                        <TextBlock Text="{DynamicResource SettingsVideoCaptureMode}" Style="{StaticResource RowTitleStyle}"/>
+                                        <TextBlock Text="{DynamicResource SettingsVideoCaptureModeDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        <ComboBox x:Name="ComboVideoCaptureMode" Style="{StaticResource FluentComboBoxStyle}"
                                                   Margin="0,10,0,0" SelectionChanged="SettingsControl_Changed">
+                                            <ComboBoxItem Content="{DynamicResource VideoModeDisplay}" Tag="Display"/>
+                                            <ComboBoxItem Content="{DynamicResource VideoModeWindow}" Tag="Window"/>
                                             <ComboBoxItem Content="{DynamicResource VideoModeSelectRegion}" Tag="SelectRegion"/>
-                                            <ComboBoxItem Content="{DynamicResource VideoModeActiveMonitor}" Tag="ActiveMonitor"/>
-                                            <ComboBoxItem Content="{DynamicResource VideoModePrimaryMonitor}" Tag="PrimaryMonitor"/>
-                                            <ComboBoxItem Content="{DynamicResource VideoModeAllMonitors}" Tag="AllMonitors"/>
                                         </ComboBox>
-                                    </Grid>
+
+                                        <!-- Sub-setting for Display Capture: Monitor Picker + All Monitors -->
+                                        <StackPanel x:Name="VideoDisplaySubPanel" Visibility="Collapsed" Margin="0,11,0,0">
+                                            <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,10"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{DynamicResource SettingsVideoDisplayTarget}"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           FontSize="12.5"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,12,0"/>
+                                                <ComboBox x:Name="ComboVideoDisplayTarget"
+                                                          Grid.Column="1"
+                                                          Style="{StaticResource FluentComboBoxStyle}"
+                                                          SelectionChanged="SettingsControl_Changed"/>
+                                                <Button Grid.Column="2"
+                                                        Style="{StaticResource ToolIconButtonStyle}"
+                                                        Width="32" Height="32" MinWidth="32" Padding="0"
+                                                        Margin="6,0,0,0"
+                                                        ToolTip="{DynamicResource SettingsRefreshListTooltip}"
+                                                        Click="BtnRefreshDisplays_Click">
+                                                    <Path Data="{StaticResource IconRepeat}"
+                                                          Stroke="{DynamicResource TextPrimaryBrush}"
+                                                          StrokeThickness="1.5"
+                                                          Width="13" Height="13" Stretch="Uniform"/>
+                                                </Button>
+                                            </Grid>
+                                        </StackPanel>
+
+                                        <!-- Sub-setting for Window Capture: App Window Picker -->
+                                        <StackPanel x:Name="VideoWindowSubPanel" Visibility="Collapsed" Margin="0,11,0,0">
+                                            <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,10"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{DynamicResource SettingsVideoWindowTarget}"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           FontSize="12.5"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,12,0"/>
+                                                <ComboBox x:Name="ComboVideoTargetWindow"
+                                                          Grid.Column="1"
+                                                          Style="{StaticResource FluentComboBoxStyle}"
+                                                          SelectionChanged="SettingsControl_Changed"/>
+                                                <Button Grid.Column="2"
+                                                        Style="{StaticResource ToolIconButtonStyle}"
+                                                        Width="32" Height="32" MinWidth="32" Padding="0"
+                                                        Margin="6,0,0,0"
+                                                        ToolTip="{DynamicResource SettingsRefreshListTooltip}"
+                                                        Click="BtnRefreshWindows_Click">
+                                                    <Path Data="{StaticResource IconRepeat}"
+                                                          Stroke="{DynamicResource TextPrimaryBrush}"
+                                                          StrokeThickness="1.5"
+                                                          Width="13" Height="13" Stretch="Uniform"/>
+                                                </Button>
+                                            </Grid>
+                                        </StackPanel>
+                                    </StackPanel>
                                 </Border>
 
                                 <!-- Video Capture Backend (DXGI ddagrab / GDI gdigrab) -->
@@ -990,19 +1047,52 @@
                                         </Grid>
                                     </Border>
 
-                                    <!-- Record Microphone -->
+                                    <!-- Record Microphone + Microphone Device Sub-setting -->
                                     <Border Style="{StaticResource SettingsCardStyle}">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                                                <TextBlock Text="{DynamicResource SettingsVideoMic}" Style="{StaticResource RowTitleStyle}"/>
-                                                <TextBlock Text="{DynamicResource SettingsVideoMicDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                                    <TextBlock Text="{DynamicResource SettingsVideoMic}" Style="{StaticResource RowTitleStyle}"/>
+                                                    <TextBlock Text="{DynamicResource SettingsVideoMicDesc}" Style="{StaticResource RowDescStyle}"/>
+                                                </StackPanel>
+                                                <CheckBox x:Name="ToggleVideoMic" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                            </Grid>
+
+                                            <StackPanel x:Name="VideoMicDevicePanel" Margin="0,11,0,0">
+                                                <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,10"/>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{DynamicResource SettingsVideoMicDevice}"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                                               FontSize="12.5"
+                                                               VerticalAlignment="Center"
+                                                               Margin="0,0,12,0"/>
+                                                    <ComboBox x:Name="ComboVideoMicDevice"
+                                                              Grid.Column="1"
+                                                              Style="{StaticResource FluentComboBoxStyle}"
+                                                              SelectionChanged="SettingsControl_Changed"/>
+                                                    <Button Grid.Column="2"
+                                                            Style="{StaticResource ToolIconButtonStyle}"
+                                                            Width="32" Height="32" MinWidth="32" Padding="0"
+                                                            Margin="6,0,0,0"
+                                                            ToolTip="{DynamicResource SettingsRefreshListTooltip}"
+                                                            Click="BtnRefreshMics_Click">
+                                                        <Path Data="{StaticResource IconRepeat}"
+                                                              Stroke="{DynamicResource TextPrimaryBrush}"
+                                                              StrokeThickness="1.5"
+                                                              Width="13" Height="13" Stretch="Uniform"/>
+                                                    </Button>
+                                                </Grid>
                                             </StackPanel>
-                                            <CheckBox x:Name="ToggleVideoMic" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
-                                        </Grid>
+                                        </StackPanel>
                                     </Border>
 
                                     <!-- Audio Bitrate -->
@@ -1102,19 +1192,47 @@
                                     </Grid>
                                 </Border>
 
-                                <!-- Show Pressed Keys on screen during recording (OFF by default) -->
+                                <!-- Show Pressed Keys in final video (non-distracting during recording) + Position Sub-setting -->
                                 <Border Style="{StaticResource SettingsCardStyle}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                                            <TextBlock Text="{DynamicResource SettingsVideoShowKeystrokes}" Style="{StaticResource RowTitleStyle}"/>
-                                            <TextBlock Text="{DynamicResource SettingsVideoShowKeystrokesDesc}" Style="{StaticResource RowDescStyle}"/>
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock Text="{DynamicResource SettingsVideoShowKeystrokes}" Style="{StaticResource RowTitleStyle}"/>
+                                                <TextBlock Text="{DynamicResource SettingsVideoShowKeystrokesDesc}" Style="{StaticResource RowDescStyle}"/>
+                                            </StackPanel>
+                                            <CheckBox x:Name="ToggleVideoShowKeystrokes" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                        </Grid>
+
+                                        <StackPanel x:Name="VideoKeystrokePosPanel" Margin="0,11,0,0">
+                                            <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,10"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="210"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{DynamicResource SettingsVideoKeystrokePos}"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           FontSize="12.5"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,12,0"/>
+                                                <ComboBox x:Name="ComboVideoKeystrokePos"
+                                                          Grid.Column="1"
+                                                          Style="{StaticResource FluentComboBoxStyle}"
+                                                          SelectionChanged="SettingsControl_Changed">
+                                                    <ComboBoxItem Content="{DynamicResource KeyPosBottomCenter}" Tag="BottomCenter"/>
+                                                    <ComboBoxItem Content="{DynamicResource KeyPosBottomLeft}" Tag="BottomLeft"/>
+                                                    <ComboBoxItem Content="{DynamicResource KeyPosBottomRight}" Tag="BottomRight"/>
+                                                    <ComboBoxItem Content="{DynamicResource KeyPosTopCenter}" Tag="TopCenter"/>
+                                                    <ComboBoxItem Content="{DynamicResource KeyPosTopLeft}" Tag="TopLeft"/>
+                                                    <ComboBoxItem Content="{DynamicResource KeyPosTopRight}" Tag="TopRight"/>
+                                                </ComboBox>
+                                            </Grid>
                                         </StackPanel>
-                                        <CheckBox x:Name="ToggleVideoShowKeystrokes" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
-                                    </Grid>
+                                    </StackPanel>
                                 </Border>
 
                                 <!-- Copy File to Clipboard after Recording -->
@@ -1129,6 +1247,21 @@
                                             <TextBlock Text="{DynamicResource SettingsVideoCopyClipDesc}" Style="{StaticResource RowDescStyle}"/>
                                         </StackPanel>
                                         <CheckBox x:Name="ToggleVideoCopyClip" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Show Notification when Recording Starts (excluded from video via WDA_EXCLUDEFROMCAPTURE) -->
+                                <Border Style="{StaticResource SettingsCardStyle}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock Text="{DynamicResource SettingsVideoShowStartToast}" Style="{StaticResource RowTitleStyle}"/>
+                                            <TextBlock Text="{DynamicResource SettingsVideoShowStartToastDesc}" Style="{StaticResource RowDescStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ToggleVideoShowStartToast" Grid.Column="1" Style="{StaticResource FluentToggleSwitchStyle}" VerticalAlignment="Center" Click="SettingsControl_Changed"/>
                                     </Grid>
                                 </Border>
 

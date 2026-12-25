@@ -156,7 +156,11 @@ public partial class CaptureOverlayWindow : Window
         _loc = loc;
         _directQrMode = directQrMode;
         _videoSelectMode = !directQrMode && videoSelectMode;
-        _activeMode = (directQrMode || _videoSelectMode) ? CaptureMode.Rectangle : initialMode;
+        _activeMode = directQrMode
+            ? CaptureMode.Rectangle
+            : (_videoSelectMode
+                ? (initialMode == CaptureMode.Window ? CaptureMode.Window : CaptureMode.Rectangle)
+                : initialMode);
         _quickMarkupEnabled = !directQrMode && !_videoSelectMode && quickMarkupEnabled;
 
         _loupeGridSize = SnapToValidLoupeGrid(settings.LoupeGridSize);
@@ -459,7 +463,7 @@ public partial class CaptureOverlayWindow : Window
         HintText.Text = _directQrMode
             ? _loc["OverlayHintQr"]
             : _videoSelectMode
-                ? _loc["OverlayHintVideo"]
+                ? (mode == CaptureMode.Window ? _loc["OverlayHintVideoWindow"] : _loc["OverlayHintVideo"])
                 : mode switch
                 {
                     CaptureMode.Rectangle => _loc["OverlayHintRect"],
@@ -748,7 +752,9 @@ public partial class CaptureOverlayWindow : Window
             var cRect = PhysicalRectToCanvas(b.Left, b.Top, b.Right, b.Bottom);
             cutout = new RectangleGeometry(cRect);
 
-            SelectionBorder.BorderBrush = new SolidColorBrush(MediaColor.FromRgb(0x60, 0xCD, 0xFF));
+            SelectionBorder.BorderBrush = _videoSelectMode
+                ? new SolidColorBrush(MediaColor.FromRgb(0xEF, 0x44, 0x44))
+                : new SolidColorBrush(MediaColor.FromRgb(0x60, 0xCD, 0xFF));
             SelectionBorder.BorderThickness = new Thickness(2.5);
             SelectionBorder.CornerRadius = new CornerRadius(4);
             Canvas.SetLeft(SelectionBorder, cRect.X);
@@ -1104,6 +1110,18 @@ public partial class CaptureOverlayWindow : Window
             if (_hoveredWindow != null)
             {
                 var b = _hoveredWindow.Bounds;
+                if (_videoSelectMode)
+                {
+                    if (b.Width >= 32 && b.Height >= 32)
+                    {
+                        VideoPhysicalRect = new Int32Rect(b.Left, b.Top, b.Width, b.Height);
+                        Outcome = CaptureOverlayOutcome.StartVideoRecording;
+                        DialogResult = true;
+                        Close();
+                    }
+                    return;
+                }
+
                 var cropRect = new Int32Rect(
                     b.Left - _snapshot.VirtualLeft,
                     b.Top - _snapshot.VirtualTop,

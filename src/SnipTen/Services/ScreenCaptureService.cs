@@ -35,8 +35,64 @@ internal sealed class VirtualScreenSnapshot
     };
 }
 
+public sealed record DisplayMonitorOption(
+    string DeviceName,
+    int Index,
+    bool IsPrimary,
+    Int32Rect PhysicalBounds);
+
 public static class ScreenCaptureService
 {
+    public static List<DisplayMonitorOption> ListDisplayMonitors()
+    {
+        var list = new List<DisplayMonitorOption>();
+        NativeMethods.EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMon, IntPtr _, ref NativeMethods.RECT _, IntPtr _) =>
+        {
+            var mi = new NativeMethods.MONITORINFOEX { cbSize = Marshal.SizeOf<NativeMethods.MONITORINFOEX>() };
+            if (NativeMethods.GetMonitorInfo(hMon, ref mi) && mi.rcMonitor.Width >= 32 && mi.rcMonitor.Height >= 32)
+            {
+                bool primary = (mi.dwFlags & NativeMethods.MONITORINFOF_PRIMARY) != 0;
+                list.Add(new DisplayMonitorOption(
+                    mi.szDevice ?? $"DISPLAY{list.Count + 1}",
+                    list.Count + 1,
+                    primary,
+                    new Int32Rect(mi.rcMonitor.Left, mi.rcMonitor.Top, mi.rcMonitor.Width, mi.rcMonitor.Height)));
+            }
+            return true;
+        }, IntPtr.Zero);
+
+        // Sort Primary monitor first, then left-to-right
+        var sorted = list
+            .OrderByDescending(m => m.IsPrimary)
+            .ThenBy(m => m.PhysicalBounds.X)
+            .ThenBy(m => m.PhysicalBounds.Y)
+            .Select((m, idx) => m with { Index = idx + 1 })
+            .ToList();
+
+        if (sorted.Count == 0)
+        {
+            sorted.Add(new DisplayMonitorOption("DISPLAY1", 1, true, GetPrimaryMonitorPhysicalRect()));
+        }
+        return sorted;
+    }
+
+    public static Int32Rect ResolveDisplayPhysicalRect(string? targetDisplay)
+    {
+        if (string.Equals(targetDisplay, "ALL", StringComparison.OrdinalIgnoreCase))
+            return GetVirtualScreenPhysicalRect();
+
+        if (!string.IsNullOrWhiteSpace(targetDisplay))
+        {
+            var monitors = ListDisplayMonitors();
+            var match = monitors.FirstOrDefault(m =>
+                string.Equals(m.DeviceName, targetDisplay, StringComparison.OrdinalIgnoreCase));
+            if (match != null)
+                return match.PhysicalBounds;
+        }
+
+        return GetPrimaryMonitorPhysicalRect();
+    }
+
     public static Int32Rect GetActiveMonitorPhysicalRect()
     {
         NativeMethods.GetCursorPos(out var pt);

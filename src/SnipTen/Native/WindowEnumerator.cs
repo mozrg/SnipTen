@@ -4,10 +4,84 @@ using System.Text;
 
 namespace SnipTen.Native;
 
-internal sealed record WindowCandidate(IntPtr Handle, string Title, NativeMethods.RECT Bounds);
+internal sealed record WindowCandidate(IntPtr Handle, string Title, NativeMethods.RECT Bounds, string ProcessName = "");
 
 internal static class WindowEnumerator
 {
+    public static List<WindowCandidate> GetSelectableAppWindows()
+    {
+        var virt = new NativeMethods.RECT
+        {
+            Left = NativeMethods.GetSystemMetrics(NativeMethods.SM_XVIRTUALSCREEN),
+            Top = NativeMethods.GetSystemMetrics(NativeMethods.SM_YVIRTUALSCREEN),
+            Right = NativeMethods.GetSystemMetrics(NativeMethods.SM_XVIRTUALSCREEN) + NativeMethods.GetSystemMetrics(NativeMethods.SM_CXVIRTUALSCREEN),
+            Bottom = NativeMethods.GetSystemMetrics(NativeMethods.SM_YVIRTUALSCREEN) + NativeMethods.GetSystemMetrics(NativeMethods.SM_CYVIRTUALSCREEN)
+        };
+
+        var raw = GetVisibleWindows(virt);
+        var results = new List<WindowCandidate>();
+        foreach (var w in raw)
+        {
+            if (w.Bounds.Width < 120 || w.Bounds.Height < 80) continue;
+            if (w.Title.Equals("Shell_TrayWnd", StringComparison.OrdinalIgnoreCase)) continue;
+            string procName = TryGetProcessName(w.Handle);
+            if (procName.Equals("SnipTen", StringComparison.OrdinalIgnoreCase)) continue;
+            results.Add(w with { ProcessName = procName });
+        }
+        return results;
+    }
+
+    public static bool TryFindWindowPhysicalRect(string? processName, string? title, out System.Windows.Int32Rect rect)
+    {
+        rect = System.Windows.Int32Rect.Empty;
+        if (string.IsNullOrWhiteSpace(processName) && string.IsNullOrWhiteSpace(title))
+            return false;
+
+        var windows = GetSelectableAppWindows();
+        WindowCandidate? match = null;
+
+        if (!string.IsNullOrWhiteSpace(processName) && !string.IsNullOrWhiteSpace(title))
+        {
+            match = windows.FirstOrDefault(w =>
+                w.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase) &&
+                w.Title.Equals(title, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (match == null && !string.IsNullOrWhiteSpace(processName))
+        {
+            match = windows.FirstOrDefault(w =>
+                w.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (match == null && !string.IsNullOrWhiteSpace(title))
+        {
+            match = windows.FirstOrDefault(w =>
+                w.Title.Contains(title, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (match != null && match.Bounds.Width >= 32 && match.Bounds.Height >= 32)
+        {
+            rect = new System.Windows.Int32Rect(match.Bounds.Left, match.Bounds.Top, match.Bounds.Width, match.Bounds.Height);
+            return true;
+        }
+        return false;
+    }
+
+    private static string TryGetProcessName(IntPtr hWnd)
+    {
+        try
+        {
+            NativeMethods.GetWindowThreadProcessId(hWnd, out uint pid);
+            if (pid == 0) return "";
+            using var p = Process.GetProcessById((int)pid);
+            return p.ProcessName;
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
     private static readonly HashSet<string> IgnoredClasses = new(StringComparer.OrdinalIgnoreCase)
     {
         "Progman",

@@ -120,10 +120,14 @@ public partial class App : WpfApplication
         bool previewTray = e.Args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase));
         bool previewTrayRec = e.Args.Any(a => a.Equals("--preview-tray-rec", StringComparison.OrdinalIgnoreCase));
         bool previewHistory = e.Args.Any(a => a.Equals("--preview-history", StringComparison.OrdinalIgnoreCase));
+        bool previewTrim = e.Args.Any(a => a.Equals("--preview-trim", StringComparison.OrdinalIgnoreCase));
         bool previewOcr = e.Args.Any(a => a.Equals("--preview-ocr", StringComparison.OrdinalIgnoreCase));
         bool previewBeautify = e.Args.Any(a => a.Equals("--preview-beautify", StringComparison.OrdinalIgnoreCase));
         bool previewQr = e.Args.Any(a => a.Equals("--preview-qr", StringComparison.OrdinalIgnoreCase));
-        bool isPreviewMode = previewSettings || previewToast || previewTray || previewTrayRec || previewHistory || previewOcr || previewBeautify || previewQr;
+        string? previewTab = e.Args
+            .FirstOrDefault(a => a.StartsWith("--tab=", StringComparison.OrdinalIgnoreCase))?
+            .Substring(6);
+        bool isPreviewMode = previewSettings || previewToast || previewTray || previewTrayRec || previewHistory || previewTrim || previewOcr || previewBeautify || previewQr;
 
         // Clean up any legacy SnipTenAutoStart elevated scheduled task from v1.0.4/v1.0.5
         if (!isPreviewMode)
@@ -166,7 +170,7 @@ public partial class App : WpfApplication
 
         if (previewSettings)
         {
-            ShowSettingsWindow();
+            ShowSettingsWindow(previewTab);
         }
         else if (previewToast)
         {
@@ -208,6 +212,10 @@ public partial class App : WpfApplication
         else if (previewHistory)
         {
             ShowHistoryWindow();
+        }
+        else if (previewTrim && !string.IsNullOrEmpty(imageFileArg))
+        {
+            OpenVideoTrimWindow(imageFileArg);
         }
         else if (previewOcr && !string.IsNullOrEmpty(imageFileArg))
         {
@@ -682,14 +690,32 @@ public partial class App : WpfApplication
                     targetRect = overlay.VideoPhysicalRect;
                 }
             }
+            else if (s.VideoCaptureMode == VideoCaptureMode.Window)
+            {
+                if (WindowEnumerator.TryFindWindowPhysicalRect(s.VideoTargetWindowProcess, s.VideoTargetWindowTitle, out var winRect))
+                {
+                    targetRect = winRect;
+                }
+                else
+                {
+                    // Either "Pick window by clicking" is selected, or the configured window isn't open — let user click it!
+                    var snapshot = ScreenCaptureService.CaptureVirtualScreen(enumerateWindowsImmediately: true);
+                    var overlay = new CaptureOverlayWindow(
+                        snapshot, s, CaptureMode.Window,
+                        quickMarkupEnabled: false, _localization, directQrMode: false, videoSelectMode: true);
+
+                    bool? ok = overlay.ShowDialog();
+                    if (ok == true && overlay.Outcome == CaptureOverlayOutcome.StartVideoRecording &&
+                        overlay.VideoPhysicalRect.Width >= 32 && overlay.VideoPhysicalRect.Height >= 32)
+                    {
+                        targetRect = overlay.VideoPhysicalRect;
+                    }
+                }
+            }
             else
             {
-                targetRect = s.VideoCaptureMode switch
-                {
-                    VideoCaptureMode.PrimaryMonitor => ScreenCaptureService.GetPrimaryMonitorPhysicalRect(),
-                    VideoCaptureMode.AllMonitors => ScreenCaptureService.GetVirtualScreenPhysicalRect(),
-                    _ => ScreenCaptureService.GetActiveMonitorPhysicalRect()
-                };
+                // OBS-style Display Capture (Primary, specific monitor, or All Monitors)
+                targetRect = ScreenCaptureService.ResolveDisplayPhysicalRect(s.VideoTargetDisplay);
             }
 
             if (targetRect.Width >= 32 && targetRect.Height >= 32)
@@ -760,7 +786,9 @@ public partial class App : WpfApplication
             Preset: s.VideoEncoderPreset,
             AudioBitrateKbps: s.VideoAudioBitrateKbps,
             ShowRecordingFrame: s.VideoShowRecordingFrame,
-            Backend: s.VideoCaptureBackend);
+            Backend: s.VideoCaptureBackend,
+            MicrophoneDeviceId: string.IsNullOrWhiteSpace(s.VideoMicrophoneDeviceId) ? null : s.VideoMicrophoneDeviceId,
+            KeystrokePosition: s.VideoKeystrokePosition);
 
         var recorder = new VideoRecordingService(opts, ffmpegPath);
         if (!recorder.Start(out string? err))
@@ -783,17 +811,39 @@ public partial class App : WpfApplication
             _activeRecordingFrame.Show();
         }
 
-        if (s.VideoHighlightClicks || s.VideoShowKeystrokes)
+        if (s.VideoHighlightClicks)
         {
             _activeInputOverlay = new RecordingInputOverlayWindow(
                 opts.PhysicalLeft, opts.PhysicalTop, opts.PhysicalWidth, opts.PhysicalHeight,
-                s.VideoHighlightClicks, s.VideoShowKeystrokes, _keyboardHook);
+                highlightClicks: true, showKeystrokes: false, keyboardHook: null);
             _activeInputOverlay.Show();
         }
+
+        // Keystrokes are captured silently into the video timeline and burned in via FFmpeg libass on save,
+        // so nothing pops up on screen to distract the user while recording!
+        _keyboardHook.KeystrokeMonitor = s.VideoShowKeystrokes
+            ? OnRecordingKeystroke
+            : null;
 
         string fmtBadge = opts.Format == VideoOutputFormat.Gif
             ? $"GIF • {Math.Clamp(opts.Fps, 10, 20)}"
             : $"{opts.Format.ToString().ToUpperInvariant()} • {opts.Fps}";
+
+        if (s.VideoShowStartToast)
+        {
+            try { _activeToast?.Close(); } catch { }
+            string stopHintKey = s.CustomVideoHotkey?.FormatDisplay(_localization["HotkeyNone"]) ?? "Ctrl + Shift + V";
+            string sub = string.Format(_localization["VideoStartedToastSubtitle"], stopHintKey);
+            string meta = $"{fmtBadge} • {opts.PhysicalWidth} × {opts.PhysicalHeight}";
+            _activeToast = ToastNotificationWindow.CreateRecordingStartedToast(
+                _localization["VideoStartedToastTitle"],
+                sub,
+                meta,
+                _localization,
+                durationSeconds: Math.Clamp(s.ToastDurationSeconds, 2, 5));
+            _activeToast.Closed += (_, _) => _activeToast = null;
+            _activeToast.Show();
+        }
 
         var sessionView = new ActiveRecordingSessionView(
             GetElapsed: () => _activeRecorder?.Elapsed ?? TimeSpan.Zero,
@@ -920,8 +970,15 @@ public partial class App : WpfApplication
         }
     }
 
+    private void OnRecordingKeystroke(string label)
+    {
+        _activeRecorder?.RecordKeystroke(label);
+    }
+
     private void CleanupRecordingOverlaysOnly()
     {
+        if (_keyboardHook != null)
+            _keyboardHook.KeystrokeMonitor = null;
         try { _activeRecordingFrame?.Close(); } catch { }
         _activeRecordingFrame = null;
         try { _activeInputOverlay?.Close(); } catch { }
@@ -1363,11 +1420,15 @@ public partial class App : WpfApplication
         }
     }
 
-    private void ShowSettingsWindow()
+    private void ShowSettingsWindow() => ShowSettingsWindow(null);
+
+    private void ShowSettingsWindow(string? initialCategory)
     {
         if (_isExiting) return;
         if (_settingsWindow != null)
         {
+            if (!string.IsNullOrWhiteSpace(initialCategory))
+                _settingsWindow.SelectCategory(initialCategory);
             _settingsWindow.Activate();
             return;
         }
@@ -1396,6 +1457,8 @@ public partial class App : WpfApplication
                 MemoryOptimizer.TrimMemoryDelayed(400, aggressive: true);
         };
         _settingsWindow.Show();
+        if (!string.IsNullOrWhiteSpace(initialCategory))
+            _settingsWindow.SelectCategory(initialCategory);
         _settingsWindow.Activate();
     }
 

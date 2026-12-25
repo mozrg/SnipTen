@@ -1,4 +1,48 @@
 {
+  "v1.0.10": {
+    "ru": [
+      "Исправлено открытие окна «Обрезать» для видео из уведомления, Истории и при автооткрытии после записи.",
+      "Добавлен выбор устройства микрофона в Параметрах записи видео с обновлением списка устройств.",
+      "Источник записи видео переработан в стиле OBS: «Запись экрана» (выбор конкретного монитора или всех сразу), «Отдельное окно приложения» (выбор открытого окна или кликом при старте) и ручное выделение области.",
+      "Нажатые клавиши больше не отвлекают на экране во время записи, а аккуратно вшиваются в готовое видео; добавлен выбор их расположения на экране (6 позиций).",
+      "Добавлена настройка уведомления о начале записи видео (скрыто от самого захвата видео)."
+    ],
+    "en": [
+      "Fixed the Video Trimmer window failing to open from post-recording toast, History, and auto-open after recording.",
+      "Added Microphone device selection in Video Recording settings with one-click device list refresh.",
+      "Redesigned video capture source OBS-style: Display capture (choose a specific monitor or all monitors), Application window (choose an open app window or pick by clicking on start), and Manual region.",
+      "Keystrokes no longer pop up to distract you while recording — they are embedded cleanly into the final video, with a 6-position screen placement setting.",
+      "Added a configurable notification toast when video recording starts (excluded from capture so it never appears in the video)."
+    ],
+    "uk": [
+      "Виправлено відкриття вікна «Обрізати» для відео зі сповіщення, Історії та після завершення запису.",
+      "Додано вибір пристрою мікрофона в налаштуваннях запису відео з оновленням списку.",
+      "Перероблено вибір джерела відео у стилі OBS: «Запис екрана» (конкретний монітор або всі одразу), «Окреме вікно програми» та ручне виділення області.",
+      "Натиснуті клавіші не відволікають під час запису, а акуратно вшиваються у фінальне відео; додано вибір їх розташування (6 позицій).",
+      "Додано налаштування сповіщення про початок запису відео (приховане від самого запису)."
+    ],
+    "de": [
+      "Fehler behoben, durch den sich das Videoschnitt-Fenster nicht öffnen ließ.",
+      "Auswahl des Mikrofongeräts in den Video-Einstellungen inkl. Aktualisieren-Button hinzugefügt.",
+      "Aufnahmequelle im OBS-Stil überarbeitet: Bildschirmaufnahme (einzelner Monitor oder alle), Anwendungsfenster (offenes Fenster oder Klick beim Start) und manueller Bereich.",
+      "Gedrückte Tasten stören nicht mehr während der Aufnahme, sondern werden sauber ins fertige Video eingebettet – mit wählbarer Position (6 Positionen).",
+      "Konfigurierbare Benachrichtigung beim Start der Videoaufnahme hinzugefügt (im Video unsichtbar)."
+    ],
+    "es": [
+      "Corregido el problema que impedía abrir la ventana de Recortar vídeo desde notificaciones o el Historial.",
+      "Añadida la selección de dispositivo de micrófono en los ajustes de vídeo con actualización de lista.",
+      "Fuente de grabación rediseñada al estilo OBS: Captura de pantalla (monitor específico o todos), Ventana de aplicación y Región manual.",
+      "Las teclas pulsadas ya no distraen durante la grabación: se incrustan en el vídeo final con posición configurable (6 ubicaciones).",
+      "Añadida notificación configurable al iniciar la grabación de vídeo (oculta en el vídeo grabado)."
+    ],
+    "fr": [
+      "Correction de l'ouverture de la fenêtre Couper la vidéo depuis les notifications et l'Historique.",
+      "Ajout de la sélection du périphérique microphone dans les paramètres vidéo avec actualisation de la liste.",
+      "Refonte de la source vidéo façon OBS : Capture d'écran (moniteur précis ou tous), Fenêtre d'application et Zone manuelle.",
+      "Les touches pressées ne distraient plus pendant la capture et sont incrustées dans la vidéo finale avec choix de position (6 emplacements).",
+      "Ajout d'une notification configurable au démarrage de l'enregistrement vidéo (exclue de la vidéo)."
+    ]
+  },
   "v1.0.9": {
     "ru": [
       "Исправлен баг переключателей на скрытых вкладках Параметров (кружок больше не застревает слева при включённом состоянии).",

@@ -19,7 +19,7 @@ public partial class VideoTrimWindow : Window
 
     private double _durationSeconds = 10.0;
     private bool _isPlaying;
-    private bool _updatingSliders;
+    private bool _updatingSliders = true;
     private bool _busy;
 
     public VideoTrimWindow(
@@ -29,11 +29,12 @@ public partial class VideoTrimWindow : Window
         Action<string, TimeSpan>? onVideoTrimmed = null,
         Action<string>? onOpenCompress = null)
     {
-        InitializeComponent();
         _videoPath = videoPath;
         _loc = loc;
         _onVideoTrimmed = onVideoTrimmed;
         _onOpenCompress = onOpenCompress;
+        InitializeComponent();
+        _updatingSliders = false;
 
         Icon = TrayIconService.GetCachedWpfAppIcon(64);
         SourceInitialized += (_, _) => ThemeService.ApplyWindowDarkFrame(this, theme.IsDarkActive);
@@ -70,10 +71,10 @@ public partial class VideoTrimWindow : Window
 
         try
         {
+            Player.IsMuted = true;
             Player.Source = new Uri(_videoPath, UriKind.Absolute);
             Player.Position = TimeSpan.Zero;
             Player.Play();
-            Player.Pause();
         }
         catch { }
     }
@@ -88,6 +89,17 @@ public partial class VideoTrimWindow : Window
     {
         if (Player.NaturalDuration.HasTimeSpan && Player.NaturalDuration.TimeSpan.TotalSeconds > 0.2)
             InitializeDuration(Player.NaturalDuration.TimeSpan.TotalSeconds);
+
+        if (!_isPlaying)
+        {
+            try
+            {
+                Player.Position = TimeSpan.FromMilliseconds(Math.Min(150, _durationSeconds * 250));
+                Player.Pause();
+                Player.IsMuted = false;
+            }
+            catch { }
+        }
     }
 
     private void InitializeDuration(double seconds)
@@ -143,6 +155,7 @@ public partial class VideoTrimWindow : Window
         {
             if (Player.Position.TotalSeconds < StartSlider.Value || Player.Position.TotalSeconds >= EndSlider.Value - 0.1)
                 Player.Position = TimeSpan.FromSeconds(StartSlider.Value);
+            Player.IsMuted = false;
             Player.Play();
             _isPlaying = true;
             _playbackTimer.Start();
@@ -160,14 +173,14 @@ public partial class VideoTrimWindow : Window
 
     private void ScrubSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_updatingSliders) return;
+        if (_updatingSliders || !IsLoaded || TxtCurrentTime == null) return;
         TxtCurrentTime.Text = FormatSec(ScrubSlider.Value);
         try { Player.Position = TimeSpan.FromSeconds(ScrubSlider.Value); } catch { }
     }
 
     private void TrimSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_updatingSliders) return;
+        if (_updatingSliders || !IsLoaded || StartSlider == null || EndSlider == null || ScrubSlider == null) return;
         _updatingSliders = true;
         try
         {
@@ -200,6 +213,7 @@ public partial class VideoTrimWindow : Window
 
     private void UpdateTrimLabels()
     {
+        if (TxtStartVal == null || TxtEndVal == null || TxtClipDuration == null || _loc == null) return;
         TxtStartVal.Text = FormatSec(StartSlider.Value);
         TxtEndVal.Text = FormatSec(EndSlider.Value);
         double clipLen = Math.Max(0.2, EndSlider.Value - StartSlider.Value);

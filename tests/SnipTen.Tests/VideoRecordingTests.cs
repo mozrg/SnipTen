@@ -146,7 +146,13 @@ public sealed class VideoRecordingTests
             s.SettingsWindowTop = 180;
             s.SettingsWindowWidth = 820;
             s.SettingsWindowHeight = 660;
-            s.VideoCaptureMode = VideoCaptureMode.ActiveMonitor;
+            s.VideoCaptureMode = VideoCaptureMode.Display;
+            s.VideoTargetDisplay = "ALL";
+            s.VideoTargetWindowProcess = "notepad";
+            s.VideoTargetWindowTitle = "Notes";
+            s.VideoMicrophoneDeviceId = "{0.0.1.00000000}.{test-mic-id}";
+            s.VideoKeystrokePosition = KeystrokeOverlayPosition.TopRight;
+            s.VideoShowStartToast = false;
             s.VideoStartDelaySeconds = 3;
             s.VideoSaveFolder = @"D:\MyVideos";
             s.VideoQuality = VideoQuality.Ultra;
@@ -170,7 +176,13 @@ public sealed class VideoRecordingTests
             Assert.Equal(180, reloaded.SettingsWindowTop);
             Assert.Equal(820, reloaded.SettingsWindowWidth);
             Assert.Equal(660, reloaded.SettingsWindowHeight);
-            Assert.Equal(VideoCaptureMode.ActiveMonitor, reloaded.VideoCaptureMode);
+            Assert.Equal(VideoCaptureMode.Display, reloaded.VideoCaptureMode);
+            Assert.Equal("ALL", reloaded.VideoTargetDisplay);
+            Assert.Equal("notepad", reloaded.VideoTargetWindowProcess);
+            Assert.Equal("Notes", reloaded.VideoTargetWindowTitle);
+            Assert.Equal("{0.0.1.00000000}.{test-mic-id}", reloaded.VideoMicrophoneDeviceId);
+            Assert.Equal(KeystrokeOverlayPosition.TopRight, reloaded.VideoKeystrokePosition);
+            Assert.False(reloaded.VideoShowStartToast);
             Assert.Equal(3, reloaded.VideoStartDelaySeconds);
             Assert.Equal(@"D:\MyVideos", reloaded.VideoSaveFolder);
             Assert.Equal(VideoQuality.Ultra, reloaded.VideoQuality);
@@ -186,7 +198,9 @@ public sealed class VideoRecordingTests
             var recovered = new SettingsService(cfgPath).Current;
             Assert.Equal("de", recovered.Language);
             Assert.Equal(240, recovered.SettingsWindowLeft);
-            Assert.Equal(VideoCaptureMode.ActiveMonitor, recovered.VideoCaptureMode);
+            Assert.Equal(VideoCaptureMode.Display, recovered.VideoCaptureMode);
+            Assert.Equal("ALL", recovered.VideoTargetDisplay);
+            Assert.Equal(KeystrokeOverlayPosition.TopRight, recovered.VideoKeystrokePosition);
             Assert.Equal(@"D:\MyVideos", recovered.VideoSaveFolder);
         }
         finally
@@ -351,6 +365,129 @@ public sealed class VideoRecordingTests
             Assert.True(res.Success);
             Assert.True(File.Exists(outFile));
             Assert.True(res.OutputBytes <= limitBytes, $"Expected <= {limitBytes}, got {res.OutputBytes}");
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void SettingsServiceMigratesLegacyV109AllMonitorsAndPrimaryMonitorToDisplayMode()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"snipten_v1010_mig_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string cfgAll = Path.Combine(tempDir, "all.json");
+            File.WriteAllText(cfgAll, "{ \"VideoCaptureMode\": 3 }");
+            var loadedAll = new SettingsService(cfgAll).Current;
+            Assert.Equal(VideoCaptureMode.Display, loadedAll.VideoCaptureMode);
+            Assert.Equal("ALL", loadedAll.VideoTargetDisplay);
+
+            string cfgPrimary = Path.Combine(tempDir, "primary.json");
+            File.WriteAllText(cfgPrimary, "{ \"VideoCaptureMode\": 2 }");
+            var loadedPrimary = new SettingsService(cfgPrimary).Current;
+            Assert.Equal(VideoCaptureMode.Display, loadedPrimary.VideoCaptureMode);
+            Assert.Equal("", loadedPrimary.VideoTargetDisplay);
+
+            string cfgWindow = Path.Combine(tempDir, "window.json");
+            File.WriteAllText(cfgWindow, "{ \"VideoCaptureMode\": 4, \"VideoTargetWindowProcess\": \"code\" }");
+            var loadedWindow = new SettingsService(cfgWindow).Current;
+            Assert.Equal(VideoCaptureMode.Window, loadedWindow.VideoCaptureMode);
+            Assert.Equal("code", loadedWindow.VideoTargetWindowProcess);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Theory]
+    [InlineData(KeystrokeOverlayPosition.BottomLeft, ",1,")]
+    [InlineData(KeystrokeOverlayPosition.BottomCenter, ",2,")]
+    [InlineData(KeystrokeOverlayPosition.BottomRight, ",3,")]
+    [InlineData(KeystrokeOverlayPosition.TopLeft, ",7,")]
+    [InlineData(KeystrokeOverlayPosition.TopCenter, ",8,")]
+    [InlineData(KeystrokeOverlayPosition.TopRight, ",9,")]
+    public void BuildKeystrokesAssContentMapsAllSixScreenPositionsAndEscapesSpecialChars(
+        KeystrokeOverlayPosition pos, string expectedAlignmentToken)
+    {
+        var events = new List<RecordedKeystrokeEvent>
+        {
+            new(0.25, 1.50, "Ctrl + Shift + {A}\\B"),
+            new(1.50, 2.85, "Enter")
+        };
+
+        string ass = VideoRecordingService.BuildKeystrokesAssContent(events, 1920, 1080, pos);
+
+        Assert.Contains("PlayResX: 1920", ass);
+        Assert.Contains("PlayResY: 1080", ass);
+        Assert.Contains(expectedAlignmentToken, ass);
+        Assert.Contains(@"Dialogue: 0,0:00:00.25,0:00:01.50,KeyBadge,,0,0,0,,{\fad(75,190)}\hCtrl + Shift + \{A\}\\B\h", ass);
+        Assert.Contains(@"Dialogue: 0,0:00:01.50,0:00:02.85,KeyBadge,,0,0,0,,{\fad(75,190)}\hEnter\h", ass);
+
+        string escapedPath = VideoRecordingService.EscapeFfmpegFilterPath(@"C:\Users\Test's\keystrokes.ass");
+        Assert.Equal(@"C\:/Users/Test\'s/keystrokes.ass", escapedPath);
+    }
+
+    [Fact]
+    public void DeviceAndMonitorEnumeratorsRunSafely()
+    {
+        var monitors = ScreenCaptureService.ListDisplayMonitors();
+        Assert.NotEmpty(monitors);
+        Assert.True(monitors[0].IsPrimary);
+        Assert.True(monitors[0].PhysicalBounds.Width >= 320);
+        Assert.True(monitors[0].PhysicalBounds.Height >= 240);
+
+        var mics = WasapiAudioRecorder.ListCaptureMicrophones();
+        Assert.NotNull(mics);
+    }
+
+    [Fact]
+    public async Task FfmpegBurnsKeystrokesAssIntoMp4CleanlyWhenAddonInstalled()
+    {
+        if (!VideoAddonService.VerifyInstalledBinaryIntegrity(out string ffmpegPath))
+            return; // Skip gracefully on CI runners without local FFmpeg addon
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"snipten_ass_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string assPath = Path.Combine(tempDir, "keystrokes.ass");
+            string outMp4 = Path.Combine(tempDir, "burned.mp4");
+            string assContent = VideoRecordingService.BuildKeystrokesAssContent(
+                [new RecordedKeystrokeEvent(0.05, 0.90, "Ctrl + Shift + V")],
+                640, 360, KeystrokeOverlayPosition.BottomRight);
+            await File.WriteAllTextAsync(assPath, assContent, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
+            string filter = $"ass='{VideoRecordingService.EscapeFfmpegFilterPath(assPath)}'";
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = ffmpegPath,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true
+            };
+            foreach (string a in new[]
+            {
+                "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=#181A24:s=640x360:d=1:r=24",
+                "-vf", filter,
+                "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                outMp4
+            })
+            {
+                psi.ArgumentList.Add(a);
+            }
+
+            using var proc = System.Diagnostics.Process.Start(psi)!;
+            string err = await proc.StandardError.ReadToEndAsync();
+            await proc.WaitForExitAsync();
+
+            Assert.True(proc.ExitCode == 0, $"FFmpeg ASS burn-in failed ({proc.ExitCode}): {err}");
+            Assert.True(File.Exists(outMp4));
+            Assert.True(new FileInfo(outMp4).Length > 1024);
         }
         finally
         {

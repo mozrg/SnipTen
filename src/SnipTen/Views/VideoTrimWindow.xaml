@@ -68,7 +68,7 @@
                             <Path x:Name="PlayPauseIcon" Data="{StaticResource IconPlay}" Fill="{DynamicResource TextPrimaryBrush}" Width="11" Height="11" Stretch="Uniform"/>
                         </Button>
                         <TextBlock x:Name="TxtCurrentTime" Grid.Column="1" Text="00:00.0" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                        <Slider x:Name="ScrubSlider" Grid.Column="2" Minimum="0" Maximum="10" Value="0" VerticalAlignment="Center" ValueChanged="ScrubSlider_ValueChanged"/>
+                        <Slider x:Name="ScrubSlider" Grid.Column="2" Style="{StaticResource FluentSliderStyle}" Minimum="0" Maximum="10" Value="0" VerticalAlignment="Center" ValueChanged="ScrubSlider_ValueChanged"/>
                         <TextBlock x:Name="TxtTotalTime" Grid.Column="3" Text="00:00.0" FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="10,0,0,0"/>
                     </Grid>
 
@@ -81,7 +81,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{DynamicResource VideoTrimStart}" VerticalAlignment="Center" FontSize="12.5" FontWeight="Medium"/>
-                        <Slider x:Name="StartSlider" Grid.Column="1" Minimum="0" Maximum="10" Value="0" VerticalAlignment="Center" ValueChanged="TrimSlider_ValueChanged"/>
+                        <Slider x:Name="StartSlider" Grid.Column="1" Style="{StaticResource FluentSliderStyle}" Minimum="0" Maximum="10" Value="0" VerticalAlignment="Center" ValueChanged="TrimSlider_ValueChanged"/>
                         <TextBlock x:Name="TxtStartVal" Grid.Column="2" Text="00:00.0" FontFamily="Consolas" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <Button Grid.Column="3" Style="{StaticResource FluentButtonStyle}" Content="{DynamicResource VideoTrimSetHere}" Padding="9,3" FontSize="11.5" Click="BtnSetStartHere_Click"/>
                     </Grid>
@@ -95,7 +95,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{DynamicResource VideoTrimEnd}" VerticalAlignment="Center" FontSize="12.5" FontWeight="Medium"/>
-                        <Slider x:Name="EndSlider" Grid.Column="1" Minimum="0" Maximum="10" Value="10" VerticalAlignment="Center" ValueChanged="TrimSlider_ValueChanged"/>
+                        <Slider x:Name="EndSlider" Grid.Column="1" Style="{StaticResource FluentSliderStyle}" Minimum="0" Maximum="10" Value="10" VerticalAlignment="Center" ValueChanged="TrimSlider_ValueChanged"/>
                         <TextBlock x:Name="TxtEndVal" Grid.Column="2" Text="00:10.0" FontFamily="Consolas" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <Button Grid.Column="3" Style="{StaticResource FluentButtonStyle}" Content="{DynamicResource VideoTrimSetHere}" Padding="9,3" FontSize="11.5" Click="BtnSetEndHere_Click"/>
                     </Grid>
@@ -103,8 +103,17 @@
                     <!-- Options & Summary -->
                     <Grid>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <CheckBox x:Name="ChkFastCopy" Content="{DynamicResource VideoTrimFastCopy}" IsChecked="True" Margin="0,0,16,0" VerticalAlignment="Center"/>
-                            <CheckBox x:Name="ChkOverwrite" Content="{DynamicResource VideoTrimOverwrite}" IsChecked="False" VerticalAlignment="Center"/>
+                            <CheckBox x:Name="ChkFastCopy"
+                                      Content="{DynamicResource VideoTrimFastCopy}"
+                                      Foreground="{DynamicResource TextPrimaryBrush}"
+                                      IsChecked="True"
+                                      Margin="0,0,16,0"
+                                      VerticalAlignment="Center"/>
+                            <CheckBox x:Name="ChkOverwrite"
+                                      Content="{DynamicResource VideoTrimOverwrite}"
+                                      Foreground="{DynamicResource TextPrimaryBrush}"
+                                      IsChecked="False"
+                                      VerticalAlignment="Center"/>
                         </StackPanel>
                         <TextBlock x:Name="TxtClipDuration" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="12.5"/>
                     </Grid>

@@ -114,6 +114,9 @@ public sealed class AppSettings
 
     // Video Recording Addon preferences (optional module)
     public Services.VideoCaptureMode VideoCaptureMode { get; set; } = Services.VideoCaptureMode.SelectRegion;
+    public string VideoTargetDisplay { get; set; } = ""; // "" = Primary monitor, "\\.\DISPLAYx", or "ALL"
+    public string VideoTargetWindowProcess { get; set; } = ""; // "" = pick window on screen at start
+    public string VideoTargetWindowTitle { get; set; } = "";
     public Services.VideoCaptureBackend VideoCaptureBackend { get; set; } = Services.VideoCaptureBackend.Auto;
     public int VideoStartDelaySeconds { get; set; } = 0;
     public string VideoSaveFolder { get; set; } = GetDefaultVideosFolder();
@@ -124,13 +127,16 @@ public sealed class AppSettings
     public int VideoAudioBitrateKbps { get; set; } = 192;
     public bool VideoRecordSystemAudio { get; set; } = true;
     public bool VideoRecordMicrophone { get; set; } = false;
+    public string VideoMicrophoneDeviceId { get; set; } = ""; // "" = Windows default capture device
     public bool VideoDrawCursor { get; set; } = true;
     public bool VideoShowRecordingFrame { get; set; } = true;
     public bool VideoShowFloatingBar { get; set; } = false;
     public bool VideoOpenTrimAfterRecord { get; set; } = false;
     public bool VideoHighlightClicks { get; set; } = false;
     public bool VideoShowKeystrokes { get; set; } = false;
+    public Services.KeystrokeOverlayPosition VideoKeystrokePosition { get; set; } = Services.KeystrokeOverlayPosition.BottomCenter;
     public bool VideoCopyToClipboard { get; set; } = true;
+    public bool VideoShowStartToast { get; set; } = true;
     public bool VideoShowToast { get; set; } = true;
 
     public void EnsureHotkeysInitialized(bool migratedFromLegacy)
@@ -181,6 +187,34 @@ public sealed class AppSettings
         VideoFps = VideoFps is 15 or 24 or 30 or 60 ? VideoFps : 30;
         VideoStartDelaySeconds = VideoStartDelaySeconds is 0 or 3 or 5 ? VideoStartDelaySeconds : 0;
         VideoAudioBitrateKbps = VideoAudioBitrateKbps is 128 or 192 or 256 or 320 ? VideoAudioBitrateKbps : 192;
+
+        // Migrate legacy v1.0.8/v1.0.9 VideoCaptureMode values seamlessly:
+        // 2 (PrimaryMonitor) -> Display + Primary ("")
+        // 3 (AllMonitors)    -> Display + All Monitors ("ALL")
+        int rawMode = (int)VideoCaptureMode;
+        if (rawMode == 2)
+        {
+            VideoCaptureMode = Services.VideoCaptureMode.Display;
+            if (string.IsNullOrWhiteSpace(VideoTargetDisplay))
+                VideoTargetDisplay = "";
+        }
+        else if (rawMode == 3)
+        {
+            VideoCaptureMode = Services.VideoCaptureMode.Display;
+            VideoTargetDisplay = "ALL";
+        }
+        else if (!Enum.IsDefined(VideoCaptureMode))
+        {
+            VideoCaptureMode = Services.VideoCaptureMode.SelectRegion;
+        }
+
+        if (!Enum.IsDefined(VideoKeystrokePosition))
+            VideoKeystrokePosition = Services.KeystrokeOverlayPosition.BottomCenter;
+
+        VideoTargetDisplay ??= "";
+        VideoTargetWindowProcess ??= "";
+        VideoTargetWindowTitle ??= "";
+        VideoMicrophoneDeviceId ??= "";
     }
 
     public void ResetHotkeysToDefault()
