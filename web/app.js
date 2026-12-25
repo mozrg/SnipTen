@@ -2,7 +2,7 @@
   "use strict";
 
   const REPO = "mozrg/SnipTen";
-  const FALLBACK_VERSION = "1.0.11";
+  const FALLBACK_VERSION = "1.0.12";
   const FALLBACK_INSTALLER = `https://github.com/${REPO}/releases/latest/download/SnipTenSetup.exe`;
   const FALLBACK_STANDALONE = `https://github.com/${REPO}/releases/latest/download/SnipTenSetup-Standalone.exe`;
   const FALLBACK_PORTABLE = `https://github.com/${REPO}/releases/latest/download/SnipTen.exe`;

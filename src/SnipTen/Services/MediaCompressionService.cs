@@ -178,9 +178,9 @@ public static partial class MediaCompressionService
     }
 
     /// <summary>
-    /// Probes video duration and dimensions via ffmpeg -i stderr (no ffprobe required).
+    /// Probes video duration, dimensions, and audio presence via ffmpeg -i stderr (no ffprobe required).
     /// </summary>
-    public static async Task<(double DurationSeconds, int Width, int Height)> ProbeVideoInfoAsync(
+    public static async Task<(double DurationSeconds, int Width, int Height, bool HasAudio)> ProbeVideoInfoAsync(
         string verifiedFfmpegPath, string videoPath, CancellationToken ct = default)
     {
         var psi = new ProcessStartInfo
@@ -218,7 +218,8 @@ public static partial class MediaCompressionService
             int.TryParse(dimMatch.Groups[2].Value, CultureInfo.InvariantCulture, out hPx);
         }
 
-        return (dur, w, hPx);
+        bool hasAudio = stderr.Contains("Audio:", StringComparison.OrdinalIgnoreCase);
+        return (dur, w, hPx, hasAudio);
     }
 
     public static async Task<double> ProbeVideoDurationSecondsAsync(string verifiedFfmpegPath, string videoPath, CancellationToken ct = default)

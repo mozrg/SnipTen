@@ -563,4 +563,13 @@ public sealed class VideoRecordingTests
         Assert.Equal(w, rendered.PixelWidth);
         Assert.Equal(h, rendered.PixelHeight);
     }
+
+    [Fact]
+    public void FfmpegVideoPlayerComputesEvenAspectPreservingHdDimensions()
+    {
+        Assert.Equal((1280, 720), FfmpegVideoPlayer.ComputePreviewDimensions(1920, 1080));
+        Assert.Equal((1280, 720), FfmpegVideoPlayer.ComputePreviewDimensions(2560, 1440));
+        Assert.Equal((800, 600), FfmpegVideoPlayer.ComputePreviewDimensions(800, 600));
+        Assert.Equal((640, 480), FfmpegVideoPlayer.ComputePreviewDimensions(641, 481));
+    }
 }

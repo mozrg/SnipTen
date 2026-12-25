@@ -1,4 +1,30 @@
 {
+  "v1.0.12": {
+    "ru": [
+      "Исправлено воспроизведение и мыльная картинка в окне «Обрезка видео»: встроен собственный HD-плеер на базе FFmpeg и нативного звука Windows (winmm), полностью независимый от Windows Media Player.",
+      "Плавное воспроизведение со звуком, чёткая картинка до 1280×720 на любых сборках Windows 10/11 (включая LTSC/N), поддержка MP4, WebM и GIF."
+    ],
+    "en": [
+      "Fixed video playback and pixelated preview in Video Trimmer: replaced legacy WPF MediaElement with a built-in FFmpeg HD video + native WinMM audio player requiring zero Windows Media Player components.",
+      "Smooth synchronized playback up to 1280×720 across all Windows 10/11 builds (including LTSC/N) for MP4, WebM, and GIF."
+    ],
+    "uk": [
+      "Виправлено відтворення та розмиту картинку у вікні «Обрізання відео»: вбудовано власний HD-плеєр на базі FFmpeg і нативного звуку Windows (winmm) без залежності від Windows Media Player.",
+      "Плавне відтворення зі звуком до 1280×720 на будь-яких збірках Windows 10/11 для MP4, WebM та GIF."
+    ],
+    "de": [
+      "Videowiedergabe und verpixelte Vorschau im Videoschnitt behoben: eigener FFmpeg-HD-Player + natives WinMM-Audio ohne Abhängigkeit vom alten Windows Media Player.",
+      "Flüssige Wiedergabe bis 1280×720 auf allen Windows-10/11-Editionen (inkl. LTSC/N) für MP4, WebM und GIF."
+    ],
+    "es": [
+      "Corregida la reproducción y la vista previa pixelada en Recortar vídeo: nuevo reproductor HD con FFmpeg y audio WinMM nativo sin depender de Windows Media Player.",
+      "Reproducción fluida con audio hasta 1280×720 en cualquier edición de Windows 10/11 para MP4, WebM y GIF."
+    ],
+    "fr": [
+      "Correction de la lecture et de l'aperçu pixelisé dans Couper la vidéo : lecteur HD intégré via FFmpeg + audio WinMM natif, sans dépendance à Windows Media Player.",
+      "Lecture fluide avec son jusqu'en 1280×720 sur toutes les éditions de Windows 10/11 pour MP4, WebM et GIF."
+    ]
+  },
   "v1.0.11": {
     "ru": [
       "Полностью переработана обрезка видео в стиле видеомонтажа: линейка таймкода, раскадровка видео, синие ручки начала/конца, затемнение отрезаемых краёв, клавиши I/O/Пробел и скруглённые чекбоксы в дизайн приложения.",

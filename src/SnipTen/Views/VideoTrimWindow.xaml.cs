@@ -2,7 +2,6 @@ using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Threading;
 using SnipTen.Services;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
 using WpfMouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
@@ -15,17 +14,17 @@ public partial class VideoTrimWindow : Window
     private readonly LocalizationService _loc;
     private readonly Action<string, TimeSpan>? _onVideoTrimmed;
     private readonly Action<string>? _onOpenCompress;
-    private readonly DispatcherTimer _playbackTimer;
+    private readonly FfmpegVideoPlayer _player;
     private CancellationTokenSource? _trimCts;
     private CancellationTokenSource? _thumbsCts;
 
     private double _durationSeconds = 10.0;
     private int _videoWidth;
     private int _videoHeight;
+    private bool _hasAudio;
     private bool _isPlaying;
     private bool _userMuted;
     private bool _busy;
-    private IReadOnlyList<System.Windows.Media.Imaging.BitmapSource> _filmstripFrames = [];
 
     public VideoTrimWindow(
         string videoPath,
@@ -43,28 +42,27 @@ public partial class VideoTrimWindow : Window
         Icon = TrayIconService.GetCachedWpfAppIcon(64);
         SourceInitialized += (_, _) => ThemeService.ApplyWindowDarkFrame(this, theme.IsDarkActive);
 
-        _playbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(45) };
-        _playbackTimer.Tick += PlaybackTimer_Tick;
+        _player = new FfmpegVideoPlayer(Dispatcher);
+        _player.PositionChanged += OnPlayerPositionChanged;
+        _player.PlaybackEnded += OnPlayerPlaybackEnded;
 
         Timeline.InteractionStarted += () =>
         {
             if (_isPlaying) PausePlayback();
         };
-        Timeline.TrimRangeChanged += (s, e) => UpdateReadouts();
+        Timeline.TrimRangeChanged += (_, _) => UpdateReadouts();
         Timeline.SeekRequested += sec =>
         {
             TxtCurrentTime.Text = FormatSec(sec);
-            UpdatePosterFrameForTime(sec);
-            try { Player.Position = TimeSpan.FromSeconds(sec); } catch { }
+            _player.RequestSeekFrame(sec);
         };
 
         Loaded += OnLoaded;
         Closed += (_, _) =>
         {
-            _playbackTimer.Stop();
             _trimCts?.Cancel();
             _thumbsCts?.Cancel();
-            try { Player.Stop(); Player.Source = null; } catch { }
+            _player.Dispose();
         };
     }
 
@@ -82,59 +80,46 @@ public partial class VideoTrimWindow : Window
 
     private async Task LoadMediaAndFilmstripAsync()
     {
+        _player.Stop();
+        SetPlayingVisual(false);
+
         _thumbsCts?.Cancel();
         _thumbsCts = new CancellationTokenSource();
         var ct = _thumbsCts.Token;
 
-        string? ffmpegPath = null;
-        if (VideoAddonService.VerifyInstalledBinaryIntegrity(out string verified))
+        if (!VideoAddonService.VerifyInstalledBinaryIntegrity(out string ffmpegPath))
+            return;
+
+        var info = await MediaCompressionService.ProbeVideoInfoAsync(ffmpegPath, _videoPath, ct);
+        if (ct.IsCancellationRequested) return;
+
+        _videoWidth = info.Width > 0 ? info.Width : 1280;
+        _videoHeight = info.Height > 0 ? info.Height : 720;
+        _hasAudio = info.HasAudio;
+        UpdateFileBadge();
+
+        double dur = info.DurationSeconds > 0.2 ? info.DurationSeconds : 5.0;
+        InitializeDuration(dur);
+
+        // Initialize universal HD FFmpeg video player (no legacy Windows Media Player required!)
+        var frameBmp = _player.Initialize(ffmpegPath, _videoPath, _videoWidth, _videoHeight, _durationSeconds, _hasAudio);
+        _player.SetMuted(_userMuted);
+        VideoPreviewImage.Source = frameBmp;
+
+        double firstFrameSec = Math.Min(0.1, _durationSeconds * 0.1);
+        Timeline.CurrentTime = firstFrameSec;
+        TxtCurrentTime.Text = FormatSec(firstFrameSec);
+        _player.RequestSeekFrame(firstFrameSec);
+
+        // Extract lightweight filmstrip thumbnails for the NLE timeline track in the background
+        _ = Task.Run(async () =>
         {
-            ffmpegPath = verified;
-            var info = await MediaCompressionService.ProbeVideoInfoAsync(verified, _videoPath, ct);
-            if (info.Width > 0 && info.Height > 0)
+            var thumbs = await MediaCompressionService.ExtractTimelineThumbnailsAsync(ffmpegPath, _videoPath, dur, frameCount: 14, ct);
+            if (!ct.IsCancellationRequested && thumbs.Count > 0)
             {
-                _videoWidth = info.Width;
-                _videoHeight = info.Height;
-                UpdateFileBadge();
+                await Dispatcher.InvokeAsync(() => Timeline.Thumbnails = thumbs);
             }
-            if (info.DurationSeconds > 0.2)
-                InitializeDuration(info.DurationSeconds);
-        }
-
-        try
-        {
-            Player.IsMuted = true;
-            Player.Source = new Uri(_videoPath, UriKind.Absolute);
-            Player.Position = TimeSpan.Zero;
-            Player.Play();
-        }
-        catch { }
-
-        if (!string.IsNullOrEmpty(ffmpegPath))
-        {
-            double dur = _durationSeconds;
-            _ = Task.Run(async () =>
-            {
-                var thumbs = await MediaCompressionService.ExtractTimelineThumbnailsAsync(ffmpegPath, _videoPath, dur, frameCount: 14, ct);
-                if (!ct.IsCancellationRequested && thumbs.Count > 0)
-                {
-                    await Dispatcher.InvokeAsync(() =>
-                    {
-                        _filmstripFrames = thumbs;
-                        Timeline.Thumbnails = thumbs;
-                        UpdatePosterFrameForTime(Timeline.CurrentTime);
-                    });
-                }
-            }, ct);
-        }
-    }
-
-    private void UpdatePosterFrameForTime(double seconds)
-    {
-        if (_filmstripFrames.Count == 0 || PreviewPosterImage == null) return;
-        double frac = _durationSeconds > 0.05 ? Math.Clamp(seconds / _durationSeconds, 0.0, 0.999) : 0.0;
-        int idx = Math.Clamp((int)Math.Floor(frac * _filmstripFrames.Count), 0, _filmstripFrames.Count - 1);
-        PreviewPosterImage.Source = _filmstripFrames[idx];
+        }, ct);
     }
 
     private void UpdateFileBadge()
@@ -150,26 +135,6 @@ public partial class VideoTrimWindow : Window
             : $"{name} • {sizeStr}";
     }
 
-    private void Player_MediaOpened(object sender, RoutedEventArgs e)
-    {
-        if (Player.NaturalDuration.HasTimeSpan && Player.NaturalDuration.TimeSpan.TotalSeconds > 0.2)
-            InitializeDuration(Player.NaturalDuration.TimeSpan.TotalSeconds);
-
-        if (!_isPlaying)
-        {
-            try
-            {
-                double previewPos = Math.Min(0.15, _durationSeconds * 0.2);
-                Player.Position = TimeSpan.FromSeconds(previewPos);
-                Player.Pause();
-                Player.IsMuted = _userMuted;
-                Timeline.CurrentTime = previewPos;
-                TxtCurrentTime.Text = FormatSec(previewPos);
-            }
-            catch { }
-        }
-    }
-
     private void InitializeDuration(double seconds)
     {
         _durationSeconds = Math.Max(0.4, seconds);
@@ -180,25 +145,24 @@ public partial class VideoTrimWindow : Window
         UpdateReadouts();
     }
 
-    private void Player_MediaEnded(object sender, RoutedEventArgs e)
-    {
-        PausePlayback();
-        SeekTo(Timeline.StartTime);
-    }
-
-    private void PlaybackTimer_Tick(object? sender, EventArgs e)
+    private void OnPlayerPositionChanged(double currentSec)
     {
         if (!_isPlaying) return;
-        double cur = Player.Position.TotalSeconds;
-        if (cur >= Timeline.EndTime - 0.03)
+        if (currentSec >= Timeline.EndTime - 0.03)
         {
             PausePlayback();
             SeekTo(Timeline.StartTime);
             return;
         }
 
-        Timeline.CurrentTime = Math.Clamp(cur, 0, _durationSeconds);
-        TxtCurrentTime.Text = FormatSec(cur);
+        Timeline.CurrentTime = Math.Clamp(currentSec, 0, _durationSeconds);
+        TxtCurrentTime.Text = FormatSec(currentSec);
+    }
+
+    private void OnPlayerPlaybackEnded()
+    {
+        SetPlayingVisual(false);
+        SeekTo(Timeline.StartTime);
     }
 
     private void SeekTo(double seconds)
@@ -206,36 +170,45 @@ public partial class VideoTrimWindow : Window
         double clamped = Math.Clamp(seconds, 0, _durationSeconds);
         Timeline.CurrentTime = clamped;
         TxtCurrentTime.Text = FormatSec(clamped);
-        UpdatePosterFrameForTime(clamped);
-        try { Player.Position = TimeSpan.FromSeconds(clamped); } catch { }
+        _player.RequestSeekFrame(clamped);
     }
 
     private void TogglePlayPause()
     {
+        if (_busy) return;
         if (_isPlaying)
         {
             PausePlayback();
         }
         else
         {
-            if (Timeline.CurrentTime < Timeline.StartTime || Timeline.CurrentTime >= Timeline.EndTime - 0.08)
-                SeekTo(Timeline.StartTime);
-            Player.IsMuted = _userMuted;
-            Player.Play();
-            _isPlaying = true;
-            CenterPlayOverlay.Visibility = Visibility.Collapsed;
-            _playbackTimer.Start();
-            if (TryFindResource("IconPause") is Geometry pGeo) PlayPauseIcon.Data = pGeo;
+            double startFrom = Timeline.CurrentTime;
+            if (startFrom < Timeline.StartTime || startFrom >= Timeline.EndTime - 0.08)
+            {
+                startFrom = Timeline.StartTime;
+                Timeline.CurrentTime = startFrom;
+                TxtCurrentTime.Text = FormatSec(startFrom);
+            }
+
+            SetPlayingVisual(true);
+            _player.SetMuted(_userMuted);
+            _player.Play(startFrom, Timeline.EndTime);
         }
     }
 
     private void PausePlayback()
     {
-        _isPlaying = false;
-        _playbackTimer.Stop();
-        CenterPlayOverlay.Visibility = Visibility.Visible;
-        try { Player.Pause(); } catch { }
-        if (TryFindResource("IconPlay") is Geometry pGeo) PlayPauseIcon.Data = pGeo;
+        _player.Stop();
+        SetPlayingVisual(false);
+    }
+
+    private void SetPlayingVisual(bool playing)
+    {
+        _isPlaying = playing;
+        CenterPlayOverlay.Visibility = playing ? Visibility.Collapsed : Visibility.Visible;
+        string iconKey = playing ? "IconPause" : "IconPlay";
+        if (TryFindResource(iconKey) is Geometry pGeo)
+            PlayPauseIcon.Data = pGeo;
     }
 
     private void BtnPlayPause_Click(object sender, RoutedEventArgs e) => TogglePlayPause();
@@ -268,7 +241,7 @@ public partial class VideoTrimWindow : Window
     private void BtnMute_Click(object sender, RoutedEventArgs e)
     {
         _userMuted = !_userMuted;
-        Player.IsMuted = _userMuted;
+        _player.SetMuted(_userMuted);
         string key = _userMuted ? "IconVolumeOff" : "IconVolumeOn";
         if (TryFindResource(key) is Geometry geo)
             MuteIcon.Data = geo;
@@ -292,6 +265,7 @@ public partial class VideoTrimWindow : Window
         }
 
         PausePlayback();
+        _thumbsCts?.Cancel();
         _busy = true;
         BtnTrimSave.IsEnabled = false;
         BtnCompress.IsEnabled = false;
@@ -307,12 +281,6 @@ public partial class VideoTrimWindow : Window
         string targetOut = overwrite
             ? Path.Combine(Path.GetDirectoryName(_videoPath)!, $".trim_tmp_{Guid.NewGuid():N}{Path.GetExtension(_videoPath)}")
             : MediaCompressionService.GenerateDerivedOutputPath(_videoPath, "trimmed");
-
-        if (overwrite)
-        {
-            try { Player.Stop(); Player.Close(); Player.Source = null; } catch { }
-            await Task.Delay(120);
-        }
 
         _trimCts?.Cancel();
         _trimCts = new CancellationTokenSource();

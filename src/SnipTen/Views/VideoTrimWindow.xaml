@@ -56,18 +56,10 @@
                     Cursor="Hand"
                     MouseLeftButtonUp="VideoSurface_MouseLeftButtonUp">
                 <Grid>
-                    <!-- Instant poster/scrub frame fallback (ensures immediate frame preview on load and for WebM/GIF) -->
-                    <Image x:Name="PreviewPosterImage"
+                    <!-- Universal HD video surface powered by FFmpeg (zero Windows Media Player dependency!) -->
+                    <Image x:Name="VideoPreviewImage"
                            Stretch="Uniform"
                            RenderOptions.BitmapScalingMode="HighQuality"/>
-
-                    <MediaElement x:Name="Player"
-                                  LoadedBehavior="Manual"
-                                  UnloadedBehavior="Stop"
-                                  ScrubbingEnabled="True"
-                                  Stretch="Uniform"
-                                  MediaOpened="Player_MediaOpened"
-                                  MediaEnded="Player_MediaEnded"/>
 
                     <!-- Subtle center play badge shown while paused -->
                     <Border x:Name="CenterPlayOverlay"
