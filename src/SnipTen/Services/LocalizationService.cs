@@ -748,6 +748,13 @@ public sealed partial class LocalizationService
         ["SettingsVideoShowKeystrokesDesc"] = "Не видны на экране во время игры и вшиваются прямо в видео на GPU — без задержки при сохранении",
         ["UpdateReleaseNotes"] = "Что нового",
         ["UpdateNoNotes"] = "Исправления ошибок и улучшения стабильности.",
+        ["UpdateSectionNew"] = "Новое",
+        ["UpdateSectionImproved"] = "Улучшения",
+        ["UpdateSectionFixed"] = "Исправления",
+        ["UpdateSectionOther"] = "Изменения",
+        ["UpdateSectionHighlights"] = "Основное",
+        ["UpdateReadySubtitle"] = "Новая версия готова к установке",
+        ["UpdateSizeFmt"] = "{0:0.0} МБ",
 
         // Dialogs
         ["DialogSaveTitle"] = "Сохранить снимок экрана",
@@ -1438,6 +1445,13 @@ public sealed partial class LocalizationService
         ["SettingsVideoShowKeystrokesDesc"] = "Hidden on screen while playing and composited live on GPU — instant save with no re-encoding delay",
         ["UpdateReleaseNotes"] = "What's new",
         ["UpdateNoNotes"] = "Bug fixes and stability improvements.",
+        ["UpdateSectionNew"] = "New",
+        ["UpdateSectionImproved"] = "Improvements",
+        ["UpdateSectionFixed"] = "Fixes",
+        ["UpdateSectionOther"] = "Changes",
+        ["UpdateSectionHighlights"] = "Highlights",
+        ["UpdateReadySubtitle"] = "A new release is ready to install",
+        ["UpdateSizeFmt"] = "{0:0.0} MB",
 
         // Dialogs
         ["DialogSaveTitle"] = "Save screenshot",

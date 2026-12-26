@@ -127,10 +127,11 @@ public partial class App : WpfApplication
         bool previewOcr = e.Args.Any(a => a.Equals("--preview-ocr", StringComparison.OrdinalIgnoreCase));
         bool previewBeautify = e.Args.Any(a => a.Equals("--preview-beautify", StringComparison.OrdinalIgnoreCase));
         bool previewQr = e.Args.Any(a => a.Equals("--preview-qr", StringComparison.OrdinalIgnoreCase));
+        bool previewUpdate = e.Args.Any(a => a.Equals("--preview-update", StringComparison.OrdinalIgnoreCase));
         string? previewTab = e.Args
             .FirstOrDefault(a => a.StartsWith("--tab=", StringComparison.OrdinalIgnoreCase))?
             .Substring(6);
-        bool isPreviewMode = previewSettings || previewToast || previewTray || previewTrayRec || previewHistory || previewTrim || previewKeyPos || previewOcr || previewBeautify || previewQr;
+        bool isPreviewMode = previewSettings || previewToast || previewTray || previewTrayRec || previewHistory || previewTrim || previewKeyPos || previewOcr || previewBeautify || previewQr || previewUpdate;
 
         // Clean up any legacy SnipTenAutoStart elevated scheduled task from v1.0.4/v1.0.5
         if (!isPreviewMode)
@@ -245,6 +246,24 @@ public partial class App : WpfApplication
         {
             OpenQrWindow(LoadBitmapForPreview(imageFileArg));
         }
+        else if (previewUpdate)
+        {
+            var sampleInfo = new UpdateInfo
+            {
+                Version = new Version(UpdateService.CurrentVersion.Major, UpdateService.CurrentVersion.Minor, UpdateService.CurrentVersion.Build + 1),
+                TagName = $"v{UpdateService.CurrentVersion.Major}.{UpdateService.CurrentVersion.Minor}.{UpdateService.CurrentVersion.Build + 1}",
+                ReleasePageUrl = UpdateService.RepoUrl,
+                AssetFileName = "SnipTenSetup.exe",
+                AssetSizeBytes = 7_800_000,
+                ReleaseNotes =
+                    "- Новый нативный движок NVENC без лишней нагрузки на GPU: запись видео в играх стала в 3–4 раза компактнее при сохранении чёткой картинки.\n" +
+                    "- Добавлено аппаратное кэширование обновлений и параллельная загрузка метаданных: проверка новых версий выполняется почти мгновенно при старте.\n" +
+                    "- Улучшена плавность 60 FPS и точность цвета в записи видео: устранены микрозадержки захвата и подёргивания кадров в динамичных сценах.\n" +
+                    "- Обновлён интерфейс окна обновления: список изменений разбит по понятным категориям с выделением заголовков.\n" +
+                    "- Исправлено зависание выпадающих списков при прокрутке страницы в Параметрах и установщике."
+            };
+            ShowUpdateWindow(sampleInfo, fromBackground: false);
+        }
         else if (!string.IsNullOrEmpty(imageFileArg))
         {
             var mw = GetOrCreateMainWindow();
@@ -267,7 +286,8 @@ public partial class App : WpfApplication
 
         if (!isPreviewMode)
         {
-            StartBackgroundUpdateScheduler();
+            if (_settingsService.Current.AutoCheckUpdates)
+                StartBackgroundUpdateScheduler(immediateStartupCheck: true);
             StartStartupAutoCleanupIfEnabled();
         }
     }
@@ -1489,43 +1509,55 @@ public partial class App : WpfApplication
         _activeToast.Show();
     }
 
-    private void StartBackgroundUpdateScheduler()
+    private void StartBackgroundUpdateScheduler(bool immediateStartupCheck)
     {
-        _updateSchedulerCts?.Cancel();
+        StopBackgroundUpdateScheduler();
+        if (!_settingsService.Current.AutoCheckUpdates)
+            return;
+
         _updateSchedulerCts = new CancellationTokenSource();
-        _ = RunBackgroundUpdateLoopAsync(_updateSchedulerCts.Token);
+        _ = RunBackgroundUpdateLoopAsync(_updateSchedulerCts.Token, immediateStartupCheck);
     }
 
-    private async Task RunBackgroundUpdateLoopAsync(CancellationToken ct)
+    private void StopBackgroundUpdateScheduler()
+    {
+        try { _updateSchedulerCts?.Cancel(); } catch { }
+        try { _updateSchedulerCts?.Dispose(); } catch { }
+        _updateSchedulerCts = null;
+        _pendingDeferredUpdate = null;
+    }
+
+    private async Task RunBackgroundUpdateLoopAsync(CancellationToken ct, bool immediateStartupCheck)
     {
         try
         {
-            // Initial startup check (short delay so startup stays snappy)
-            await Task.Delay(TimeSpan.FromSeconds(4), ct);
+            // Almost immediate startup check (~150 ms so first UI frame paints smoothly without blocking)
+            if (immediateStartupCheck)
+                await Task.Delay(150, ct);
 
             bool firstAttemptDone = false;
             while (!ct.IsCancellationRequested && !_isExiting)
             {
-                if (_settingsService.Current.AutoCheckUpdates)
+                if (!_settingsService.Current.AutoCheckUpdates)
+                    return;
+
+                // If an update was deferred while user was in a fullscreen game, surface it once fullscreen ends
+                if (_pendingDeferredUpdate != null && !NativeMethods.IsForegroundFullscreenApp())
                 {
-                    // If an update was deferred while user was in a fullscreen game, surface it once fullscreen ends
-                    if (_pendingDeferredUpdate != null && !NativeMethods.IsForegroundFullscreenApp())
+                    var deferred = _pendingDeferredUpdate;
+                    _pendingDeferredUpdate = null;
+                    _notifiedUpdateTag = deferred.TagName;
+                    _ = Dispatcher.BeginInvoke(() => ShowUpdateWindow(deferred, fromBackground: true));
+                }
+                else
+                {
+                    var status = await CheckUpdatesInBackgroundAsync(ct);
+                    if (!firstAttemptDone && status == UpdateCheckStatus.Error)
                     {
-                        var deferred = _pendingDeferredUpdate;
-                        _pendingDeferredUpdate = null;
-                        _notifiedUpdateTag = deferred.TagName;
-                        _ = Dispatcher.BeginInvoke(() => ShowUpdateWindow(deferred, fromBackground: true));
-                    }
-                    else
-                    {
-                        var status = await CheckUpdatesInBackgroundAsync(ct);
-                        if (!firstAttemptDone && status == UpdateCheckStatus.Error)
-                        {
-                            // Network may still be coming up right after Windows logon — retry once after 45s
-                            firstAttemptDone = true;
-                            await Task.Delay(TimeSpan.FromSeconds(45), ct);
-                            continue;
-                        }
+                        // Network may still be coming up right after Windows logon — retry once quickly after 15s
+                        firstAttemptDone = true;
+                        await Task.Delay(TimeSpan.FromSeconds(15), ct);
+                        continue;
                     }
                 }
 
@@ -1577,6 +1609,9 @@ public partial class App : WpfApplication
         finally
         {
             Interlocked.Exchange(ref _isCheckingUpdateNow, 0);
+            // Reclaim HttpClient/TLS buffers after silent startup/background update checks when minimized in tray
+            if (!_isExiting && _mainWindow?.IsVisible != true && _settingsWindow == null && _updateWindow == null)
+                MemoryOptimizer.TrimMemoryDelayed(500, aggressive: true);
         }
     }
 
@@ -1594,7 +1629,12 @@ public partial class App : WpfApplication
         _updateWindow = new UpdateWindow(_updateService, info, _localization, _theme, ExitApplication);
         if (_mainWindow?.IsVisible == true)
             _updateWindow.Owner = _mainWindow;
-        _updateWindow.Closed += (_, _) => _updateWindow = null;
+        _updateWindow.Closed += (_, _) =>
+        {
+            _updateWindow = null;
+            if (_mainWindow == null || !_mainWindow.IsVisible)
+                MemoryOptimizer.TrimMemoryDelayed(400, aggressive: true);
+        };
         _updateWindow.Show();
         if (fromBackground)
         {
@@ -1625,17 +1665,19 @@ public partial class App : WpfApplication
         mw.Topmost = !mw.Topmost;
         mw.Topmost = !mw.Topmost;
 
-        if (_pendingDeferredUpdate != null)
+        if (_settingsService.Current.AutoCheckUpdates)
         {
-            var deferred = _pendingDeferredUpdate;
-            _pendingDeferredUpdate = null;
-            _notifiedUpdateTag = deferred.TagName;
-            ShowUpdateWindow(deferred, fromBackground: false);
-        }
-        else if (_settingsService.Current.AutoCheckUpdates &&
-                 (DateTime.UtcNow - _lastUpdateCheckUtc) > TimeSpan.FromMinutes(15))
-        {
-            _ = CheckUpdatesInBackgroundAsync();
+            if (_pendingDeferredUpdate != null)
+            {
+                var deferred = _pendingDeferredUpdate;
+                _pendingDeferredUpdate = null;
+                _notifiedUpdateTag = deferred.TagName;
+                ShowUpdateWindow(deferred, fromBackground: false);
+            }
+            else if ((DateTime.UtcNow - _lastUpdateCheckUtc) > TimeSpan.FromMinutes(15))
+            {
+                _ = CheckUpdatesInBackgroundAsync();
+            }
         }
     }
 
@@ -1769,9 +1811,13 @@ public partial class App : WpfApplication
         _theme.ApplyTheme(s.Theme);
         _keyboardHook.ApplySettings(s);
         _mainWindow?.RefreshAfterSettingsChange();
-        if (s.AutoCheckUpdates && (DateTime.UtcNow - _lastUpdateCheckUtc) > TimeSpan.FromMinutes(5))
+        if (!s.AutoCheckUpdates)
         {
-            _ = CheckUpdatesInBackgroundAsync();
+            StopBackgroundUpdateScheduler();
+        }
+        else if (_updateSchedulerCts == null)
+        {
+            StartBackgroundUpdateScheduler(immediateStartupCheck: true);
         }
     }
 

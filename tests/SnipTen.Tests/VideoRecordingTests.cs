@@ -1549,4 +1549,116 @@ public sealed class VideoRecordingTests
         Assert.True(mixed[1] < -29000 && mixed[1] >= short.MinValue);
         Assert.InRange(mixed[2], 19500, 20500); // 10000 * 2.0
     }
+
+    [Fact]
+    public void DirectNvEncCalibrationAndTargetBitrateCodecArgsWorkCleanly()
+    {
+        // Direct NVENC target QP decreases (sharper) as quality increases
+        byte qLow = NvEncDirectEncoder.ComputeTargetQuality(VideoQuality.Low);
+        byte qMed = NvEncDirectEncoder.ComputeTargetQuality(VideoQuality.Medium);
+        byte qHigh = NvEncDirectEncoder.ComputeTargetQuality(VideoQuality.High);
+        byte qUltra = NvEncDirectEncoder.ComputeTargetQuality(VideoQuality.Ultra);
+        Assert.True(qLow > qMed && qMed > qHigh && qHigh > qUltra);
+
+        // Hard VBV peak cap increases cleanly across quality tiers and resolutions
+        uint capLow = NvEncDirectEncoder.ComputeMaxBitRate(1920, 1080, 60, VideoQuality.Low);
+        uint capHigh = NvEncDirectEncoder.ComputeMaxBitRate(1920, 1080, 60, VideoQuality.High);
+        uint cap4k = NvEncDirectEncoder.ComputeMaxBitRate(3840, 2160, 60, VideoQuality.High);
+        Assert.True(capLow < capHigh && capHigh < cap4k);
+        Assert.InRange(capHigh, 5_500_000u, 7_000_000u);
+
+        // 8-slot ring buffer cleanly supports bf=3 B-frame pyramid and 3-frame GPU overlap
+        Assert.True(NvEncDirectEncoder.RecommendedRingPoolSize >= 8);
+        Assert.Equal(3, NvEncDirectEncoder.MaxInFlightFrames);
+
+        // Existing VideoEncoderPreset maps cleanly onto dedicated NVENC presets (no new settings!)
+        Assert.Equal(NvEncDirectEncoder.NV_ENC_PRESET_P3_GUID, NvEncDirectEncoder.ComputePresetAndTuning(VideoEncoderPreset.Ultrafast).PresetGuid);
+        Assert.Equal(NvEncDirectEncoder.NV_ENC_PRESET_P4_GUID, NvEncDirectEncoder.ComputePresetAndTuning(VideoEncoderPreset.Veryfast).PresetGuid);
+        Assert.Equal(NvEncDirectEncoder.NV_ENC_PRESET_P5_GUID, NvEncDirectEncoder.ComputePresetAndTuning(VideoEncoderPreset.Fast).PresetGuid);
+
+        // Direct NVENC respects explicit AMD/QSV/CPU choices and GIF/WebM formats
+        var baseOpts = new VideoRecordingOptions(0, 0, 1920, 1080, VideoOutputFormat.Mp4, 60, true, false, true, "C:\\Videos", "Rec");
+        Assert.False(NvEncDirectEncoder.CanUseDirectNvEnc(baseOpts with { HardwareEncoder = VideoHardwareEncoder.Cpu }));
+        Assert.False(NvEncDirectEncoder.CanUseDirectNvEnc(baseOpts with { HardwareEncoder = VideoHardwareEncoder.Amf }));
+        Assert.False(NvEncDirectEncoder.CanUseDirectNvEnc(baseOpts with { HardwareEncoder = VideoHardwareEncoder.Qsv }));
+        Assert.False(NvEncDirectEncoder.CanUseDirectNvEnc(baseOpts with { Format = VideoOutputFormat.Gif }));
+
+        // Upgraded GPU 2-Pass NVENC target-size compressor args (powers existing Compress dialog!)
+        var nvTarget = string.Join(" ", MediaCompressionService.BuildTargetBitrateVideoCodecArgs(VideoHardwareEncoder.Nvenc, 1200, allowAdvancedNvenc: true));
+        Assert.Contains("-c:v h264_nvenc", nvTarget);
+        Assert.Contains("-profile:v high", nvTarget);
+        Assert.Contains("-multipass qres", nvTarget);
+        Assert.Contains("-bf 2", nvTarget);
+        Assert.Contains("-nonref_p 1", nvTarget);
+        Assert.Contains("-b:v 1200k", nvTarget);
+
+        // Safe fallback disables multipass/B-frames for older GPUs
+        var nvSafe = string.Join(" ", MediaCompressionService.BuildTargetBitrateVideoCodecArgs(VideoHardwareEncoder.Nvenc, 1200, allowAdvancedNvenc: false));
+        Assert.Contains("-c:v h264_nvenc", nvSafe);
+        Assert.DoesNotContain("-multipass", nvSafe);
+
+        var cpuTarget = string.Join(" ", MediaCompressionService.BuildTargetBitrateVideoCodecArgs(VideoHardwareEncoder.Cpu, 900));
+        Assert.Contains("-c:v libx264", cpuTarget);
+        Assert.Contains("-profile:v high", cpuTarget);
+        Assert.Contains("-b:v 900k", cpuTarget);
+    }
+
+    [Fact]
+    public void NativeMp4MuxerWritesValidBFrameCttsElstBt709AndAacAtoms()
+    {
+        // Minimal valid Annex-B SPS (NAL type 7, High Profile 0x64, Level 4.2 0x2A) + PPS (NAL type 8)
+        byte[] seqHdr =
+        [
+            0x00, 0x00, 0x00, 0x01, 0x67, 0x64, 0x00, 0x2A, 0xAC, 0xD9, 0x40, 0x78,
+            0x00, 0x00, 0x00, 0x01, 0x68, 0xEE, 0x3C, 0xB0
+        ];
+        Assert.True(NativeMp4Muxer.TryExtractSpsPpsFromAnnexB(seqHdr, out byte[] sps, out byte[] pps));
+        Assert.Equal(0x67, sps[0]);
+        Assert.Equal(0x68, pps[0]);
+
+        byte[] asc48 = NativeMp4Muxer.BuildDefaultAacLcAudioSpecificConfig(48000, 2);
+        Assert.Equal([0x11, 0x90], asc48);
+
+        string tmpMp4 = Path.Combine(Path.GetTempPath(), $"snipten_mux_test_{Guid.NewGuid():N}.mp4");
+        try
+        {
+            long dur = 10_000_000L / 60;
+            byte[] idrAu = [0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x21, 0xA0];
+            byte[] sliceAu = [0x00, 0x00, 0x00, 0x01, 0x41, 0x9A, 0x24, 0x6C];
+            byte[] aacFrame = [0x21, 0x10, 0x04, 0x60, 0x8C, 0x1C];
+
+            using (var mux = new NativeMp4Muxer(tmpMp4, 1920, 1080, 60, seqHdr, hasAudio: true, audioSampleRate: 48000, audioChannels: 2, audioBitrateBps: 192_000, audioSpecificConfig: asc48))
+            {
+                // Out-of-order bf=3 pyramid decode order: I0 (pts 0), P4 (pts 4), B2 (pts 2), B1 (pts 1), B3 (pts 3)
+                mux.WriteVideoSampleAnnexB(idrAu, 0 * dur, isKeyFrame: true);
+                mux.WriteVideoSampleAnnexB(sliceAu, 4 * dur, isKeyFrame: false);
+                mux.WriteVideoSampleAnnexB(sliceAu, 2 * dur, isKeyFrame: false);
+                mux.WriteVideoSampleAnnexB(sliceAu, 1 * dur, isKeyFrame: false);
+                mux.WriteVideoSampleAnnexB(sliceAu, 3 * dur, isKeyFrame: false);
+                mux.WriteAudioSample(aacFrame, 1024);
+                mux.WriteAudioSample(aacFrame, 1024);
+                mux.FinalizeFile();
+                Assert.Equal(5, mux.VideoSampleCount);
+                Assert.Equal(2, mux.AudioSampleCount);
+            }
+
+            byte[] bytes = File.ReadAllBytes(tmpMp4);
+            string ascii = System.Text.Encoding.Latin1.GetString(bytes);
+            Assert.Contains("ftyp", ascii);
+            Assert.Contains("mdat", ascii);
+            Assert.Contains("moov", ascii);
+            Assert.Contains("avc1", ascii);
+            Assert.Contains("avcC", ascii);
+            Assert.Contains("colrnclx", ascii);
+            Assert.Contains("ctts", ascii);
+            Assert.Contains("elst", ascii);
+            Assert.Contains("co64", ascii);
+            Assert.Contains("mp4a", ascii);
+            Assert.Contains("esds", ascii);
+        }
+        finally
+        {
+            try { if (File.Exists(tmpMp4)) File.Delete(tmpMp4); } catch { }
+        }
+    }
 }

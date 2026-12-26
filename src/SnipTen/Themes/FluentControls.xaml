@@ -487,6 +487,7 @@
 
     <!-- Windows 11 Fluent ComboBox -->
     <Style x:Key="FluentComboBoxStyle" TargetType="ComboBox">
+        <Setter Property="controls:ComboBoxPopupBehavior.AutoCloseOnScroll" Value="True"/>
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
         <Setter Property="Background" Value="{DynamicResource ControlFillBrush}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}"/>

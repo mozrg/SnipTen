@@ -231,7 +231,11 @@ public sealed class TrayIconService : IDisposable
             _activeRecording,
             _getSettings?.Invoke());
 
-        _activeMenu.Closed += (_, _) => _activeMenu = null;
+        _activeMenu.Closed += (_, _) =>
+        {
+            _activeMenu = null;
+            MemoryOptimizer.TrimMemoryDelayed(500, aggressive: false);
+        };
         _activeMenu.Show();
     }
 

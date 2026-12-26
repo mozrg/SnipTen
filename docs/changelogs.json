@@ -1,4 +1,54 @@
 {
+  "v1.0.17": {
+    "ru": [
+      "Улучшена плавность и сжатие видеозаписи: прямой аппаратный NVENC-конвейер использует пирамиду B-кадров (NativeMp4Muxer + системный AAC, BT.709, поддержка файлов >4 ГБ), 3-кадровую GPU-буферизацию и дочитывание пакетов мыши DXGI — меньше размер роликов при стабильных 60 FPS и чёткой картинке.",
+      "Оптимизировано потребление памяти в трее: запись видео вынесена в отдельный фоновый процесс без WPF, который полностью освобождает память видеодрайвера и NVENC сразу после остановки (~0.1 с) — фон держит ~4–18 МБ (Private Commit снизился со ~190 до ~48 МБ).",
+      "Ускорен захват экрана и работа в фоне: применён SIMD-проход (AVX2/SSE2) с пулом буферов для снимков, а хук клавиатуры получил быстрый битовый фильтр горячих клавиш без лишних вызовов в играх.",
+      "Обновлено окно обновлений и ускорена проверка версий: список изменений структурирован по разделам («Новое», «Улучшения», «Исправления»), а проверка стартует сразу после запуска с кэшем ETag и строго учитывает настройку автопроверки.",
+      "Исправлено закрытие меню трея из игр: клик по пустому месту или Esc надёжно закрывают меню, даже если оно открыто через Пуск поверх полноэкранной игры (включая запуск от администратора).",
+      "Исправлены выпадающие списки при прокрутке: открытые списки в Параметрах и установщике больше не зависают поверх окна при скролле."
+    ],
+    "en": [
+      "Improved video smoothness and file size: the direct hardware NVENC pipeline now uses a B-frame pyramid (NativeMp4Muxer + inbox AAC, BT.709, >4 GB support), 3-frame GPU buffering, and DXGI mouse-packet draining for smaller files with locked 60 FPS and crisp clarity.",
+      "Optimized tray RAM usage: video recording now runs in an isolated headless worker without WPF, releasing 100% of GPU driver and NVENC memory immediately on stop (~0.1 s) — tray Private Commit dropped from ~190 MB to ~48 MB.",
+      "Faster screen capture and background runtime: SIMD (AVX2/SSE2) alpha pass with buffer pooling for captures, plus a zero-allocation hotkey bitmask filter in the keyboard hook to skip unnecessary checks in games.",
+      "Redesigned the Update window and sped up update checks: release notes are now grouped into New / Improvements / Fixes, and startup checks run promptly with ETag caching while strictly respecting the Auto-check setting.",
+      "Fixed tray menu dismissal over games: clicking outside or pressing Esc now reliably closes the tray menu even when opened via Start over fullscreen or elevated games.",
+      "Fixed dropdown popups on scroll: open ComboBox menus in Settings and the Installer no longer stay floating when scrolling."
+    ],
+    "uk": [
+      "Покращено плавність і стиснення відео: прямий апаратний NVENC-конвеєр використовує піраміду B-кадрів (NativeMp4Muxer + системний AAC, BT.709, >4 ГБ), 3-кадрову GPU-буферизацію та дочитування пакетів миші DXGI — менший розмір роликів за стабільних 60 FPS.",
+      "Перероблено споживання пам'яті в треї: запис відео винесено в окремий фоновий процес без WPF, який одразу звільняє пам'ять відеодрайвера й NVENC після зупинки (~0.1 с) — Private Commit знизився зі ~190 до ~48 МБ.",
+      "Покращено швидкість захоплення екрана та фону: застосовано SIMD (AVX2/SSE2) і пул буферів для знімків, а хук клавіатури отримав швидкий бітовий фільтр гарячих клавіш в іграх.",
+      "Оновлено вікно оновлень і прискорено перевірку версій: зміни згруповано за розділами («Нове», «Покращення», «Виправлення»), перевірка запускається одразу після старту з кешем ETag і суворо враховує налаштування автоперевірки.",
+      "Виправлено закриття меню трею з ігор: клік у порожнє місце або Esc надійно закривають меню навіть поверх повноекранної гри (зокрема від адміністратора).",
+      "Виправлено випадаючі списки під час прокрутки: відкриті списки в Параметрах та інсталяторі більше не зависають на екрані при скролі."
+    ],
+    "de": [
+      "Verbesserte Video-Flüssigkeit und Komprimierung: Die direkte NVENC-Pipeline nutzt jetzt eine B-Frame-Pyramide (NativeMp4Muxer + Windows-AAC, BT.709, >4 GB), 3-Frame-GPU-Pufferung und DXGI-Mauspaket-Drain für kleinere Dateien bei stabilen 60 FPS.",
+      "Optimierter RAM-Verbrauch im Tray: Videoaufnahmen laufen in einem isolierten Headless-Prozess ohne WPF, der GPU-Treiber- und NVENC-Speicher beim Stoppen (~0,1 s) sofort komplett freigibt (Private Commit von ~190 auf ~48 MB gesenkt).",
+      "Optimierte Bildschirmaufnahme und Hintergrundlast: SIMD-Verarbeitung (AVX2/SSE2) mit Puffer-Pooling sowie ein Bitmasken-Filter im Tastatur-Hook für minimale Last in Spielen.",
+      "Überarbeitetes Update-Fenster und schnellere Versionsprüfung: Änderungen werden übersichtlich nach Neu / Verbesserungen / Fehlerbehebungen gruppiert; die Prüfung startet sofort mit ETag-Caching und respektiert die Auto-Prüfen-Einstellung.",
+      "Behoben: Tray-Menü lässt sich aus Spielen heraus schließen — Klick auf freie Fläche oder Esc schließt das Menü zuverlässig, auch über Vollbild- oder Admin-Spielen.",
+      "Behoben: Geöffnete Dropdown-Listen in Einstellungen und Installer bleiben beim Scrollen nicht mehr schwebend stehen."
+    ],
+    "es": [
+      "Mejorada la fluidez y compresión de vídeo: el motor directo NVENC usa pirámide de fotogramas B (NativeMp4Muxer + AAC del sistema, BT.709, >4 GB), búfer GPU de 3 fotogramas y drenado DXGI de ratón para archivos más ligeros a 60 FPS estables.",
+      "Optimizado el consumo de RAM en la bandeja: la grabación se ejecuta en un proceso aislado sin WPF que libera toda la memoria de GPU y NVENC al detenerse (~0,1 s), bajando el consumo privado de ~190 a ~48 MB.",
+      "Optimizada la captura de pantalla y el segundo plano: paso SIMD (AVX2/SSE2) con reutilización de búferes y filtro rápido de atajos por máscara de bits en juegos.",
+      "Rediseñada la ventana de actualizaciones y acelerada la comprobación: los cambios se agrupan en Novedades / Mejoras / Correcciones y se comprueban al inicio con caché ETag respetando la opción automática.",
+      "Corregido el cierre del menú de bandeja desde juegos: hacer clic fuera o pulsar Esc cierra el menú de forma fiable incluso sobre juegos en pantalla completa o con permisos de administrador.",
+      "Corregidos los desplegables al desplazarse: las listas abiertas en Ajustes y en el instalador ya no se quedan flotando al hacer scroll."
+    ],
+    "fr": [
+      "Amélioration de la fluidité et de la compression vidéo : le pipeline NVENC direct utilise désormais une pyramide d'images B (NativeMp4Muxer + AAC système, BT.709, >4 Go), un tampon GPU de 3 images et le drainage DXGI souris pour des fichiers plus légers à 60 FPS stables.",
+      "Optimisation de la RAM dans la barre d'état : l'enregistrement vidéo s'exécute dans un processus isolé sans WPF qui libère toute la mémoire GPU/NVENC à l'arrêt (~0,1 s), réduisant la mémoire privée de ~190 à ~48 Mo.",
+      "Optimisation de la capture d'écran et de l'arrière-plan : traitement SIMD (AVX2/SSE2) avec pool de tampons et filtre rapide de raccourcis par masque binaire en jeu.",
+      "Refonte de la fenêtre de mise à jour et vérification accélérée : journal organisé en Nouveautés / Améliorations / Corrections, vérification rapide au démarrage avec cache ETag respectant strictement l'option automatique.",
+      "Corrigé : fermeture du menu de la barre d'état depuis un jeu — un clic à l'extérieur ou Échap ferme le menu de façon fiable, même au-dessus d'un jeu plein écran ou administrateur.",
+      "Corrigé : les listes déroulantes ouvertes dans les Paramètres et l'installateur ne restent plus figées lors du défilement."
+    ]
+  },
   "v1.0.16": {
     "ru": [
       "Новый нативный GPU-движок записи видео (DXGI + D3D11 VideoProcessor + Media Foundation): стабильные 60 FPS в играх с минимальной нагрузкой на GPU/VRAM (~45 МБ), точные цвета BT.709, мгновенное сохранение (~0.1 с) даже с показом клавиш (вшиваются на GPU без окон поверх игры) и в 3.5–4× меньший размер файла.",

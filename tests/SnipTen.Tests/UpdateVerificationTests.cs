@@ -87,4 +87,60 @@ public sealed class UpdateVerificationTests
         // Unlisted language falls back cleanly to English
         Assert.Contains("Added SHA-256", info.GetLocalizedNotes("fr"));
     }
+
+    [Fact]
+    public void UpdateChangelogParserGroupsFlatMultilingualBulletsAndSplitsLeadAndDetail()
+    {
+        string raw = """
+            - Новый нативный GPU-движок записи видео (DXGI + NVENC): стабильные 60 FPS в играх и мгновенное сохранение.
+            - Улучшена плавность прокрутки — добавлено автозакрытие выпадающих списков.
+            - Исправлен сбой при коротких стрелках в редакторе снимков.
+            - **Full Changelog**: https://github.com/mozrg/SnipTen/compare/v1.0.15...v1.0.16
+            """;
+
+        var sections = UpdateChangelogParser.Parse(raw);
+
+        Assert.Equal(3, sections.Count);
+        Assert.Equal(ChangelogCategory.New, sections[0].Category);
+        Assert.Equal(ChangelogCategory.Improved, sections[1].Category);
+        Assert.Equal(ChangelogCategory.Fixed, sections[2].Category);
+
+        // Lead + Detail split preserves parentheses inside lead and capitalizes detail cleanly
+        var newItem = Assert.Single(sections[0].Items);
+        Assert.Equal("Новый нативный GPU-движок записи видео (DXGI + NVENC)", newItem.Lead);
+        Assert.Equal("Стабильные 60 FPS в играх и мгновенное сохранение.", newItem.Detail);
+
+        var impItem = Assert.Single(sections[1].Items);
+        Assert.Equal("Улучшена плавность прокрутки", impItem.Lead);
+        Assert.Equal("Добавлено автозакрытие выпадающих списков.", impItem.Detail);
+
+        var fixItem = Assert.Single(sections[2].Items);
+        Assert.Null(fixItem.Lead);
+        Assert.Contains("Исправлен сбой", fixItem.Detail);
+    }
+
+    [Fact]
+    public void UpdateChangelogParserPreservesExplicitMarkdownHeadingsAndHandlesEmptyInput()
+    {
+        Assert.Empty(UpdateChangelogParser.Parse(null));
+        Assert.Empty(UpdateChangelogParser.Parse("   \n---  "));
+
+        string md = """
+            ## What's Changed
+            ### New Features
+            - **Hardware NVENC**: Zero-copy D3D11 encoding with `nvEncodeAPI64.dll`.
+            ### Bug Fixes
+            - Fixed ComboBox dropdown staying open while scrolling.
+            """;
+
+        var sections = UpdateChangelogParser.Parse(md);
+        Assert.Equal(2, sections.Count);
+        Assert.Equal(ChangelogCategory.New, sections[0].Category);
+        Assert.Equal("New Features", sections[0].Title);
+        Assert.Equal("Hardware NVENC", sections[0].Items[0].Lead);
+        Assert.Equal("Zero-copy D3D11 encoding with nvEncodeAPI64.dll.", sections[0].Items[0].Detail);
+
+        Assert.Equal(ChangelogCategory.Fixed, sections[1].Category);
+        Assert.Equal("Bug Fixes", sections[1].Title);
+    }
 }

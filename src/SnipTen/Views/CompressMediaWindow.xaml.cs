@@ -133,7 +133,7 @@ public partial class CompressMediaWindow : Window
                     ProgressFill.Width = trackW * (pct / 100.0);
                 });
                 res = await MediaCompressionService.CompressVideoToTargetSizeAsync(
-                    ffmpegPath, _sourceFilePath!, targetBytes, outPath, progress, _cts.Token);
+                    ffmpegPath, _sourceFilePath!, targetBytes, outPath, _settings.VideoHardwareEncoder, progress, _cts.Token);
             }
             else
             {
@@ -146,7 +146,10 @@ public partial class CompressMediaWindow : Window
             {
                 _resultPath = res.OutputPath;
                 CopyResultToClipboard();
-                TxtStatus.Text = $"✓ {_loc["CompressDone"]}: {FormatSize(res.OriginalBytes)} → {FormatSize(res.OutputBytes)}";
+                string savedPct = res.OriginalBytes > 0 && res.OutputBytes < res.OriginalBytes
+                    ? $" (−{Math.Round((1.0 - (double)res.OutputBytes / res.OriginalBytes) * 100)}%)"
+                    : "";
+                TxtStatus.Text = $"✓ {_loc["CompressDone"]}: {FormatSize(res.OriginalBytes)} → {FormatSize(res.OutputBytes)}{savedPct}";
                 ResultActionsPanel.Visibility = Visibility.Visible;
                 _onCompressedSaved?.Invoke(_resultPath, _isVideo);
             }

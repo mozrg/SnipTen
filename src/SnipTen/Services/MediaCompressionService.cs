@@ -338,13 +338,33 @@ public static partial class MediaCompressionService
 
     /// <summary>
     /// Compresses a video to fit cleanly under targetSizeBytes (e.g., 8 MB / 10 MB Discord, 25 MB, 50 MB Telegram)
-    /// using calculated video/audio bitrates and smart downscaling when bitrate is tight.
+    /// using GPU-accelerated 2-pass NVENC / AMF / QSV (with automatic CPU fallback), smart downscaling,
+    /// and a gentle text-preserving micro-denoiser when bitrate is tight.
     /// </summary>
+    public static Task<MediaProcessResult> CompressVideoToTargetSizeAsync(
+        string verifiedFfmpegPath,
+        string inputPath,
+        long targetSizeBytes,
+        string outputPath,
+        IProgress<double>? progress = null,
+        CancellationToken ct = default)
+    {
+        return CompressVideoToTargetSizeAsync(
+            verifiedFfmpegPath,
+            inputPath,
+            targetSizeBytes,
+            outputPath,
+            VideoHardwareEncoder.Auto,
+            progress,
+            ct);
+    }
+
     public static async Task<MediaProcessResult> CompressVideoToTargetSizeAsync(
         string verifiedFfmpegPath,
         string inputPath,
         long targetSizeBytes,
         string outputPath,
+        VideoHardwareEncoder hardwareEncoder,
         IProgress<double>? progress = null,
         CancellationToken ct = default)
     {
@@ -356,43 +376,73 @@ public static partial class MediaCompressionService
 
         try
         {
-            double durationSec = await ProbeVideoDurationSecondsAsync(verifiedFfmpegPath, inputPath, ct);
-            if (durationSec <= 0.1) durationSec = 5.0;
+            var info = await ProbeVideoInfoAsync(verifiedFfmpegPath, inputPath, ct);
+            double durationSec = info.DurationSeconds > 0.1 ? info.DurationSeconds : 5.0;
 
-            // Leave 8% container + VBR overshoot safety margin
+            // Leave 10% container + VBR overshoot safety margin
             double totalBitrateKbps = (targetSizeBytes * 8.0 / 1000.0 / durationSec) * 0.90;
-            int audioKbps = totalBitrateKbps >= 1800 ? 128 : totalBitrateKbps >= 700 ? 96 : 64;
+            int audioKbps = !info.HasAudio ? 0 : totalBitrateKbps >= 1800 ? 128 : totalBitrateKbps >= 700 ? 96 : 64;
             int videoKbps = Math.Max(150, (int)Math.Floor(totalBitrateKbps - audioKbps));
 
-            // Smart downscaling so low-bitrate encodes stay crisp instead of blocky
-            string? scaleFilter = videoKbps < 650
+            // Smart downscaling + gentle text-preserving micro-denoise when bitrate is tight
+            string scaleFilter = videoKbps < 650
                 ? "scale='min(854,iw)':-2:flags=lanczos"
                 : videoKbps < 1500
                     ? "scale='min(1280,iw)':-2:flags=lanczos"
                     : "scale=trunc(iw/2)*2:trunc(ih/2)*2";
+            string vfChain = videoKbps < 2500 ? $"{scaleFilter},hqdn3d=1.2:1.0:3.0:2.5" : scaleFilter;
 
             string? outDir = Path.GetDirectoryName(outputPath);
             if (!string.IsNullOrEmpty(outDir))
                 Directory.CreateDirectory(outDir);
 
-            var args = new List<string>
+            List<string> BuildArgs(VideoHardwareEncoder enc, bool allowAdvancedNvenc)
             {
-                "-y", "-hide_banner", "-loglevel", "info",
-                "-i", inputPath,
-                "-vf", scaleFilter,
-                "-c:v", "libx264",
-                "-preset", "fast",
-                "-b:v", $"{videoKbps}k",
-                "-maxrate", $"{(int)(videoKbps * 1.15)}k",
-                "-bufsize", $"{videoKbps * 2}k",
-                "-pix_fmt", "yuv420p",
-                "-c:a", "aac",
-                "-b:a", $"{audioKbps}k",
-                "-movflags", "+faststart",
-                outputPath
-            };
+                var a = new List<string>
+                {
+                    "-y", "-hide_banner", "-loglevel", "info",
+                    "-i", inputPath,
+                    "-vf", vfChain
+                };
+                a.AddRange(BuildTargetBitrateVideoCodecArgs(enc, videoKbps, allowAdvancedNvenc));
+                a.AddRange([
+                    "-colorspace", "bt709",
+                    "-color_primaries", "bt709",
+                    "-color_trc", "bt709",
+                    "-color_range", "tv"
+                ]);
+                if (info.HasAudio)
+                    a.AddRange(["-c:a", "aac", "-b:a", $"{audioKbps}k"]);
+                else
+                    a.Add("-an");
+                a.AddRange(["-movflags", "+faststart", outputPath]);
+                return a;
+            }
 
-            await RunFfmpegWithProgressAsync(verifiedFfmpegPath, args, durationSec, progress, ct);
+            var resolvedEnc = VideoRecordingService.ResolveHardwareEncoder(verifiedFfmpegPath, hardwareEncoder);
+
+            try
+            {
+                await RunFfmpegWithProgressAsync(verifiedFfmpegPath, BuildArgs(resolvedEnc, allowAdvancedNvenc: true), durationSec, progress, ct);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested && resolvedEnc == VideoHardwareEncoder.Nvenc)
+            {
+                TryDelete(outputPath);
+                try
+                {
+                    await RunFfmpegWithProgressAsync(verifiedFfmpegPath, BuildArgs(VideoHardwareEncoder.Nvenc, allowAdvancedNvenc: false), durationSec, progress, ct);
+                }
+                catch (Exception) when (!ct.IsCancellationRequested)
+                {
+                    TryDelete(outputPath);
+                    await RunFfmpegWithProgressAsync(verifiedFfmpegPath, BuildArgs(VideoHardwareEncoder.Cpu, allowAdvancedNvenc: false), durationSec, progress, ct);
+                }
+            }
+            catch (Exception) when (!ct.IsCancellationRequested && resolvedEnc != VideoHardwareEncoder.Cpu)
+            {
+                TryDelete(outputPath);
+                await RunFfmpegWithProgressAsync(verifiedFfmpegPath, BuildArgs(VideoHardwareEncoder.Cpu, allowAdvancedNvenc: false), durationSec, progress, ct);
+            }
 
             if (!File.Exists(outputPath) || new FileInfo(outputPath).Length < 128)
                 return new MediaProcessResult(false, null, origBytes, 0, "OUTPUT_EMPTY");
@@ -410,6 +460,47 @@ public static partial class MediaCompressionService
             TryDelete(outputPath);
             return new MediaProcessResult(false, null, origBytes, 0, ex.Message);
         }
+    }
+
+    public static string[] BuildTargetBitrateVideoCodecArgs(
+        VideoHardwareEncoder encoder,
+        int videoKbps,
+        bool allowAdvancedNvenc = true)
+    {
+        int clamped = Math.Max(150, videoKbps);
+        string bv = $"{clamped}k";
+        string maxr = $"{(int)(clamped * 1.15)}k";
+        string buf = $"{clamped * 2}k";
+
+        return encoder switch
+        {
+            VideoHardwareEncoder.Nvenc => allowAdvancedNvenc
+                ? [
+                    "-c:v", "h264_nvenc", "-profile:v", "high", "-preset", "p4", "-tune", "hq", "-multipass", "qres", "-rc", "vbr",
+                    "-b:v", bv, "-maxrate", maxr, "-bufsize", buf,
+                    "-bf", "2", "-nonref_p", "1", "-g", "300", "-pix_fmt", "yuv420p"
+                ]
+                : [
+                    "-c:v", "h264_nvenc", "-profile:v", "high", "-preset", "p4", "-rc", "vbr",
+                    "-b:v", bv, "-maxrate", maxr, "-bufsize", buf,
+                    "-g", "300", "-pix_fmt", "yuv420p"
+                ],
+            VideoHardwareEncoder.Amf => [
+                "-c:v", "h264_amf", "-profile:v", "high", "-quality", "quality", "-rc", "vbr_latency",
+                "-b:v", bv, "-maxrate", maxr, "-bufsize", buf,
+                "-g", "300", "-pix_fmt", "yuv420p"
+            ],
+            VideoHardwareEncoder.Qsv => [
+                "-c:v", "h264_qsv", "-profile:v", "high", "-preset", "medium",
+                "-b:v", bv, "-maxrate", maxr, "-bufsize", buf,
+                "-g", "300", "-pix_fmt", "nv12"
+            ],
+            _ => [
+                "-c:v", "libx264", "-profile:v", "high", "-preset", "fast",
+                "-b:v", bv, "-maxrate", maxr, "-bufsize", buf,
+                "-g", "300", "-pix_fmt", "yuv420p"
+            ]
+        };
     }
 
     /// <summary>

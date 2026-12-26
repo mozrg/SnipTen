@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using ComboBox = System.Windows.Controls.ComboBox;
 
 namespace SnipTen.Controls;
 
@@ -63,9 +64,18 @@ public static class SmoothScrollBehavior
 
     private static void OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (!UiMotionSettings.SmoothScrollingEnabled) return;
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return; // Let Ctrl+Wheel zoom cleanly
         if (sender is not ScrollViewer sv) return;
+
+        // If the wheel event targets an inner scrollable ScrollViewer (e.g. a tall ComboBox dropdown),
+        // let that inner ScrollViewer handle the scroll instead of hijacking it on the outer page.
+        if (IsInsideScrollableDescendantScrollViewer(sv, e.OriginalSource as DependencyObject))
+            return;
+
+        // Dismiss any open ComboBox dropdown anchored inside this ScrollViewer before scrolling
+        ComboBoxPopupBehavior.CloseOpenComboBoxesInside(sv);
+
+        if (!UiMotionSettings.SmoothScrollingEnabled) return;
 
         bool horizontal = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)
             || (sv.ScrollableHeight <= 0.5 && sv.ScrollableWidth > 0.5);
@@ -79,6 +89,35 @@ public static class SmoothScrollBehavior
         double step = -(e.Delta / 120.0) * 108.0;
         state.AddScrollDelta(horizontal ? step : 0, horizontal ? 0 : step);
         e.Handled = true;
+    }
+
+    private static bool IsInsideScrollableDescendantScrollViewer(ScrollViewer outer, DependencyObject? source)
+    {
+        var cur = source;
+        while (cur != null && !ReferenceEquals(cur, outer))
+        {
+            if (cur is ScrollViewer inner && !ReferenceEquals(inner, outer))
+            {
+                if (inner.ScrollableHeight > 0.5 || inner.ScrollableWidth > 0.5)
+                    return true;
+            }
+            cur = GetParentObject(cur);
+        }
+        return false;
+    }
+
+    internal static DependencyObject? GetParentObject(DependencyObject obj)
+    {
+        if (obj is Visual or System.Windows.Media.Media3D.Visual3D)
+        {
+            var visualParent = VisualTreeHelper.GetParent(obj);
+            if (visualParent != null) return visualParent;
+        }
+        if (obj is FrameworkElement fe)
+            return fe.Parent ?? LogicalTreeHelper.GetParent(fe);
+        if (obj is FrameworkContentElement fce)
+            return fce.Parent ?? LogicalTreeHelper.GetParent(fce);
+        return LogicalTreeHelper.GetParent(obj);
     }
 
     private sealed class SmoothScrollState : IDisposable
@@ -252,5 +291,164 @@ public static class ToggleSwitchAnimationBehavior
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
         transform.BeginAnimation(TranslateTransform.XProperty, anim);
+    }
+}
+
+/// <summary>
+/// Automatically dismisses any open ComboBox popup whenever an ancestor ScrollViewer scrolls
+/// (wheel, smooth inertia, scrollbar drag, keyboard) or its host Window moves/resizes/deactivates,
+/// preventing detached floating dropdowns across all scrollable windows.
+/// </summary>
+public static class ComboBoxPopupBehavior
+{
+    public static readonly DependencyProperty AutoCloseOnScrollProperty =
+        DependencyProperty.RegisterAttached(
+            "AutoCloseOnScroll",
+            typeof(bool),
+            typeof(ComboBoxPopupBehavior),
+            new PropertyMetadata(false, OnAutoCloseOnScrollChanged));
+
+    public static bool GetAutoCloseOnScroll(DependencyObject obj) => (bool)obj.GetValue(AutoCloseOnScrollProperty);
+    public static void SetAutoCloseOnScroll(DependencyObject obj, bool value) => obj.SetValue(AutoCloseOnScrollProperty, value);
+
+    private static readonly DependencyProperty CleanupActionProperty =
+        DependencyProperty.RegisterAttached(
+            "CleanupAction",
+            typeof(Action),
+            typeof(ComboBoxPopupBehavior),
+            new PropertyMetadata(null));
+
+    private static readonly HashSet<ComboBox> OpenComboBoxes = [];
+
+    private static void OnAutoCloseOnScrollChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not ComboBox cb) return;
+
+        if ((bool)e.NewValue)
+        {
+            cb.DropDownOpened += OnDropDownOpened;
+            cb.DropDownClosed += OnDropDownClosed;
+            cb.Unloaded += OnComboUnloaded;
+        }
+        else
+        {
+            cb.DropDownOpened -= OnDropDownOpened;
+            cb.DropDownClosed -= OnDropDownClosed;
+            cb.Unloaded -= OnComboUnloaded;
+            Detach(cb);
+        }
+    }
+
+    public static void CloseOpenComboBoxesInside(ScrollViewer ancestor)
+    {
+        if (OpenComboBoxes.Count == 0) return;
+
+        List<ComboBox>? toClose = null;
+        foreach (var cb in OpenComboBoxes)
+        {
+            if (IsDescendantOf(cb, ancestor))
+            {
+                toClose ??= [];
+                toClose.Add(cb);
+            }
+        }
+
+        if (toClose == null) return;
+        foreach (var cb in toClose)
+        {
+            cb.IsDropDownOpen = false;
+        }
+    }
+
+    private static void OnDropDownOpened(object? sender, EventArgs e)
+    {
+        if (sender is not ComboBox cb) return;
+        Detach(cb);
+        OpenComboBoxes.Add(cb);
+
+        var scrollViewers = new List<ScrollViewer>();
+        var cur = SmoothScrollBehavior.GetParentObject(cb);
+        while (cur != null)
+        {
+            if (cur is ScrollViewer sv)
+                scrollViewers.Add(sv);
+            cur = SmoothScrollBehavior.GetParentObject(cur);
+        }
+
+        Window? ownerWindow = Window.GetWindow(cb);
+
+        void CloseDropDown()
+        {
+            if (cb.IsDropDownOpen)
+                cb.IsDropDownOpen = false;
+        }
+
+        ScrollChangedEventHandler onScrollChanged = (_, args) =>
+        {
+            if (Math.Abs(args.VerticalChange) > 0.01 || Math.Abs(args.HorizontalChange) > 0.01)
+                CloseDropDown();
+        };
+
+        EventHandler onWindowMovedOrDeactivated = (_, _) => CloseDropDown();
+        SizeChangedEventHandler onWindowResized = (_, _) => CloseDropDown();
+
+        foreach (var sv in scrollViewers)
+            sv.ScrollChanged += onScrollChanged;
+
+        if (ownerWindow != null)
+        {
+            ownerWindow.LocationChanged += onWindowMovedOrDeactivated;
+            ownerWindow.Deactivated += onWindowMovedOrDeactivated;
+            ownerWindow.SizeChanged += onWindowResized;
+        }
+
+        Action cleanup = () =>
+        {
+            OpenComboBoxes.Remove(cb);
+            foreach (var sv in scrollViewers)
+                sv.ScrollChanged -= onScrollChanged;
+            if (ownerWindow != null)
+            {
+                ownerWindow.LocationChanged -= onWindowMovedOrDeactivated;
+                ownerWindow.Deactivated -= onWindowMovedOrDeactivated;
+                ownerWindow.SizeChanged -= onWindowResized;
+            }
+        };
+
+        cb.SetValue(CleanupActionProperty, cleanup);
+    }
+
+    private static void OnDropDownClosed(object? sender, EventArgs e)
+    {
+        if (sender is ComboBox cb) Detach(cb);
+    }
+
+    private static void OnComboUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is ComboBox cb) Detach(cb);
+    }
+
+    private static void Detach(ComboBox cb)
+    {
+        if (cb.GetValue(CleanupActionProperty) is Action cleanup)
+        {
+            cb.ClearValue(CleanupActionProperty);
+            cleanup();
+        }
+        else
+        {
+            OpenComboBoxes.Remove(cb);
+        }
+    }
+
+    private static bool IsDescendantOf(DependencyObject child, DependencyObject ancestor)
+    {
+        var cur = SmoothScrollBehavior.GetParentObject(child);
+        while (cur != null)
+        {
+            if (ReferenceEquals(cur, ancestor)) return true;
+            cur = SmoothScrollBehavior.GetParentObject(cur);
+        }
+        return false;
     }
 }

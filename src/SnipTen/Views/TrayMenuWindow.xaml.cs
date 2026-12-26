@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -28,6 +30,14 @@ public partial class TrayMenuWindow : Window
     private readonly Action _onExit;
     private readonly ActiveRecordingSessionView? _activeRecording;
     private readonly DispatcherTimer? _recTimer;
+    private readonly DispatcherTimer _outsideDismissTimer;
+    private readonly long _openedTick;
+
+    private IntPtr _mouseHook = IntPtr.Zero;
+    private NativeMethods.LowLevelMouseProc? _mouseProc;
+    private IntPtr _hwnd = IntPtr.Zero;
+    private bool _prevMouseDown;
+    private bool _wasForeground;
     private bool _blinkPhase;
     private bool _closed;
 
@@ -61,6 +71,7 @@ public partial class TrayMenuWindow : Window
         _onRestartAsAdmin = onRestartAsAdmin;
         _onExit = onExit;
         _activeRecording = activeRecording;
+        _openedTick = Environment.TickCount64;
 
         LogoImage.Source = TrayIconService.GetCachedWpfAppIcon(32);
         VersionText.Text = $"v{UpdateService.CurrentVersionString}";
@@ -81,8 +92,13 @@ public partial class TrayMenuWindow : Window
             _recTimer.Start();
         }
 
+        // Cross-UIPI outside-click & Escape watcher (ONLY active during the brief time the tray menu is open!)
+        // Guarantees clicking empty space, taskbar, desktop, or even an elevated fullscreen game ALWAYS closes the menu.
+        _outsideDismissTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(55) };
+        _outsideDismissTimer.Tick += OnOutsideDismissTick;
+
         Loaded += OnLoaded;
-        Closed += (_, _) => _recTimer?.Stop();
+        Closed += (_, _) => CleanupHooksAndTimers();
     }
 
     private void ApplyTrayCustomization(AppSettings? s, bool isAdmin)
@@ -172,8 +188,35 @@ public partial class TrayMenuWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         PositionNearCursor();
+        _hwnd = new WindowInteropHelper(this).Handle;
+
+        // Claim foreground cleanly even when opened from the taskbar while a fullscreen/borderless game was active
+        if (_hwnd != IntPtr.Zero)
+        {
+            NativeMethods.AllowSetForegroundWindow(NativeMethods.ASFW_ANY);
+            IntPtr fg = NativeMethods.GetForegroundWindow();
+            uint curThread = NativeMethods.GetCurrentThreadId();
+            uint fgThread = fg != IntPtr.Zero ? NativeMethods.GetWindowThreadProcessId(fg, out _) : 0;
+            bool attached = fgThread != 0 && fgThread != curThread && NativeMethods.AttachThreadInput(curThread, fgThread, true);
+            try
+            {
+                NativeMethods.SetForegroundWindow(_hwnd);
+                NativeMethods.BringWindowToTop(_hwnd);
+            }
+            finally
+            {
+                if (attached)
+                    NativeMethods.AttachThreadInput(curThread, fgThread, false);
+            }
+        }
+
         Activate();
         Focus();
+        _wasForeground = _hwnd != IntPtr.Zero && NativeMethods.GetForegroundWindow() == _hwnd;
+        _prevMouseDown = IsAnyMouseButtonDown();
+
+        InstallOutsideClickHook();
+        _outsideDismissTimer.Start();
 
         if (UiMotionSettings.AnimationsEnabled)
         {
@@ -187,6 +230,118 @@ public partial class TrayMenuWindow : Window
             SlideTransform.Y = 0;
             Opacity = 1;
         }
+    }
+
+    private void InstallOutsideClickHook()
+    {
+        if (_mouseHook != IntPtr.Zero) return;
+        _mouseProc = LowLevelMouseCallback;
+        IntPtr hMod = NativeMethods.GetModuleHandle(null);
+        _mouseHook = NativeMethods.SetWindowsHookEx(NativeMethods.WH_MOUSE_LL, _mouseProc, hMod, 0);
+    }
+
+    private IntPtr LowLevelMouseCallback(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode >= 0 && !_closed)
+        {
+            int msg = wParam.ToInt32();
+            if (msg is NativeMethods.WM_LBUTTONDOWN or NativeMethods.WM_RBUTTONDOWN or NativeMethods.WM_MBUTTONDOWN)
+            {
+                // Ignore any residual click within 110ms of opening
+                if (Environment.TickCount64 - _openedTick >= 110)
+                {
+                    var hs = Marshal.PtrToStructure<NativeMethods.MSLLHOOKSTRUCT>(lParam);
+                    if (!IsPhysicalPointInsideMenuCard(hs.pt.X, hs.pt.Y))
+                    {
+                        Dispatcher.BeginInvoke(CloseSafely);
+                    }
+                }
+            }
+        }
+        return NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+    }
+
+    private void OnOutsideDismissTick(object? sender, EventArgs e)
+    {
+        if (_closed) return;
+
+        // Escape always dismisses even if a game or taskbar held keyboard focus
+        if (NativeMethods.IsKeyDown(NativeMethods.VK_ESCAPE))
+        {
+            CloseSafely();
+            return;
+        }
+
+        // If we had foreground and lost it to another window (e.g. clicking back into a fullscreen game)
+        if (_hwnd != IntPtr.Zero)
+        {
+            IntPtr fg = NativeMethods.GetForegroundWindow();
+            if (fg == _hwnd)
+            {
+                _wasForeground = true;
+            }
+            else if (_wasForeground && fg != IntPtr.Zero)
+            {
+                CloseSafely();
+                return;
+            }
+        }
+
+        // Cross-UIPI mouse button edge check (catches clicks on elevated games/Start menu even if WH_MOUSE_LL is blocked)
+        bool mouseDownNow = IsAnyMouseButtonDown();
+        bool justPressed = mouseDownNow && !_prevMouseDown;
+        _prevMouseDown = mouseDownNow;
+
+        if (justPressed && Environment.TickCount64 - _openedTick >= 110)
+        {
+            if (NativeMethods.GetCursorPos(out var pt) && !IsPhysicalPointInsideMenuCard(pt.X, pt.Y))
+            {
+                CloseSafely();
+            }
+        }
+    }
+
+    private static bool IsAnyMouseButtonDown() =>
+        NativeMethods.IsKeyDown(NativeMethods.VK_LBUTTON)
+        || NativeMethods.IsKeyDown(NativeMethods.VK_RBUTTON)
+        || NativeMethods.IsKeyDown(NativeMethods.VK_MBUTTON);
+
+    private bool IsPhysicalPointInsideMenuCard(int screenX, int screenY)
+    {
+        if (_hwnd == IntPtr.Zero || !NativeMethods.GetWindowRect(_hwnd, out var rect))
+            return false;
+
+        // Inset by the transparent 10px drop-shadow margin around MenuCard so clicking right beside the card closes it
+        const int shadowInset = 10;
+        int left = rect.Left + shadowInset;
+        int top = rect.Top + shadowInset;
+        int right = rect.Right - shadowInset;
+        int bottom = rect.Bottom - shadowInset;
+
+        if (right <= left || bottom <= top)
+            return rect.Contains(screenX, screenY);
+
+        return screenX >= left && screenX <= right && screenY >= top && screenY <= bottom;
+    }
+
+    private void CleanupHooksAndTimers()
+    {
+        _recTimer?.Stop();
+        _outsideDismissTimer.Stop();
+        if (_mouseHook != IntPtr.Zero)
+        {
+            NativeMethods.UnhookWindowsHookEx(_mouseHook);
+            _mouseHook = IntPtr.Zero;
+        }
+        _mouseProc = null;
+    }
+
+    private void CloseSafely()
+    {
+        if (_closed) return;
+        _closed = true;
+        CleanupHooksAndTimers();
+        try { Close(); } catch { }
     }
 
     private void PositionNearCursor()
@@ -214,26 +369,24 @@ public partial class TrayMenuWindow : Window
     {
         if (_closed) return;
         _closed = true;
-        _recTimer?.Stop();
+        CleanupHooksAndTimers();
         Close();
         Dispatcher.BeginInvoke(action);
     }
 
     private void Window_Deactivated(object? sender, EventArgs e)
     {
-        if (_closed) return;
-        _closed = true;
-        _recTimer?.Stop();
-        Close();
+        // Guard against a transient Deactivated event firing during the first 80ms of foreground handoff from taskbar
+        if (Environment.TickCount64 - _openedTick < 80)
+            return;
+        CloseSafely();
     }
 
     private void Window_PreviewKeyDown(object sender, WpfKeyEventArgs e)
     {
         if (e.Key == Key.Escape && !_closed)
         {
-            _closed = true;
-            _recTimer?.Stop();
-            Close();
+            CloseSafely();
             e.Handled = true;
         }
     }

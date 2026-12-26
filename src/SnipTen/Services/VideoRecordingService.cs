@@ -122,6 +122,7 @@ public sealed class VideoRecordingService : IDisposable
 
     private Process? _activeFfmpeg;
     private NativeDxgiVideoRecorder? _nativeRecorder;
+    private IsolatedNativeRecorderClient? _isolatedRecorder;
     private WasapiAudioRecorder? _systemAudio;
     private WasapiAudioRecorder? _micAudio;
     private bool _isPaused;
@@ -131,17 +132,18 @@ public sealed class VideoRecordingService : IDisposable
     private bool _forceCpuEncoder;
     private VideoHardwareEncoder? _resolvedEncoder;
 
-    public bool IsRecording => !_isStopped && !_isPaused && (_nativeRecorder != null || _activeFfmpeg != null);
+    public bool IsRecording => !_isStopped && !_isPaused && (_isolatedRecorder != null || _nativeRecorder != null || _activeFfmpeg != null);
     public bool IsPaused => _isPaused;
-    public TimeSpan Elapsed => _nativeRecorder != null ? _nativeRecorder.Elapsed : _activeTimer.Elapsed;
+    public TimeSpan Elapsed => _isolatedRecorder != null ? _isolatedRecorder.Elapsed : (_nativeRecorder != null ? _nativeRecorder.Elapsed : _activeTimer.Elapsed);
     public VideoRecordingOptions Options => _options;
-    public bool IsUsingNativeHardwareRecorder => _nativeRecorder != null;
+    public bool IsUsingNativeHardwareRecorder => _isolatedRecorder != null || _nativeRecorder != null;
+    public bool IsUsingDirectNvEnc => _isolatedRecorder?.IsUsingDirectNvEnc == true || _nativeRecorder?.IsUsingDirectNvEnc == true;
     public bool RequiresReencodeOnStop
     {
         get
         {
             // Native DXGI + D3D11 VideoProcessor composites keystrokes LIVE on GPU — zero post-reencode!
-            if (_nativeRecorder != null) return false;
+            if (_isolatedRecorder != null || _nativeRecorder != null) return false;
             if (_options.Format != VideoOutputFormat.Mp4) return true;
             lock (_keystrokeLock) return _keystrokes.Count > 0;
         }
@@ -537,15 +539,27 @@ public sealed class VideoRecordingService : IDisposable
     {
         errorMessage = null;
 
-        // Tier 0 (Primary for MP4 Hardware Capture): Native DXGI Desktop Duplication + D3D11 Fixed-Function
-        // VideoProcessor (BGRA -> BT.709 NV12 + live hardware cursor & keystroke pill) + Media Foundation
-        // Hardware H.264/AAC SinkWriter: ~1% 3D GPU load, ~55 MiB VRAM, locked 60 FPS, ~50–150 ms save time!
+        // Tier 0 (Primary for MP4 Hardware Capture): Native DXGI + D3D11 VideoProcessor + Direct NVENC B-Frame Pyramid.
+        // Prefer running inside a headless isolated `SnipTen.exe --record-worker` process so the long-lived tray app
+        // NEVER loads ~140 MB of NVIDIA D3D11/NVENC/MediaFoundation driver DLLs and reclaims 100% RAM/handles on stop!
         if (NativeDxgiVideoRecorder.CanUseNativeRecorder(_options))
         {
             string? nativeOut = null;
             try
             {
                 nativeOut = GenerateUniqueOutputPath();
+                if (IsolatedNativeRecorderClient.CanUseIsolatedWorker())
+                {
+                    var worker = new IsolatedNativeRecorderClient(_options, nativeOut);
+                    if (worker.Start(out _))
+                    {
+                        _isolatedRecorder = worker;
+                        _activeTimer.Start();
+                        return true;
+                    }
+                    worker.Dispose();
+                }
+
                 var native = new NativeDxgiVideoRecorder(_options, nativeOut);
                 if (native.Start(out _))
                 {
@@ -607,6 +621,11 @@ public sealed class VideoRecordingService : IDisposable
         if (_isPaused || _isStopped) return;
         _isPaused = true;
         _activeTimer.Stop();
+        if (_isolatedRecorder != null)
+        {
+            _isolatedRecorder.Pause();
+            return;
+        }
         if (_nativeRecorder != null)
         {
             _nativeRecorder.Pause();
@@ -625,6 +644,12 @@ public sealed class VideoRecordingService : IDisposable
     public void RecordKeystroke(string label)
     {
         if (_isStopped || _isPaused || string.IsNullOrWhiteSpace(label)) return;
+
+        if (_isolatedRecorder != null)
+        {
+            _isolatedRecorder.RecordKeystroke(label);
+            return;
+        }
 
         if (_nativeRecorder != null)
         {
@@ -756,6 +781,12 @@ public sealed class VideoRecordingService : IDisposable
     {
         if (!_isPaused || _isStopped) return;
         _isPaused = false;
+        if (_isolatedRecorder != null)
+        {
+            _isolatedRecorder.Resume();
+            _activeTimer.Start();
+            return;
+        }
         if (_nativeRecorder != null)
         {
             _nativeRecorder.Resume();
@@ -775,6 +806,22 @@ public sealed class VideoRecordingService : IDisposable
 
         _isStopped = true;
         _activeTimer.Stop();
+
+        if (_isolatedRecorder != null)
+        {
+            var worker = _isolatedRecorder;
+            _isolatedRecorder = null;
+            try
+            {
+                var workerRes = await worker.StopAndFinalizeAsync();
+                worker.Dispose();
+                return workerRes;
+            }
+            finally
+            {
+                CleanupSession();
+            }
+        }
 
         if (_nativeRecorder != null)
         {
@@ -838,6 +885,12 @@ public sealed class VideoRecordingService : IDisposable
     {
         _isStopped = true;
         _activeTimer.Stop();
+        if (_isolatedRecorder != null)
+        {
+            try { _isolatedRecorder.Cancel(); } catch { }
+            try { _isolatedRecorder.Dispose(); } catch { }
+            _isolatedRecorder = null;
+        }
         if (_nativeRecorder != null)
         {
             try { _nativeRecorder.Cancel(); } catch { }

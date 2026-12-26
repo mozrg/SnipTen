@@ -46,6 +46,9 @@ internal static class NativeMethods
     public const uint SWP_NOMOVE = 0x0002;
     public const uint SWP_NOZORDER = 0x0004;
 
+    public const int VK_LBUTTON = 0x01;
+    public const int VK_RBUTTON = 0x02;
+    public const int VK_MBUTTON = 0x04;
     public const int VK_ESCAPE = 0x1B;
     public const int VK_SNAPSHOT = 0x2C;
     public const int VK_CONTROL = 0x11;

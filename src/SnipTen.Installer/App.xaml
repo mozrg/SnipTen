@@ -168,6 +168,7 @@
 
         <!-- Dark Fluent ComboBox -->
         <Style x:Key="InstallerComboBox" TargetType="ComboBox">
+            <Setter Property="local:ComboBoxPopupBehavior.AutoCloseOnScroll" Value="True"/>
             <Setter Property="Foreground" Value="#FFF5F5F5"/>
             <Setter Property="Background" Value="#FF232323"/>
             <Setter Property="BorderBrush" Value="#FF454545"/>
