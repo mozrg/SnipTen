@@ -324,6 +324,150 @@ public partial class SettingsWindow : Window
         VideoWindowSubPanel.Visibility = _settings.VideoCaptureMode == VideoCaptureMode.Window
             ? Visibility.Visible
             : Visibility.Collapsed;
+
+        UpdateVideoQualityUi();
+    }
+
+    private void UpdateVideoQualityUi()
+    {
+        if (TxtVideoQualitySummary == null || VideoQualityAdvancedPanel == null) return;
+
+        bool isGif = _settings.VideoFormat == VideoOutputFormat.Gif;
+        bool isOriginal = _settings.VideoQuality == VideoQuality.Original;
+        bool isCustom = _settings.VideoQuality == VideoQuality.Custom;
+
+        VideoQualityAdvancedPanel.Visibility = !isGif && (isOriginal || isCustom)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        VideoCustomOnlyPanel.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
+        VideoKeyframeRow.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
+
+        bool isQualityMode = _settings.VideoRateControlMode == VideoRateControlMode.QualityVbr;
+        VideoCustomQpRow.Visibility = isQualityMode ? Visibility.Visible : Visibility.Collapsed;
+        bool isLosslessCustom = isCustom && isQualityMode && _settings.VideoCustomQp == 0;
+        VideoCustomBitrateRow.Visibility = !isLosslessCustom ? Visibility.Visible : Visibility.Collapsed;
+
+        if (TxtVideoCustomBitrateLabel != null)
+        {
+            TxtVideoCustomBitrateLabel.Text = isQualityMode
+                ? _loc["SettingsVideoCustomBitrateCap"]
+                : _loc["SettingsVideoCustomBitrate"];
+        }
+
+        if (SliderVideoCustomBitrate != null)
+        {
+            bool prev = _isLoading;
+            _isLoading = true;
+            try
+            {
+                SliderVideoCustomBitrate.Minimum = isQualityMode ? 0 : 2;
+                if (!isQualityMode && _settings.VideoCustomBitrateMbps < 2)
+                    _settings.VideoCustomBitrateMbps = 25;
+                SliderVideoCustomBitrate.Value = Math.Clamp(_settings.VideoCustomBitrateMbps, (int)SliderVideoCustomBitrate.Minimum, 150);
+            }
+            finally
+            {
+                _isLoading = prev;
+            }
+        }
+
+        UpdateVideoCustomSliderLabels();
+
+        // Update localized keyframe labels ("1 с" / "1 s")
+        if (ComboVideoKeyframe != null)
+        {
+            foreach (ComboBoxItem item in ComboVideoKeyframe.Items)
+            {
+                if (item.Tag != null)
+                    item.Content = string.Format(_loc["VideoKeyframeSecFmt"], item.Tag);
+            }
+        }
+
+        var profile = VideoRecordingService.ResolveQualityProfile(
+            1920, 1080, _settings.VideoFps, _settings.VideoQuality,
+            _settings.VideoRateControlMode, _settings.VideoCustomQp, _settings.VideoCustomBitrateMbps,
+            _settings.VideoChromaFormat, _settings.VideoColorRange, _settings.VideoKeyframeIntervalSeconds);
+
+        if (TxtVideoChroma444Hint != null)
+        {
+            bool showCompatNote = !isGif && (profile.Chroma == VideoChromaFormat.Yuv444 || profile.IsLossless);
+            TxtVideoChroma444Hint.Visibility = showCompatNote ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        if (isGif)
+        {
+            int gifFps = Math.Clamp(_settings.VideoFps, 10, 20);
+            TxtVideoQualitySummary.Text = $"GIF • {gifFps} FPS";
+            return;
+        }
+
+        string ratePart;
+        if (profile.IsLossless)
+        {
+            ratePart = _loc["VideoSummaryLossless"];
+        }
+        else if (profile.RateControl == VideoRateControlMode.Cbr)
+        {
+            int mbps = (int)Math.Max(1, Math.Round(profile.TargetBitrateBps / 1_000_000.0));
+            ratePart = $"CBR • {string.Format(_loc["VideoSummaryMbpsFmt"], mbps)}";
+        }
+        else if (profile.RateControl == VideoRateControlMode.Vbr)
+        {
+            int mbps = (int)Math.Max(1, Math.Round(profile.TargetBitrateBps / 1_000_000.0));
+            ratePart = $"VBR • {string.Format(_loc["VideoSummaryMbpsFmt"], mbps)}";
+        }
+        else
+        {
+            string capPart = profile.MaxBitrateBps == 0
+                ? _loc["VideoSummaryUncapped"]
+                : string.Format(_loc["VideoSummaryPeakFmt"], (int)Math.Max(1, Math.Round(profile.MaxBitrateBps / 1_000_000.0)));
+            ratePart = $"QP {profile.Qp} • {capPart}";
+        }
+
+        string chromaPart = profile.Chroma == VideoChromaFormat.Yuv444 ? "4:4:4" : "4:2:0";
+        string rangePart = profile.ColorRange == VideoColorRange.Full
+            ? _loc["VideoSummaryFullRange"]
+            : _loc["VideoSummaryLimitedRange"];
+        string keyPart = string.Format(_loc["VideoSummaryKeyframeFmt"], profile.KeyframeIntervalSeconds);
+
+        TxtVideoQualitySummary.Text = $"{ratePart} • {chromaPart} • {rangePart} • {keyPart}";
+    }
+
+    private void UpdateVideoCustomSliderLabels()
+    {
+        if (TxtVideoCustomQpVal != null)
+        {
+            int qp = _settings.VideoCustomQp;
+            TxtVideoCustomQpVal.Text = qp switch
+            {
+                0 => _loc["VideoQpLabelLossless"],
+                <= 14 => string.Format(_loc["VideoQpLabelScreen"], qp),
+                <= 20 => string.Format(_loc["VideoQpLabelVeryHigh"], qp),
+                <= 26 => string.Format(_loc["VideoQpLabelHigh"], qp),
+                <= 33 => string.Format(_loc["VideoQpLabelBalanced"], qp),
+                _ => string.Format(_loc["VideoQpLabelCompact"], qp)
+            };
+        }
+
+        if (TxtVideoCustomBitrateVal != null)
+        {
+            int mbps = _settings.VideoCustomBitrateMbps;
+            bool isQualityMode = _settings.VideoRateControlMode == VideoRateControlMode.QualityVbr;
+            if (isQualityMode && mbps <= 0)
+            {
+                TxtVideoCustomBitrateVal.Text = _loc["VideoBitrateAutoUncapped"];
+            }
+            else if (isQualityMode)
+            {
+                TxtVideoCustomBitrateVal.Text = string.Format(_loc["VideoBitrateCapMbpsFmt"], mbps);
+            }
+            else
+            {
+                int clamped = Math.Clamp(mbps <= 0 ? 25 : mbps, 2, 150);
+                int mbPerMin = (int)Math.Round(clamped * 60.0 / 8.0);
+                TxtVideoCustomBitrateVal.Text = string.Format(_loc["VideoBitrateMbpsFmt"], clamped, mbPerMin);
+            }
+        }
     }
 
     private void UpdateKeystrokeCustomCoordsLabel()
@@ -651,6 +795,7 @@ public partial class SettingsWindow : Window
             SelectComboByTag(ComboVideoCaptureMode, _settings.VideoCaptureMode.ToString());
             PopulateDisplayTargets();
             PopulateWindowTargets();
+            ToggleVideoExcludeTitleBar.IsChecked = _settings.VideoExcludeWindowTitleBar;
             SelectComboByTag(ComboVideoBackend, _settings.VideoCaptureBackend.ToString());
             SelectComboByTag(ComboVideoStartDelay, _settings.VideoStartDelaySeconds.ToString());
             SelectComboByTag(ComboVideoAutoStop, _settings.VideoAutoStopMinutes.ToString());
@@ -658,6 +803,12 @@ public partial class SettingsWindow : Window
             SelectComboByTag(ComboVideoFormat, _settings.VideoFormat.ToString());
             SelectComboByTag(ComboVideoFps, _settings.VideoFps.ToString());
             SelectComboByTag(ComboVideoQuality, _settings.VideoQuality.ToString());
+            SelectComboByTag(ComboVideoRateControl, _settings.VideoRateControlMode.ToString());
+            SliderVideoCustomQp.Value = Math.Clamp(_settings.VideoCustomQp, 0, 40);
+            SliderVideoCustomBitrate.Value = Math.Clamp(_settings.VideoCustomBitrateMbps, 0, 150);
+            SelectComboByTag(ComboVideoChroma, _settings.VideoChromaFormat.ToString());
+            SelectComboByTag(ComboVideoColorRange, _settings.VideoColorRange.ToString());
+            SelectComboByTag(ComboVideoKeyframe, _settings.VideoKeyframeIntervalSeconds.ToString());
             SelectComboByTag(ComboVideoHardwareEncoder, _settings.VideoHardwareEncoder.ToString());
             SelectComboByTag(ComboVideoPreset, _settings.VideoEncoderPreset.ToString());
             SelectComboByTag(ComboVideoAudioBitrate, _settings.VideoAudioBitrateKbps.ToString());
@@ -925,6 +1076,7 @@ public partial class SettingsWindow : Window
             _settings.VideoTargetWindowProcess = wt.ProcessName;
             _settings.VideoTargetWindowTitle = wt.Title;
         }
+        _settings.VideoExcludeWindowTitleBar = ToggleVideoExcludeTitleBar.IsChecked == true;
         if (Enum.TryParse<VideoCaptureBackend>(GetSelectedTag(ComboVideoBackend), out var vBackend))
             _settings.VideoCaptureBackend = vBackend;
         if (int.TryParse(GetSelectedTag(ComboVideoStartDelay), out int vDelay))
@@ -937,6 +1089,14 @@ public partial class SettingsWindow : Window
             _settings.VideoFps = vFps;
         if (Enum.TryParse<VideoQuality>(GetSelectedTag(ComboVideoQuality), out var vQual))
             _settings.VideoQuality = vQual;
+        if (Enum.TryParse<VideoRateControlMode>(GetSelectedTag(ComboVideoRateControl), out var vRc))
+            _settings.VideoRateControlMode = vRc;
+        if (Enum.TryParse<VideoChromaFormat>(GetSelectedTag(ComboVideoChroma), out var vChroma))
+            _settings.VideoChromaFormat = vChroma;
+        if (Enum.TryParse<VideoColorRange>(GetSelectedTag(ComboVideoColorRange), out var vRange))
+            _settings.VideoColorRange = vRange;
+        if (int.TryParse(GetSelectedTag(ComboVideoKeyframe), out int vKeySec))
+            _settings.VideoKeyframeIntervalSeconds = vKeySec;
         if (Enum.TryParse<VideoHardwareEncoder>(GetSelectedTag(ComboVideoHardwareEncoder), out var vHwEnc))
             _settings.VideoHardwareEncoder = vHwEnc;
         if (Enum.TryParse<VideoEncoderPreset>(GetSelectedTag(ComboVideoPreset), out var vPreset))
@@ -1410,6 +1570,25 @@ public partial class SettingsWindow : Window
     {
         _settings.WatermarkImagePath = "";
         TxtWatermarkLogo.Text = _loc["WatermarkLogoNone"];
+        _onSettingsChanged();
+    }
+
+    private void SliderVideoCustomQp_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isLoading || !IsLoaded) return;
+        _settings.VideoCustomQp = Math.Clamp((int)Math.Round(e.NewValue), 0, 40);
+        UpdateVideoQualityUi();
+        _onSettingsChanged();
+    }
+
+    private void SliderVideoCustomBitrate_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isLoading || !IsLoaded) return;
+        int raw = (int)Math.Round(e.NewValue);
+        _settings.VideoCustomBitrateMbps = _settings.VideoRateControlMode == VideoRateControlMode.QualityVbr
+            ? (raw <= 0 ? 0 : Math.Clamp(raw, 2, 150))
+            : Math.Clamp(raw, 2, 150);
+        UpdateVideoQualityUi();
         _onSettingsChanged();
     }
 

@@ -27,6 +27,8 @@ public sealed class NativeMp4Muxer : IDisposable
     private readonly uint _videoTimescale;
     private readonly byte[] _sps;
     private readonly byte[] _pps;
+    private readonly bool _fullColorRange;
+    private readonly byte _chromaFormatIdc;
 
     private readonly bool _hasAudio;
     private readonly uint _audioSampleRate;
@@ -60,12 +62,16 @@ public sealed class NativeMp4Muxer : IDisposable
         int audioSampleRate = 48000,
         int audioChannels = 2,
         int audioBitrateBps = 192_000,
-        byte[]? audioSpecificConfig = null)
+        byte[]? audioSpecificConfig = null,
+        bool fullColorRange = false,
+        byte chromaFormatIdc = 1)
     {
         _width = width;
         _height = height;
         _fps = (uint)Math.Clamp(fps, 1, 240);
         _videoTimescale = _fps * FrameTickUnit;
+        _fullColorRange = fullColorRange;
+        _chromaFormatIdc = chromaFormatIdc is 1 or 2 or 3 ? chromaFormatIdc : (byte)1;
 
         if (!TryExtractSpsPpsFromAnnexB(h264SequenceHeaderAnnexB, out _sps, out _pps))
             throw new InvalidOperationException("Failed to extract H.264 SPS/PPS from sequence header.");
@@ -430,9 +436,10 @@ public sealed class NativeMp4Muxer : IDisposable
 
     private byte[] BuildVideoStsd()
     {
+        byte profileIdc = _sps.Length > 1 ? _sps[1] : (byte)0x64;
         var avcC = new BoxBuilder("avcC");
         avcC.WriteByte(1); // configurationVersion
-        avcC.WriteByte(_sps.Length > 1 ? _sps[1] : (byte)0x64); // AVCProfileIndication (High=100)
+        avcC.WriteByte(profileIdc); // AVCProfileIndication (High=100, High444=244)
         avcC.WriteByte(_sps.Length > 2 ? _sps[2] : (byte)0x00); // profile_compatibility
         avcC.WriteByte(_sps.Length > 3 ? _sps[3] : (byte)0x2A); // AVCLevelIndication (4.2=42)
         avcC.WriteByte(0xFF); // lengthSizeMinusOne = 3 (4-byte NALU lengths)
@@ -442,14 +449,22 @@ public sealed class NativeMp4Muxer : IDisposable
         avcC.WriteByte(1);    // numOfPictureParameterSets = 1
         avcC.WriteUInt16((ushort)_pps.Length);
         avcC.WriteBytes(_pps);
+        // ISO/IEC 14496-15 Section 5.3.3.1.2: High / High10 / High422 / High444 profiles carry chroma & bit-depth extension
+        if (profileIdc is 100 or 110 or 122 or 244)
+        {
+            avcC.WriteByte((byte)(0xFC | (_chromaFormatIdc & 0x03))); // chroma_format_idc (1=4:2:0, 3=4:4:4)
+            avcC.WriteByte(0xF8); // bit_depth_luma_minus8 = 0 (8-bit)
+            avcC.WriteByte(0xF8); // bit_depth_chroma_minus8 = 0 (8-bit)
+            avcC.WriteByte(0x00); // numOfSequenceParameterSetExt = 0
+        }
 
-        // Explicit BT.709 Limited Range (tv) colr atom so browsers & players never shift colors
+        // Explicit BT.709 nclx colr atom (Limited 16-235 or Full 0-255) so players match screen colors accurately
         var colr = new BoxBuilder("colr");
         colr.WriteFourCC("nclx");
         colr.WriteUInt16(1); // BT.709 primaries
         colr.WriteUInt16(1); // BT.709 transfer
         colr.WriteUInt16(1); // BT.709 matrix
-        colr.WriteByte(0x00); // full_range_flag = 0 (Limited 16-235)
+        colr.WriteByte(_fullColorRange ? (byte)0x80 : (byte)0x00); // full_range_flag (bit 7): 0x80=Full 0-255, 0x00=Limited 16-235
 
         var avc1 = new BoxBuilder("avc1");
         avc1.WriteZeros(6);

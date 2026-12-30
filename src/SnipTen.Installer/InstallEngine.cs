@@ -370,7 +370,7 @@ internal static class InstallEngine
             if (Net48Compat.TryGetInt(root, "VideoFormat", out int vfmt))
                 cfg.VideoFormat = Net48Compat.Clamp(vfmt, 0, 2);
             if (Net48Compat.TryGetInt(root, "VideoFps", out int vfps))
-                cfg.VideoFps = vfps is 15 or 24 or 30 or 60 ? vfps : 30;
+                cfg.VideoFps = vfps is 15 or 24 or 30 or 60 or 90 or 120 ? vfps : 30;
             if (Net48Compat.TryGetBool(root, "VideoRecordSystemAudio", out bool vsys))
                 cfg.VideoRecordSystemAudio = vsys;
             if (Net48Compat.TryGetBool(root, "VideoRecordMicrophone", out bool vmic))
@@ -489,7 +489,7 @@ internal static class InstallEngine
                         : c.VideoSaveFolder.Trim();
                     root["VideoCaptureMode"] = c.VideoCaptureMode is 0 or 1 or 4 ? c.VideoCaptureMode : 0;
                     root["VideoFormat"] = Net48Compat.Clamp(c.VideoFormat, 0, 2);
-                    root["VideoFps"] = c.VideoFps is 15 or 24 or 30 or 60 ? c.VideoFps : 30;
+                    root["VideoFps"] = c.VideoFps is 15 or 24 or 30 or 60 or 90 or 120 ? c.VideoFps : 30;
                     root["VideoRecordSystemAudio"] = c.VideoRecordSystemAudio;
                     root["VideoRecordMicrophone"] = c.VideoRecordMicrophone;
                 }

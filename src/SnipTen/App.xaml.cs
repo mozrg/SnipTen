@@ -884,7 +884,11 @@ public partial class App : WpfApplication
             }
             else if (s.VideoCaptureMode == VideoCaptureMode.Window)
             {
-                if (WindowEnumerator.TryFindWindowPhysicalRect(s.VideoTargetWindowProcess, s.VideoTargetWindowTitle, out var winRect))
+                if (WindowEnumerator.TryFindWindowPhysicalRect(
+                        s.VideoTargetWindowProcess,
+                        s.VideoTargetWindowTitle,
+                        out var winRect,
+                        excludeTitleBar: s.VideoExcludeWindowTitleBar))
                 {
                     targetRect = winRect;
                 }
@@ -988,7 +992,13 @@ public partial class App : WpfApplication
             ForegroundAppName: NativeMethods.GetForegroundProcessFriendlyName(),
             HardwareEncoder: s.VideoHardwareEncoder,
             SystemAudioVolumePercent: s.VideoSystemAudioVolumePercent,
-            MicrophoneVolumePercent: s.VideoMicrophoneVolumePercent);
+            MicrophoneVolumePercent: s.VideoMicrophoneVolumePercent,
+            RateControlMode: s.VideoRateControlMode,
+            CustomQp: s.VideoCustomQp,
+            CustomBitrateMbps: s.VideoCustomBitrateMbps,
+            ChromaFormat: s.VideoChromaFormat,
+            ColorRange: s.VideoColorRange,
+            KeyframeIntervalSeconds: s.VideoKeyframeIntervalSeconds);
 
         var recorder = new VideoRecordingService(opts, ffmpegPath);
         if (!recorder.Start(out string? err))

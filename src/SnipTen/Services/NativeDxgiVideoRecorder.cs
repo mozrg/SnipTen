@@ -289,7 +289,15 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
         if (options.Format != VideoOutputFormat.Mp4) return false;
         if (options.Backend == VideoCaptureBackend.GdiGrab) return false;
         if (options.HardwareEncoder == VideoHardwareEncoder.Cpu) return false;
-        return options.PhysicalWidth >= 16 && options.PhysicalHeight >= 16;
+        if (options.PhysicalWidth < 16 || options.PhysicalHeight < 16) return false;
+
+        // 4:4:4 and Mathematically Lossless (QP=0) require Direct NVENC in the native pipeline;
+        // on AMD/Intel GPUs (MF SinkWriter is NV12 4:2:0 only), route cleanly to FFmpeg!
+        var profile = VideoRecordingService.ResolveQualityProfile(options);
+        if ((profile.Chroma == VideoChromaFormat.Yuv444 || profile.IsLossless) && !NvEncDirectEncoder.CanUseDirectNvEnc(options))
+            return false;
+
+        return true;
     }
 
     /// <summary>
@@ -298,35 +306,26 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
     /// </summary>
     public static uint ComputeTargetVideoBitrate(int width, int height, int fps, VideoQuality quality)
     {
-        double pixelsPerSec = Math.Max(640.0 * 360.0 * 15.0, (double)width * height * Math.Clamp(fps, 10, 60));
-        double refPixelsPerSec = 1920.0 * 1080.0 * 60.0;
-        double scale = Math.Pow(pixelsPerSec / refPixelsPerSec, 0.80);
-
-        double baseBps = quality switch
-        {
-            VideoQuality.Low => 2_400_000,
-            VideoQuality.Medium => 3_800_000,
-            VideoQuality.Ultra => 10_500_000,
-            _ => 5_800_000 // High: crisp 1080p60 @ ~35-42 MB/min gameplay, ~3-5 MB/min desktop (~3.5x smaller than 20 Mbps!)
-        };
-
-        return (uint)Math.Clamp((long)Math.Round(baseBps * scale), 800_000, 28_000_000);
+        return VideoRecordingService.ResolveQualityProfile(width, height, fps, quality).TargetBitrateBps;
     }
 
     public static uint ComputeQualityValue(VideoQuality quality) => quality switch
     {
         VideoQuality.Low => 48,
         VideoQuality.Medium => 55,
-        VideoQuality.Ultra => 72,
+        VideoQuality.Ultra => 84,
+        VideoQuality.Original => 96,
+        VideoQuality.Custom => 88,
         _ => 61 // High: optimal compression-to-sharpness knee (~3.5x smaller files with crisp UI text & true BT.709 colors)
     };
 
     public static uint ComputeH264Level(int width, int height, int fps)
     {
-        long macroblocksPerSec = ((width + 15L) / 16L) * ((height + 15L) / 16L) * Math.Clamp(fps, 10, 60);
+        long macroblocksPerSec = ((width + 15L) / 16L) * ((height + 15L) / 16L) * Math.Clamp(fps, 10, 120);
         if (macroblocksPerSec <= 522_240) return 42; // Up to 1080p60 (Level 4.2)
-        if (macroblocksPerSec <= 983_040) return 51; // Up to 1440p60 / 4K30 (Level 5.1)
-        return 52; // 4K60+ (Level 5.2)
+        if (macroblocksPerSec <= 983_040) return 51; // Up to 1440p60 / 1080p120 / 4K30 (Level 5.1)
+        if (macroblocksPerSec <= 2_073_600) return 52; // Up to 4K60 / 1440p120 (Level 5.2)
+        return 60; // 4K120+ (Level 6.0)
     }
 
     // D3D11_VIDEO_PROCESSOR_COLOR_SPACE bitfield:
@@ -334,6 +333,7 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
     //   bits 4-5: Nominal_Range (1 = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235, 2 = 0_255!)
     public const uint VpColorSpaceFullRgbInput = 2u << 4;
     public const uint VpColorSpaceBt709LimitedOutput = (1u << 2) | (1u << 4);
+    public const uint VpColorSpaceBt709FullOutput = (1u << 2) | (2u << 4);
 
     /// <summary>
     /// Windows Inbox AAC LC MFT supports 96 / 128 / 160 / 192 kbps stereo.
@@ -686,7 +686,14 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
             hr = Marshal.QueryInterface(d3dCtx, ref gVc, out vidCtx);
             if (hr < 0) { initErr = $"QI ID3D11VideoContext failed (0x{hr:X8})"; return; }
 
-            uint fps = (uint)Math.Clamp(_options.Fps, 10, 60);
+            uint fps = (uint)Math.Clamp(_options.Fps, 10, 120);
+            var qualityProfile = VideoRecordingService.ResolveQualityProfile(
+                cropW, cropH, (int)fps, _options.Quality,
+                _options.RateControlMode, _options.CustomQp, _options.CustomBitrateMbps,
+                _options.ChromaFormat, _options.ColorRange, _options.KeyframeIntervalSeconds);
+            bool canTryDirectNvEnc = NvEncDirectEncoder.CanUseDirectNvEnc(_options);
+            bool useArgbPool = canTryDirectNvEnc && qualityProfile.Chroma == VideoChromaFormat.Yuv444;
+
             var vpContent = new D3D11_VIDEO_PROCESSOR_CONTENT_DESC
             {
                 InputFrameFormat = 0,
@@ -694,7 +701,7 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                 InputWidth = (uint)monW, InputHeight = (uint)monH,
                 OutputFrameRateNum = fps, OutputFrameRateDen = 1,
                 OutputWidth = (uint)cropW, OutputHeight = (uint)cropH,
-                Usage = 0 // D3D11_VIDEO_USAGE_PLAYBACK_NORMAL: crisp full-tap BGRA->NV12 chroma on fixed-function VP (~0.24 ms)
+                Usage = 0 // D3D11_VIDEO_USAGE_PLAYBACK_NORMAL: crisp full-tap chroma/composite on fixed-function VP (~0.24 ms)
             };
             hr = ((delegate* unmanaged[Stdcall]<IntPtr, D3D11_VIDEO_PROCESSOR_CONTENT_DESC*, out IntPtr, int>)Vt(vidDev, 10))(vidDev, &vpContent, out vpEnum);
             if (hr < 0) { initErr = $"CreateVideoProcessorEnumerator failed (0x{hr:X8})"; return; }
@@ -740,10 +747,13 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                 }
             }
 
-            // Configure exact BT.709 color conversion (Full 0-255 RGB -> Limited 16-235 BT.709 NV12) + hardware crop on Stream 0
+            // Configure exact BT.709 color conversion (Full 0-255 RGB -> RGB 4:4:4 or Full/Limited BT.709 NV12) + hardware crop
             // Note: D3D11 Nominal_Range=1 is 16-235 (Limited) and 2 is 0-255 (Full) — opposite of MFNominalRange!
             var csIn = new D3D11_VIDEO_PROCESSOR_COLOR_SPACE { Flags = VpColorSpaceFullRgbInput };
-            var csOut = new D3D11_VIDEO_PROCESSOR_COLOR_SPACE { Flags = VpColorSpaceBt709LimitedOutput };
+            uint outCsFlags = useArgbPool
+                ? VpColorSpaceFullRgbInput
+                : (qualityProfile.ColorRange == VideoColorRange.Full ? VpColorSpaceBt709FullOutput : VpColorSpaceBt709LimitedOutput);
+            var csOut = new D3D11_VIDEO_PROCESSOR_COLOR_SPACE { Flags = outCsFlags };
             ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, D3D11_VIDEO_PROCESSOR_COLOR_SPACE*, void>)Vt(vidCtx, 15))(vidCtx, vp, &csOut);
             ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, D3D11_VIDEO_PROCESSOR_COLOR_SPACE*, void>)Vt(vidCtx, 28))(vidCtx, vp, 0, &csIn);
             var srcCrop = new RECT { Left = localX, Top = localY, Right = localX + cropW, Bottom = localY + cropH };
@@ -753,34 +763,34 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
             // Disable GPU driver auto-processing (slot 37 = VideoProcessorSetStreamAutoProcessingMode) for pixel-pure colors
             ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, void>)Vt(vidCtx, 37))(vidCtx, vp, 0, 0);
 
-            // Allocate 6-surface NV12 output ring pool (~18 MB VRAM @ 1080p) supporting 3-frame NVENC GPU overlap!
+            // Allocate 8-surface encoder output ring pool (B8G8R8A8 for 4:4:4 NVENC, or NV12 for 4:2:0)
             var nv12Desc = new D3D11_TEXTURE2D_DESC
             {
                 Width = (uint)cropW, Height = (uint)cropH, MipLevels = 1, ArraySize = 1,
-                Format = DXGI_FORMAT_NV12, SampleCount = 1, Usage = D3D11_USAGE_DEFAULT,
+                Format = useArgbPool ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_NV12,
+                SampleCount = 1, Usage = D3D11_USAGE_DEFAULT,
                 BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE
             };
             var outViewDesc = new D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC { ViewDimension = 1 };
             for (int i = 0; i < nv12Pool.Length; i++)
             {
                 hr = ((delegate* unmanaged[Stdcall]<IntPtr, D3D11_TEXTURE2D_DESC*, IntPtr, out IntPtr, int>)Vt(d3dDev, 5))(d3dDev, &nv12Desc, IntPtr.Zero, out nv12Pool[i]);
-                if (hr < 0) { initErr = $"CreateTexture2D NV12[{i}] failed (0x{hr:X8})"; return; }
+                if (hr < 0) { initErr = $"CreateTexture2D pool[{i}] failed (0x{hr:X8})"; return; }
                 hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC*, out IntPtr, int>)Vt(vidDev, 9))(
                     vidDev, nv12Pool[i], vpEnum, &outViewDesc, out nv12OutViews[i]);
                 if (hr < 0) { initErr = $"CreateVPOutputView[{i}] failed (0x{hr:X8})"; return; }
             }
 
-            // 5. Tier 0A: Direct zero-copy NVIDIA NVENC SDK 12.0 (H.264 High + CABAC + 8x8 DCT + B-frame pyramid +
-            //    4-ref + 2x VBV) muxed via zero-dependency NativeMp4Muxer (ctts v0 + elst + co64 + BT.709 colr) +
-            //    Windows Inbox AAC-LC MFT: ~0.2-0.4% 3D GPU, ~24 MiB VRAM, ~5-15 ms save, ~20-30% smaller than IPPP!
-            //    Tier 0B (AMD / Intel / older drivers): Media Foundation Hardware H.264 SinkWriter with QVBR peak-cap.
+            // 5. Tier 0A: Direct zero-copy NVIDIA NVENC SDK 12.0 (H.264 High / High 4:4:4 + CABAC + 8x8 DCT + B-frame pyramid +
+            //    4-ref + flexible CQP/VBR/CBR/Lossless) muxed via zero-dependency NativeMp4Muxer + Windows Inbox AAC-LC MFT.
+            //    Tier 0B (AMD / Intel / older drivers): Media Foundation Hardware H.264 SinkWriter.
             uint videoStreamIdx = 0;
             bool wantAudio = _options.RecordSystemAudio || _options.RecordMicrophone;
             bool hasAudioStream = false;
             uint audioStreamIdx = 0;
 
-            if (NvEncDirectEncoder.CanUseDirectNvEnc(_options) &&
-                NvEncDirectEncoder.TryCreate(d3dDev, nv12Pool, cropW, cropH, (int)fps, _options.Quality, _options.Preset, out directNvEnc, out _) &&
+            if (canTryDirectNvEnc &&
+                NvEncDirectEncoder.TryCreate(d3dDev, nv12Pool, cropW, cropH, (int)fps, qualityProfile, _options.Preset, inputIsArgb: useArgbPool, out directNvEnc, out _) &&
                 directNvEnc != null)
             {
                 try
@@ -798,7 +808,9 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                         audioSampleRate: AudioSampleRate,
                         audioChannels: 2,
                         audioBitrateBps: nativeAac?.BitrateBps ?? 192_000,
-                        audioSpecificConfig: nativeAac?.AudioSpecificConfig);
+                        audioSpecificConfig: nativeAac?.AudioSpecificConfig,
+                        fullColorRange: directNvEnc.IsFullColorRange,
+                        chromaFormatIdc: (byte)(directNvEnc.IsYuv444 ? 3 : 1));
 
                     IsUsingDirectNvEnc = true;
                 }
@@ -812,6 +824,12 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                     directNvEnc.Dispose();
                     directNvEnc = null;
                 }
+            }
+
+            if (directNvEnc == null && (useArgbPool || qualityProfile.IsLossless))
+            {
+                initErr = "Direct NVENC 4:4:4 / Lossless initialization failed; falling back to FFmpeg.";
+                return;
             }
 
             if (directNvEnc == null)
@@ -834,7 +852,7 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                     return;
                 }
 
-                if (!ConfigureVideoStream(sinkWriter, (uint)cropW, (uint)cropH, fps, out videoStreamIdx, out initErr))
+                if (!ConfigureVideoStream(sinkWriter, (uint)cropW, (uint)cropH, fps, qualityProfile, out videoStreamIdx, out initErr))
                     return;
 
                 if (wantAudio)
@@ -941,7 +959,7 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
             // so disk flushes, Defender I/O hooks, and AAC encoding can NEVER stall the 60 FPS GPU capture thread!
             if (directNvEnc != null && nativeMuxer != null)
             {
-                muxQueue = new BlockingCollection<MuxVideoPacket>(boundedCapacity: 180);
+                muxQueue = new BlockingCollection<MuxVideoPacket>(boundedCapacity: Math.Max(180, (int)fps * 2));
                 var localMuxQueue = muxQueue;
                 var localMuxer = nativeMuxer;
                 var localAac = nativeAac;
@@ -1065,9 +1083,11 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                 }
                 lastCaptureMs = nowMs;
 
-                // Drain ALL pending mouse-only DXGI packets and allow a 2 ms micro-wait when we have headroom
+                // Drain ALL pending mouse-only DXGI packets and allow a small micro-wait when we have headroom
                 // so a game present arriving 0.5-2 ms after the tick is captured cleanly instead of duplicating!
-                uint microWaitMs = (fps >= 45 && (nowMs - nominalMs) < 3.0) ? 2u : 0u;
+                uint microWaitMs = (fps >= 45 && (nowMs - nominalMs) < Math.Min(3.0, frameIntervalMs * 0.25))
+                    ? (fps > 75 ? 1u : 2u)
+                    : 0u;
                 bool frameUpdated = false;
                 if (dupl == IntPtr.Zero)
                 {
@@ -1391,6 +1411,7 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
         uint width,
         uint height,
         uint fps,
+        ResolvedVideoQualityProfile profile,
         out uint streamIdx,
         out string? error)
     {
@@ -1399,10 +1420,17 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
         IntPtr outType = IntPtr.Zero, inType = IntPtr.Zero, encParams = IntPtr.Zero;
         try
         {
-            uint targetBitrate = ComputeTargetVideoBitrate((int)width, (int)height, (int)fps, _options.Quality);
-            uint maxBitrate = NvEncDirectEncoder.ComputeMaxBitRate((int)width, (int)height, (int)fps, _options.Quality);
-            uint qualityVal = ComputeQualityValue(_options.Quality);
-            uint gopSize = fps * 5; // 5s keyframe interval saves ~20% vs 2s while staying snappy to seek
+            uint targetBitrate = profile.TargetBitrateBps;
+            uint maxBitrate = profile.MaxBitrateBps > 0 ? profile.MaxBitrateBps : Math.Max(targetBitrate * 2, 40_000_000u);
+            uint qualityVal = profile.MfQuality;
+            uint gopSize = fps * (uint)Math.Clamp(profile.KeyframeIntervalSeconds, 1, 5);
+            uint mfNomRange = profile.ColorRange == VideoColorRange.Full ? 1u : 2u; // MFNominalRange: 1=0_255, 2=16_235
+            uint mfRateCtrlMode = profile.RateControl switch
+            {
+                VideoRateControlMode.Cbr => 0u, // eAVEncCommonRateControlMode_CBR
+                VideoRateControlMode.Vbr => 2u, // eAVEncCommonRateControlMode_UnconstrainedVBR
+                _ => 3u                         // eAVEncCommonRateControlMode_Quality
+            };
 
             MFCreateMediaType(out outType);
             SetGuid(outType, MF_MT_MAJOR_TYPE, MFMediaType_Video);
@@ -1414,11 +1442,11 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
             SetUInt64(outType, MF_MT_PIXEL_ASPECT_RATIO, (1UL << 32) | 1UL);
             SetUInt32(outType, MF_MT_MPEG2_PROFILE, 100); // H.264 High Profile
             SetUInt32(outType, MF_MT_MPEG2_LEVEL, ComputeH264Level((int)width, (int)height, (int)fps));
-            // Complete BT.709 VUI color signaling (primaries=1, transfer=1, matrix=1, full_range=0) for exact screen colors
-            SetUInt32(outType, MF_MT_YUV_MATRIX, 1);          // MFVideoTransferMatrix_BT709
-            SetUInt32(outType, MF_MT_VIDEO_PRIMARIES, 2);     // MFVideoPrimaries_BT709
-            SetUInt32(outType, MF_MT_TRANSFER_FUNCTION, 5);   // MFVideoTransFunc_709
-            SetUInt32(outType, MF_MT_VIDEO_NOMINAL_RANGE, 2); // MFNominalRange_16_235
+            // Complete BT.709 VUI color signaling for exact screen colors
+            SetUInt32(outType, MF_MT_YUV_MATRIX, 1);            // MFVideoTransferMatrix_BT709
+            SetUInt32(outType, MF_MT_VIDEO_PRIMARIES, 2);       // MFVideoPrimaries_BT709
+            SetUInt32(outType, MF_MT_TRANSFER_FUNCTION, 5);     // MFVideoTransFunc_709
+            SetUInt32(outType, MF_MT_VIDEO_NOMINAL_RANGE, mfNomRange);
 
             int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, out uint, int>)Vt(sinkWriter, 3))(sinkWriter, outType, out streamIdx);
             if (hr < 0) { error = $"AddStream(H264) failed (0x{hr:X8})"; return false; }
@@ -1433,12 +1461,12 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
             SetUInt32(inType, MF_MT_YUV_MATRIX, 1);
             SetUInt32(inType, MF_MT_VIDEO_PRIMARIES, 2);
             SetUInt32(inType, MF_MT_TRANSFER_FUNCTION, 5);
-            SetUInt32(inType, MF_MT_VIDEO_NOMINAL_RANGE, 2);
+            SetUInt32(inType, MF_MT_VIDEO_NOMINAL_RANGE, mfNomRange);
 
-            // Pass Quality VBR + peak ceiling up front (omit MeanBitRate & QualityVsSpeed so static screens stay tiny!)
             MFCreateAttributes(out encParams, 5);
-            SetUInt32(encParams, CODECAPI_AVEncCommonRateControlMode, 3); // Quality VBR
-            SetUInt32(encParams, CODECAPI_AVEncCommonQuality, qualityVal);
+            SetUInt32(encParams, CODECAPI_AVEncCommonRateControlMode, mfRateCtrlMode);
+            if (profile.RateControl == VideoRateControlMode.QualityVbr)
+                SetUInt32(encParams, CODECAPI_AVEncCommonQuality, qualityVal);
             SetUInt32(encParams, CODECAPI_AVEncCommonMaxBitRate, maxBitrate);
             SetUInt32(encParams, CODECAPI_AVEncMPVGOPSize, gopSize);
 
@@ -1455,8 +1483,9 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
             {
                 try
                 {
-                    SetCodecUInt32(codecApi, CODECAPI_AVEncCommonRateControlMode, 3);
-                    SetCodecUInt32(codecApi, CODECAPI_AVEncCommonQuality, qualityVal);
+                    SetCodecUInt32(codecApi, CODECAPI_AVEncCommonRateControlMode, mfRateCtrlMode);
+                    if (profile.RateControl == VideoRateControlMode.QualityVbr)
+                        SetCodecUInt32(codecApi, CODECAPI_AVEncCommonQuality, qualityVal);
                     SetCodecUInt32(codecApi, CODECAPI_AVEncCommonMaxBitRate, maxBitrate);
                     SetCodecUInt32(codecApi, CODECAPI_AVEncMPVGOPSize, gopSize);
                     SetCodecBool(codecApi, CODECAPI_AVEncH264CABACEnable, true);

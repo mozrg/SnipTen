@@ -34,18 +34,25 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
 
     private static readonly Guid NV_ENC_CODEC_H264_GUID = new("6bc82762-4e63-4ca4-aa85-1e50f321f6bf");
     private static readonly Guid NV_ENC_H264_PROFILE_HIGH_GUID = new("e7cbc309-4f7a-4b89-af2a-d537c92be310");
+    private static readonly Guid NV_ENC_H264_PROFILE_HIGH_444_GUID = new("7ac663cb-a598-4960-b844-339b261ae8d5");
     internal static readonly Guid NV_ENC_PRESET_P2_GUID = new("f581cfb8-88d6-4381-93f0-df13f9c27dab");
     internal static readonly Guid NV_ENC_PRESET_P3_GUID = new("36850110-3a07-441f-94d5-3670631f91f6");
     internal static readonly Guid NV_ENC_PRESET_P4_GUID = new("90a7b826-df06-4862-b9d2-cd6d73a08681");
     internal static readonly Guid NV_ENC_PRESET_P5_GUID = new("21c6e6b4-297a-4cba-998f-b6cbde72ade3");
+    internal static readonly Guid NV_ENC_PRESET_P6_GUID = new("8e75c279-6299-4ab6-8302-0b215a335cf5");
+    internal static readonly Guid NV_ENC_PRESET_P7_GUID = new("84848c12-6f71-4c13-931b-53e283f57974");
 
     private const uint NV_ENC_TUNING_INFO_HIGH_QUALITY = 1;
     private const uint NV_ENC_TUNING_INFO_LOW_LATENCY = 2;
+    private const uint NV_ENC_TUNING_INFO_LOSSLESS = 4;
     private const uint NV_ENC_DEVICE_TYPE_DIRECTX = 0;
     private const uint NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX = 0;
-    private const uint NV_ENC_BUFFER_FORMAT_NV12 = 1;
+    private const uint NV_ENC_BUFFER_FORMAT_NV12 = 0x00000001;
+    private const uint NV_ENC_BUFFER_FORMAT_ARGB = 0x01000000;
     private const uint NV_ENC_BUFFER_USAGE_INPUT_IMAGE = 0;
+    private const uint NV_ENC_PARAMS_RC_CONSTQP = 0;
     private const uint NV_ENC_PARAMS_RC_VBR = 1;
+    private const uint NV_ENC_PARAMS_RC_CBR = 2;
     private const uint NV_ENC_PIC_STRUCT_FRAME = 1;
     private const uint NV_ENC_PIC_FLAG_EOS = 0x8;
     private const int NV_ENC_ERR_NEED_MORE_INPUT = 17;
@@ -62,12 +69,15 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
     private readonly IntPtr[] _bitstreamBuffers;
     private readonly int _width;
     private readonly int _height;
+    private readonly bool _isArgb;
     private readonly Queue<(IntPtr MappedResource, IntPtr BitstreamBuffer)> _pending = new();
     private uint _frameIndex;
     private bool _disposed;
 
     public byte[] SequenceHeader { get; }
     public int BFrameCount { get; }
+    public bool IsYuv444 { get; }
+    public bool IsFullColorRange { get; }
 
     public delegate void EncodedPacketHandler(IntPtr dataPtr, int byteLength, long pts100Ns, long duration100Ns, bool isKeyFrame);
 
@@ -79,7 +89,10 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
         byte[] sequenceHeader,
         int width,
         int height,
-        int bFrameCount)
+        int bFrameCount,
+        bool isArgb,
+        bool isYuv444,
+        bool isFullColorRange)
     {
         _fn = fn;
         _encoder = encoder;
@@ -89,6 +102,9 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
         _width = width;
         _height = height;
         BFrameCount = bFrameCount;
+        _isArgb = isArgb;
+        IsYuv444 = isYuv444;
+        IsFullColorRange = isFullColorRange;
     }
 
     public static bool CanUseDirectNvEnc(VideoRecordingOptions options)
@@ -145,7 +161,9 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
     {
         VideoQuality.Low => 36,
         VideoQuality.Medium => 33,
-        VideoQuality.Ultra => 25,
+        VideoQuality.Ultra => 20,
+        VideoQuality.Original => 10,
+        VideoQuality.Custom => 12,
         _ => 30 // High: crisp dark textures & combat (SSIM ~0.966) at ~42-50 MB/min gameplay, ~2-4 MB/min desktop
     };
 
@@ -155,7 +173,7 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
     /// </summary>
     public static uint ComputeMaxBitRate(int width, int height, int fps, VideoQuality quality)
     {
-        double pixelsPerSec = Math.Max(640.0 * 360.0 * 15.0, (double)width * height * Math.Clamp(fps, 10, 60));
+        double pixelsPerSec = Math.Max(640.0 * 360.0 * 15.0, (double)width * height * Math.Clamp(fps, 10, 120));
         double refPixelsPerSec = 1920.0 * 1080.0 * 60.0;
         double scale = Math.Pow(pixelsPerSec / refPixelsPerSec, 0.80);
 
@@ -163,27 +181,30 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
         {
             VideoQuality.Low => 2_600_000,
             VideoQuality.Medium => 4_000_000,
-            VideoQuality.Ultra => 10_500_000,
+            VideoQuality.Ultra => 22_000_000,
+            VideoQuality.Original => 90_000_000,
+            VideoQuality.Custom => 50_000_000,
             _ => 6_200_000 // Sharp 1080p60 High with B-frame pyramid (~35-44 MB/min heavy combat, ~1.5-3 MB/min desktop)
         };
 
-        return (uint)Math.Clamp((long)Math.Round(basePeakBps * scale), 1_000_000, 38_000_000);
+        return (uint)Math.Clamp((long)Math.Round(basePeakBps * scale), 1_000_000, 200_000_000);
     }
 
     /// <summary>
-    /// Maps the existing VideoEncoderPreset setting onto single-pass dedicated-ASIC NVENC presets
+    /// Maps the VideoEncoderPreset setting onto single-pass dedicated-ASIC NVENC presets
     /// (~0.2-0.4% 3D GPU, ~0.25 ms encode latency with 3-frame GPU overlap even under 100%-GPU games).
     /// </summary>
     public static (Guid PresetGuid, uint TuningInfo) ComputePresetAndTuning(VideoEncoderPreset preset) => preset switch
     {
         VideoEncoderPreset.Ultrafast => (NV_ENC_PRESET_P3_GUID, NV_ENC_TUNING_INFO_LOW_LATENCY),
         VideoEncoderPreset.Fast => (NV_ENC_PRESET_P5_GUID, NV_ENC_TUNING_INFO_HIGH_QUALITY),
+        VideoEncoderPreset.Quality => (NV_ENC_PRESET_P6_GUID, NV_ENC_TUNING_INFO_HIGH_QUALITY),
         _ => (NV_ENC_PRESET_P4_GUID, NV_ENC_TUNING_INFO_HIGH_QUALITY)
     };
 
     public static bool TryCreate(
         IntPtr d3d11Device,
-        IntPtr[] nv12Textures,
+        IntPtr[] inputTextures,
         int width,
         int height,
         int fps,
@@ -192,10 +213,26 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
         out NvEncDirectEncoder? encoder,
         out string? error)
     {
+        var profile = VideoRecordingService.ResolveQualityProfile(width, height, fps, quality);
+        return TryCreate(d3d11Device, inputTextures, width, height, fps, profile, preset, inputIsArgb: false, out encoder, out error);
+    }
+
+    public static bool TryCreate(
+        IntPtr d3d11Device,
+        IntPtr[] inputTextures,
+        int width,
+        int height,
+        int fps,
+        ResolvedVideoQualityProfile profile,
+        VideoEncoderPreset preset,
+        bool inputIsArgb,
+        out NvEncDirectEncoder? encoder,
+        out string? error)
+    {
         encoder = null;
         error = null;
 
-        if (!IsNvEnc12Available() || _fnCreateInstance == IntPtr.Zero || d3d11Device == IntPtr.Zero || nv12Textures.Length < 2)
+        if (!IsNvEnc12Available() || _fnCreateInstance == IntPtr.Zero || d3d11Device == IntPtr.Zero || inputTextures.Length < 2)
         {
             error = "NVENC 12.0+ unavailable.";
             return false;
@@ -210,8 +247,8 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
         }
 
         IntPtr enc = IntPtr.Zero;
-        var regList = new IntPtr[nv12Textures.Length];
-        var bsList = new IntPtr[nv12Textures.Length];
+        var regList = new IntPtr[inputTextures.Length];
+        var bsList = new IntPtr[inputTextures.Length];
         try
         {
             var openP = new NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS
@@ -228,7 +265,12 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
                 return false;
             }
 
-            var (presetGuid, tuningInfo) = ComputePresetAndTuning(preset);
+            bool is444 = profile.Chroma == VideoChromaFormat.Yuv444;
+            bool isLossless = profile.IsLossless;
+            uint bufferFormat = inputIsArgb ? NV_ENC_BUFFER_FORMAT_ARGB : NV_ENC_BUFFER_FORMAT_NV12;
+            var (presetGuid, baseTuning) = ComputePresetAndTuning(preset);
+            uint tuningInfo = isLossless ? NV_ENC_TUNING_INFO_LOSSLESS : baseTuning;
+
             var presetCfg = new NV_ENC_PRESET_CONFIG { version = NV_ENC_PRESET_CONFIG_VER };
             presetCfg.presetCfg.version = NV_ENC_CONFIG_VER;
             st = ((delegate* unmanaged[Stdcall]<IntPtr, Guid, Guid, uint, NV_ENC_PRESET_CONFIG*, int>)fn.nvEncGetEncodePresetConfigEx)(
@@ -239,16 +281,18 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
                 return false;
             }
 
-            uint clampedFps = (uint)Math.Clamp(fps, 10, 60);
-            uint gop = clampedFps * 5; // 5s keyframe interval (300 frames @ 60fps)
-            uint maxBitrate = ComputeMaxBitRate(width, height, (int)clampedFps, quality);
+            uint clampedFps = (uint)Math.Clamp(fps, 10, 120);
+            uint gop = clampedFps * (uint)Math.Clamp(profile.KeyframeIntervalSeconds, 1, 5);
+            uint maxBitrate = profile.MaxBitrateBps > 0
+                ? profile.MaxBitrateBps
+                : Math.Max(profile.TargetBitrateBps, 20_000_000u);
             uint vbvSize = (uint)Math.Min(uint.MaxValue, (ulong)maxBitrate * 2UL);
 
             // Cascade B-frame hardware support cleanly across all NVIDIA generations:
             //   1. RTX 20/30/40/50 (Turing+): 3 B-frames + B-frame-as-reference pyramid (MIDDLE) -> ~20-30% smaller files!
             //   2. GTX 900/1000 (Maxwell/Pascal): 2 B-frames (standard)
-            //   3. GTX 1650 (TU117, no B-frame ASIC): IPPP + non-ref P fallback
-            (int FrameIntervalP, uint BRefMode)[] bFrameProfiles = nv12Textures.Length >= 6
+            //   3. GTX 1650 (TU117) / High444 / Lossless: IPPP fallback
+            (int FrameIntervalP, uint BRefMode)[] bFrameProfiles = (!isLossless && inputTextures.Length >= 6)
                 ? [(4, 2u), (3, 0u), (1, 0u)]
                 : [(1, 0u)];
 
@@ -260,37 +304,96 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
             {
                 NV_ENC_CONFIG cfg = presetCfg.presetCfg;
                 cfg.version = NV_ENC_CONFIG_VER;
-                cfg.profileGUID = NV_ENC_H264_PROFILE_HIGH_GUID;
+                cfg.profileGUID = (is444 || isLossless) ? NV_ENC_H264_PROFILE_HIGH_444_GUID : NV_ENC_H264_PROFILE_HIGH_GUID;
                 cfg.gopLength = gop;
                 cfg.frameIntervalP = frameIntervalP;
-                cfg.rcParams.rateControlMode = NV_ENC_PARAMS_RC_VBR;
-                cfg.rcParams.targetQuality = ComputeTargetQuality(quality);
-                cfg.rcParams.targetQualityLSB = 0;
-                cfg.rcParams.averageBitRate = 0;
-                cfg.rcParams.maxBitRate = maxBitrate;
-                // 2x VBV window prevents QP starvation during rapid camera pans & spell explosions without bloating idle size
-                cfg.rcParams.vbvBufferSize = vbvSize;
-                cfg.rcParams.vbvInitialDelay = (uint)((ulong)vbvSize * 3UL / 4UL);
-                cfg.rcParams.multiPass = 0; // Single-pass dedicated ASIC keeps 60.0 FPS locked even under 100%-GPU games!
-                cfg.rcParams.cbQPIndexOffset = -1; // Keep colored UI text & shadows crisp in 4:2:0 chroma
-                cfg.rcParams.crQPIndexOffset = -1;
+                cfg.rcParams.multiPass = 0; // Single-pass dedicated ASIC keeps 60/120 FPS locked even under 100%-GPU games!
                 cfg.rcParams.flags &= ~((1u << 3) | (1u << 5) | (1u << 8)); // Zero CUDA 3D shader contention
-                if (frameIntervalP == 1)
+                if (frameIntervalP == 1 && !isLossless)
                     cfg.rcParams.flags |= (1u << 10);  // enableNonRefP when IPPP
                 else
-                    cfg.rcParams.flags &= ~(1u << 10); // Disable nonRefP when using B-frames
+                    cfg.rcParams.flags &= ~(1u << 10); // Disable nonRefP when using B-frames or lossless
+
+                if (isLossless)
+                {
+                    cfg.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CONSTQP;
+                    cfg.rcParams.constQP = new NV_ENC_QP { qpIntra = 0, qpInterP = 0, qpInterB = 0 };
+                    cfg.rcParams.targetQuality = 0;
+                    cfg.rcParams.targetQualityLSB = 0;
+                    cfg.rcParams.averageBitRate = 0;
+                    cfg.rcParams.maxBitRate = 0;
+                    cfg.rcParams.vbvBufferSize = 0;
+                    cfg.rcParams.vbvInitialDelay = 0;
+                    cfg.rcParams.cbQPIndexOffset = 0;
+                    cfg.rcParams.crQPIndexOffset = 0;
+                }
+                else if (profile.RateControl == VideoRateControlMode.Cbr)
+                {
+                    cfg.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CBR;
+                    cfg.rcParams.targetQuality = 0;
+                    cfg.rcParams.targetQualityLSB = 0;
+                    cfg.rcParams.averageBitRate = profile.TargetBitrateBps;
+                    cfg.rcParams.maxBitRate = profile.TargetBitrateBps;
+                    cfg.rcParams.vbvBufferSize = profile.TargetBitrateBps;
+                    cfg.rcParams.vbvInitialDelay = (uint)((ulong)profile.TargetBitrateBps * 3UL / 4UL);
+                    cfg.rcParams.cbQPIndexOffset = (sbyte)(profile.IsHighFidelity ? -2 : -1);
+                    cfg.rcParams.crQPIndexOffset = (sbyte)(profile.IsHighFidelity ? -2 : -1);
+                }
+                else if (profile.RateControl == VideoRateControlMode.Vbr)
+                {
+                    cfg.rcParams.rateControlMode = NV_ENC_PARAMS_RC_VBR;
+                    cfg.rcParams.targetQuality = 0;
+                    cfg.rcParams.targetQualityLSB = 0;
+                    cfg.rcParams.averageBitRate = profile.TargetBitrateBps;
+                    cfg.rcParams.maxBitRate = maxBitrate;
+                    cfg.rcParams.vbvBufferSize = vbvSize;
+                    cfg.rcParams.vbvInitialDelay = (uint)((ulong)vbvSize * 3UL / 4UL);
+                    cfg.rcParams.cbQPIndexOffset = (sbyte)(profile.IsHighFidelity ? -2 : -1);
+                    cfg.rcParams.crQPIndexOffset = (sbyte)(profile.IsHighFidelity ? -2 : -1);
+                }
+                else if (profile.MaxBitrateBps == 0)
+                {
+                    // Uncapped Constant-QP mode: zero bitrate ceiling so complex scenes & UI stay razor-sharp
+                    uint qpP = (uint)Math.Clamp(profile.Qp, 1, 51);
+                    uint qpI = (uint)Math.Clamp(profile.Qp - 2, 1, 51);
+                    uint qpB = (uint)Math.Clamp(profile.Qp + 2, 1, 51);
+                    cfg.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CONSTQP;
+                    cfg.rcParams.constQP = new NV_ENC_QP { qpIntra = qpI, qpInterP = qpP, qpInterB = qpB };
+                    cfg.rcParams.targetQuality = 0;
+                    cfg.rcParams.targetQualityLSB = 0;
+                    cfg.rcParams.averageBitRate = 0;
+                    cfg.rcParams.maxBitRate = 0;
+                    cfg.rcParams.vbvBufferSize = 0;
+                    cfg.rcParams.vbvInitialDelay = 0;
+                    cfg.rcParams.cbQPIndexOffset = (sbyte)(profile.IsHighFidelity ? -2 : -1);
+                    cfg.rcParams.crQPIndexOffset = (sbyte)(profile.IsHighFidelity ? -2 : -1);
+                }
+                else
+                {
+                    // Constant-Quality VBR with VBV peak cap
+                    cfg.rcParams.rateControlMode = NV_ENC_PARAMS_RC_VBR;
+                    cfg.rcParams.targetQuality = (byte)Math.Clamp(profile.Qp, 1, 51);
+                    cfg.rcParams.targetQualityLSB = 0;
+                    cfg.rcParams.averageBitRate = 0;
+                    cfg.rcParams.maxBitRate = maxBitrate;
+                    cfg.rcParams.vbvBufferSize = vbvSize;
+                    cfg.rcParams.vbvInitialDelay = (uint)((ulong)vbvSize * 3UL / 4UL);
+                    cfg.rcParams.cbQPIndexOffset = (sbyte)(profile.IsHighFidelity ? -2 : -1);
+                    cfg.rcParams.crQPIndexOffset = (sbyte)(profile.IsHighFidelity ? -2 : -1);
+                }
 
                 cfg.h264Config.idrPeriod = gop;
                 cfg.h264Config.level = NativeDxgiVideoRecorder.ComputeH264Level(width, height, (int)clampedFps);
                 cfg.h264Config.entropyCodingMode = 1;     // NV_ENC_H264_ENTROPY_CODING_MODE_CABAC
                 cfg.h264Config.adaptiveTransformMode = 2; // NV_ENC_H264_ADAPTIVE_TRANSFORM_ENABLE (8x8 DCT)
                 cfg.h264Config.maxNumRefFrames = 4;       // 4-frame reference search improves moving detail & compression on ASIC
+                cfg.h264Config.chromaFormatIDC = is444 ? 3u : 1u;
                 cfg.h264Config.useBFramesAsRef = bRefMode;
                 cfg.h264Config.flags |= (1u << 12);       // repeatSPSPPS = 1
-                // Exact BT.709 Limited Range (16-235) VUI metadata so colors match screen 1:1
+                // Exact BT.709 VUI metadata (Full 0-255 or Limited 16-235) so colors match screen 1:1
                 cfg.h264Config.h264VUIParameters.videoSignalTypePresentFlag = 1;
                 cfg.h264Config.h264VUIParameters.videoFormat = 5;
-                cfg.h264Config.h264VUIParameters.videoFullRangeFlag = 0;
+                cfg.h264Config.h264VUIParameters.videoFullRangeFlag = profile.ColorRange == VideoColorRange.Full ? 1u : 0u;
                 cfg.h264Config.h264VUIParameters.colourDescriptionPresentFlag = 1;
                 cfg.h264Config.h264VUIParameters.colourPrimaries = 1;
                 cfg.h264Config.h264VUIParameters.transferCharacteristics = 1;
@@ -313,7 +416,7 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
                     maxEncodeWidth = (uint)width,
                     maxEncodeHeight = (uint)height,
                     tuningInfo = tuningInfo,
-                    bufferFormat = NV_ENC_BUFFER_FORMAT_NV12
+                    bufferFormat = bufferFormat
                 };
 
                 lastInitStatus = ((delegate* unmanaged[Stdcall]<IntPtr, NV_ENC_INITIALIZE_PARAMS*, int>)fn.nvEncInitializeEncoder)(enc, &initP);
@@ -331,7 +434,7 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
                 return false;
             }
 
-            byte[] spsPpsBuf = new byte[256];
+            byte[] spsPpsBuf = new byte[512];
             uint spsPpsLen = 0;
             fixed (byte* pSps = spsPpsBuf)
             {
@@ -353,7 +456,7 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
             byte[] seqHeader = new byte[spsPpsLen];
             Buffer.BlockCopy(spsPpsBuf, 0, seqHeader, 0, (int)spsPpsLen);
 
-            for (int i = 0; i < nv12Textures.Length; i++)
+            for (int i = 0; i < inputTextures.Length; i++)
             {
                 var rr = new NV_ENC_REGISTER_RESOURCE
                 {
@@ -362,8 +465,8 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
                     width = (uint)width,
                     height = (uint)height,
                     pitch = 0,
-                    resourceToRegister = nv12Textures[i],
-                    bufferFormat = NV_ENC_BUFFER_FORMAT_NV12,
+                    resourceToRegister = inputTextures[i],
+                    bufferFormat = bufferFormat,
                     bufferUsage = NV_ENC_BUFFER_USAGE_INPUT_IMAGE
                 };
                 st = ((delegate* unmanaged[Stdcall]<IntPtr, NV_ENC_REGISTER_RESOURCE*, int>)fn.nvEncRegisterResource)(enc, &rr);
@@ -384,7 +487,9 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
                 bsList[i] = cb.bitstreamBuffer;
             }
 
-            encoder = new NvEncDirectEncoder(fn, enc, regList, bsList, seqHeader, width, height, activeBFrames);
+            encoder = new NvEncDirectEncoder(
+                fn, enc, regList, bsList, seqHeader, width, height, activeBFrames,
+                inputIsArgb, is444, profile.ColorRange == VideoColorRange.Full);
             enc = IntPtr.Zero; // Ownership transferred
             return true;
         }
@@ -426,7 +531,7 @@ public sealed unsafe class NvEncDirectEncoder : IDisposable
             version = NV_ENC_PIC_PARAMS_VER,
             inputWidth = (uint)_width,
             inputHeight = (uint)_height,
-            inputPitch = (uint)_width,
+            inputPitch = _isArgb ? (uint)(_width * 4) : (uint)_width,
             frameIdx = _frameIndex++,
             inputTimeStamp = (ulong)pts100Ns,
             inputDuration = (ulong)duration100Ns,

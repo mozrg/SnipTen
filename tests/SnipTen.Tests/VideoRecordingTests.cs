@@ -1661,4 +1661,326 @@ public sealed class VideoRecordingTests
             try { if (File.Exists(tmpMp4)) File.Delete(tmpMp4); } catch { }
         }
     }
+
+    [Fact]
+    public void ResolveQualityProfileCoversAllPresetsFlexibleModesAndHighFps()
+    {
+        var pLow = VideoRecordingService.ResolveQualityProfile(1920, 1080, 60, VideoQuality.Low);
+        var pMed = VideoRecordingService.ResolveQualityProfile(1920, 1080, 60, VideoQuality.Medium);
+        var pHigh = VideoRecordingService.ResolveQualityProfile(1920, 1080, 60, VideoQuality.High);
+        var pUltra = VideoRecordingService.ResolveQualityProfile(1920, 1080, 60, VideoQuality.Ultra);
+        var pOrig = VideoRecordingService.ResolveQualityProfile(
+            1920, 1080, 60, VideoQuality.Original,
+            chromaFormat: VideoChromaFormat.Yuv444, colorRange: VideoColorRange.Full);
+
+        Assert.True(pLow.Qp > pMed.Qp && pMed.Qp > pHigh.Qp && pHigh.Qp > pUltra.Qp && pUltra.Qp > pOrig.Qp);
+        Assert.True(pLow.MaxBitrateBps < pHigh.MaxBitrateBps && pHigh.MaxBitrateBps < pUltra.MaxBitrateBps && pUltra.MaxBitrateBps < pOrig.MaxBitrateBps);
+        Assert.True(pOrig.IsHighFidelity);
+        Assert.False(pOrig.IsLossless);
+        Assert.Equal(VideoChromaFormat.Yuv444, pOrig.Chroma);
+        Assert.Equal(VideoColorRange.Full, pOrig.ColorRange);
+        Assert.Equal(2, pOrig.KeyframeIntervalSeconds);
+
+        // Custom Lossless (QP 0)
+        var pLossless = VideoRecordingService.ResolveQualityProfile(
+            1920, 1080, 60, VideoQuality.Custom,
+            VideoRateControlMode.QualityVbr, customQp: 0, customBitrateMbps: 0,
+            VideoChromaFormat.Yuv444, VideoColorRange.Full, keyframeIntervalSeconds: 1);
+        Assert.True(pLossless.IsLossless);
+        Assert.True(pLossless.IsHighFidelity);
+        Assert.Equal(0u, pLossless.MaxBitrateBps);
+        Assert.Equal(100u, pLossless.MfQuality);
+        Assert.Equal(1, pLossless.KeyframeIntervalSeconds);
+
+        // Custom CBR 50 Mbps
+        var pCbr = VideoRecordingService.ResolveQualityProfile(
+            1920, 1080, 120, VideoQuality.Custom,
+            VideoRateControlMode.Cbr, customQp: 18, customBitrateMbps: 50,
+            VideoChromaFormat.Yuv420, VideoColorRange.Limited, keyframeIntervalSeconds: 2);
+        Assert.Equal(VideoRateControlMode.Cbr, pCbr.RateControl);
+        Assert.Equal(50_000_000u, pCbr.TargetBitrateBps);
+        Assert.Equal(50_000_000u, pCbr.MaxBitrateBps);
+
+        // Custom VBR 30 Mbps -> 45 Mbps peak
+        var pVbr = VideoRecordingService.ResolveQualityProfile(
+            1920, 1080, 60, VideoQuality.Custom,
+            VideoRateControlMode.Vbr, customQp: 18, customBitrateMbps: 30);
+        Assert.Equal(30_000_000u, pVbr.TargetBitrateBps);
+        Assert.Equal(45_000_000u, pVbr.MaxBitrateBps);
+
+        // High FPS H.264 levels & Quality preset mapping
+        Assert.Equal(51u, NativeDxgiVideoRecorder.ComputeH264Level(1920, 1080, 120));
+        Assert.Equal(52u, NativeDxgiVideoRecorder.ComputeH264Level(2560, 1440, 120));
+        Assert.Equal(60u, NativeDxgiVideoRecorder.ComputeH264Level(3840, 2160, 120));
+        Assert.Equal(0x24u, NativeDxgiVideoRecorder.VpColorSpaceBt709FullOutput);
+        Assert.Equal(NvEncDirectEncoder.NV_ENC_PRESET_P6_GUID, NvEncDirectEncoder.ComputePresetAndTuning(VideoEncoderPreset.Quality).PresetGuid);
+    }
+
+    [Fact]
+    public void FfmpegCodecArgsHonorFlexibleQualityChromaColorRangeAndLossless()
+    {
+        var orig444 = new VideoRecordingOptions(
+            0, 0, 1920, 1080, VideoOutputFormat.Mp4, 120,
+            true, false, true, "C:\\Videos", "Rec",
+            Quality: VideoQuality.Original,
+            Preset: VideoEncoderPreset.Quality,
+            ChromaFormat: VideoChromaFormat.Yuv444,
+            ColorRange: VideoColorRange.Full);
+
+        string cpuArgs = string.Join(" ", VideoRecordingService.BuildGdigrabSegmentArgList(orig444, "C:\\tmp\\s.mp4", VideoHardwareEncoder.Cpu));
+        Assert.Contains("-framerate 120", cpuArgs);
+        Assert.Contains("-preset medium", cpuArgs);
+        Assert.Contains("-crf 10", cpuArgs);
+        Assert.Contains("-pix_fmt yuv444p", cpuArgs);
+        Assert.Contains("-color_range pc", cpuArgs);
+        Assert.Contains("out_range=full", cpuArgs);
+
+        var losslessCustom = orig444 with
+        {
+            Quality = VideoQuality.Custom,
+            RateControlMode = VideoRateControlMode.QualityVbr,
+            CustomQp = 0,
+            CustomBitrateMbps = 0
+        };
+        string nvLossless = string.Join(" ", VideoRecordingService.BuildGdigrabSegmentArgList(losslessCustom, "C:\\tmp\\s.mp4", VideoHardwareEncoder.Nvenc));
+        Assert.Contains("-profile:v high444p", nvLossless);
+        Assert.Contains("-tune lossless", nvLossless);
+        Assert.Contains("-qp 0", nvLossless);
+
+        var cbrCustom = orig444 with
+        {
+            Quality = VideoQuality.Custom,
+            RateControlMode = VideoRateControlMode.Cbr,
+            CustomBitrateMbps = 40,
+            ChromaFormat = VideoChromaFormat.Yuv420,
+            ColorRange = VideoColorRange.Limited
+        };
+        string cpuCbr = string.Join(" ", VideoRecordingService.BuildGdigrabSegmentArgList(cbrCustom, "C:\\tmp\\s.mp4", VideoHardwareEncoder.Cpu));
+        Assert.Contains("-b:v 40000k", cpuCbr);
+        Assert.Contains("-minrate 40000k", cpuCbr);
+        Assert.Contains("-maxrate 40000k", cpuCbr);
+        Assert.Contains("-pix_fmt yuv420p", cpuCbr);
+    }
+
+    [Fact]
+    public void NativeMp4MuxerWritesHigh444AvcCExtensionAndFullRangeColr()
+    {
+        // High 4:4:4 Predictive SPS (profile_idc = 244 = 0xF4) + PPS
+        byte[] seqHdr444 =
+        [
+            0x00, 0x00, 0x00, 0x01, 0x67, 0xF4, 0x00, 0x2A, 0xAC, 0xD9, 0x40, 0x78,
+            0x00, 0x00, 0x00, 0x01, 0x68, 0xEE, 0x3C, 0xB0
+        ];
+        string tmpMp4 = Path.Combine(Path.GetTempPath(), $"snipten_mux444_test_{Guid.NewGuid():N}.mp4");
+        try
+        {
+            byte[] idrAu = [0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x21, 0xA0];
+            using (var mux = new NativeMp4Muxer(
+                tmpMp4, 1920, 1080, 60, seqHdr444,
+                hasAudio: false, fullColorRange: true, chromaFormatIdc: 3))
+            {
+                mux.WriteVideoSampleAnnexB(idrAu, 0, isKeyFrame: true);
+                mux.FinalizeFile();
+            }
+
+            byte[] bytes = File.ReadAllBytes(tmpMp4);
+            // Verify colr nclx full_range_flag = 0x80
+            byte[] expectedColr = [(byte)'n', (byte)'c', (byte)'l', (byte)'x', 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x80];
+            Assert.True(bytes.AsSpan().IndexOf(expectedColr) >= 0, "Expected BT.709 Full Range (0x80) nclx colr atom");
+
+            // Verify ISO 14496-15 High 4:4:4 avcC extension bytes: 0xFC|3=0xFF, 0xF8, 0xF8, 0x00
+            byte[] expectedExt = [0xFF, 0xF8, 0xF8, 0x00];
+            Assert.True(bytes.AsSpan().IndexOf(expectedExt) >= 0, "Expected High 4:4:4 avcC chroma extension bytes");
+        }
+        finally
+        {
+            try { if (File.Exists(tmpMp4)) File.Delete(tmpMp4); } catch { }
+        }
+    }
+
+    [Fact]
+    public void WindowTitleBarExclusionHandlesFullscreenClassicAndCustomChromeWindows()
+    {
+        var mon = new Native.NativeMethods.RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1080 };
+        var virt = mon;
+
+        // 1. True fullscreen window -> must NOT be cropped
+        var fullWin = new Native.NativeMethods.RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1080 };
+        var resFull = Native.WindowEnumerator.ComputeTitleBarExcludedBounds(
+            fullWin, virt, mon, fullWin, hasCaptionStyle: true,
+            dwmCaptionButtonsBottom: 30, titleBarInfoBottomOffset: 31, titleBarInvisible: false, systemTitleBarHeight: 31);
+        Assert.Equal(fullWin, resFull);
+
+        // 2. Classic Win32 windowed game (1280x720 client inside 1280x751 frame) -> exact client rect!
+        var gameExt = new Native.NativeMethods.RECT { Left = 100, Top = 100, Right = 1380, Bottom = 851 };
+        var gameCli = new Native.NativeMethods.RECT { Left = 100, Top = 131, Right = 1380, Bottom = 851 };
+        var resGame = Native.WindowEnumerator.ComputeTitleBarExcludedBounds(
+            gameExt, virt, mon, gameCli, hasCaptionStyle: true,
+            dwmCaptionButtonsBottom: 30, titleBarInfoBottomOffset: 31, titleBarInvisible: false, systemTitleBarHeight: 31);
+        Assert.Equal(100, resGame.Left);
+        Assert.Equal(131, resGame.Top);
+        Assert.Equal(1280, resGame.Width);
+        Assert.Equal(720, resGame.Height);
+
+        // 3. Modern custom-chrome / DWM-extended window (Explorer / Discord / Browser, non-fullscreen) -> top bar trimmed!
+        var explorerExt = new Native.NativeMethods.RECT { Left = 412, Top = 143, Right = 1390, Bottom = 817 };
+        var explorerCli = new Native.NativeMethods.RECT { Left = 413, Top = 143, Right = 1389, Bottom = 816 };
+        var resExplorer = Native.WindowEnumerator.ComputeTitleBarExcludedBounds(
+            explorerExt, virt, mon, explorerCli, hasCaptionStyle: true,
+            dwmCaptionButtonsBottom: 30, titleBarInfoBottomOffset: 31, titleBarInvisible: false, systemTitleBarHeight: 31);
+        Assert.Equal(413, resExplorer.Left);
+        Assert.Equal(174, resExplorer.Top); // 143 + 31
+        Assert.Equal(1389, resExplorer.Right);
+        Assert.Equal(816, resExplorer.Bottom);
+
+        // 4. Maximized (non-fullscreen, taskbar visible: Bottom=1040 < 1080) custom-chrome window -> title bar trimmed!
+        var maxWin = new Native.NativeMethods.RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1040 };
+        var resMax = Native.WindowEnumerator.ComputeTitleBarExcludedBounds(
+            maxWin, virt, mon, maxWin, hasCaptionStyle: true,
+            dwmCaptionButtonsBottom: 30, titleBarInfoBottomOffset: 23, titleBarInvisible: false, systemTitleBarHeight: 31);
+        Assert.Equal(31, resMax.Top);
+        Assert.Equal(1040, resMax.Bottom);
+
+        // 5. Borderless captionless floating window (no WS_CAPTION, no caption buttons) -> untouched!
+        var borderless = new Native.NativeMethods.RECT { Left = 200, Top = 200, Right = 1000, Bottom = 700 };
+        var resBorderless = Native.WindowEnumerator.ComputeTitleBarExcludedBounds(
+            borderless, virt, mon, borderless, hasCaptionStyle: false,
+            dwmCaptionButtonsBottom: 0, titleBarInfoBottomOffset: 0, titleBarInvisible: true, systemTitleBarHeight: 31);
+        Assert.Equal(borderless, resBorderless);
+    }
+
+    [Fact]
+    public void SettingsServicePersistsFlexibleVideoQualityAndExcludeTitleBarDefaults()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"SnipTen_v1018_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            // Legacy JSON without new fields -> ExcludeWindowTitleBar defaults to true!
+            string legacyCfg = Path.Combine(tempDir, "legacy.json");
+            File.WriteAllText(legacyCfg, "{ \"VideoQuality\": 2 }");
+            var legacy = new SettingsService(legacyCfg).Current;
+            Assert.True(legacy.VideoExcludeWindowTitleBar);
+            Assert.Equal(VideoChromaFormat.Yuv420, legacy.VideoChromaFormat);
+            Assert.Equal(VideoColorRange.Full, legacy.VideoColorRange);
+
+            // Round-trip all new flexible video quality settings
+            string cfg = Path.Combine(tempDir, "settings.json");
+            var svc = new SettingsService(cfg);
+            svc.Current.VideoQuality = VideoQuality.Custom;
+            svc.Current.VideoRateControlMode = VideoRateControlMode.Cbr;
+            svc.Current.VideoCustomQp = 0;
+            svc.Current.VideoCustomBitrateMbps = 75;
+            svc.Current.VideoChromaFormat = VideoChromaFormat.Yuv444;
+            svc.Current.VideoColorRange = VideoColorRange.Full;
+            svc.Current.VideoKeyframeIntervalSeconds = 1;
+            svc.Current.VideoFps = 120;
+            svc.Current.VideoEncoderPreset = VideoEncoderPreset.Quality;
+            svc.Current.VideoExcludeWindowTitleBar = false;
+            svc.Save();
+
+            var loaded = new SettingsService(cfg).Current;
+            Assert.Equal(VideoQuality.Custom, loaded.VideoQuality);
+            Assert.Equal(VideoRateControlMode.Cbr, loaded.VideoRateControlMode);
+            Assert.Equal(0, loaded.VideoCustomQp);
+            Assert.Equal(75, loaded.VideoCustomBitrateMbps);
+            Assert.Equal(VideoChromaFormat.Yuv444, loaded.VideoChromaFormat);
+            Assert.Equal(VideoColorRange.Full, loaded.VideoColorRange);
+            Assert.Equal(1, loaded.VideoKeyframeIntervalSeconds);
+            Assert.Equal(120, loaded.VideoFps);
+            Assert.Equal(VideoEncoderPreset.Quality, loaded.VideoEncoderPreset);
+            Assert.False(loaded.VideoExcludeWindowTitleBar);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task NativeDxgiDirectNvEncHardwareVerificationOriginal420And444AndLossless()
+    {
+        if (!NvEncDirectEncoder.IsNvEnc12Available() || !VideoAddonService.VerifyInstalledBinaryIntegrity(out string ffmpegPath))
+            return; // Gracefully skip on headless CI runners without NVIDIA GPU / local FFmpeg
+
+        var mon = ScreenCaptureService.GetPrimaryMonitorPhysicalRect();
+        int capW = Math.Min(640, mon.Width & ~1);
+        int capH = Math.Min(360, mon.Height & ~1);
+        if (capW < 128 || capH < 128) return;
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"SnipTen_nvenc_e2e_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            (string Name, VideoRecordingOptions Opts, string ExpectedPixFmt)[] cases =
+            [
+                ("orig_420_full", new VideoRecordingOptions(
+                    mon.X, mon.Y, capW, capH, VideoOutputFormat.Mp4, 60, false, false, false, tempDir, "Test",
+                    Quality: VideoQuality.Original, Preset: VideoEncoderPreset.Fast,
+                    ChromaFormat: VideoChromaFormat.Yuv420, ColorRange: VideoColorRange.Full), "yuvj420p"),
+                ("orig_444_full", new VideoRecordingOptions(
+                    mon.X, mon.Y, capW, capH, VideoOutputFormat.Mp4, 60, false, false, false, tempDir, "Test",
+                    Quality: VideoQuality.Original, Preset: VideoEncoderPreset.Fast,
+                    ChromaFormat: VideoChromaFormat.Yuv444, ColorRange: VideoColorRange.Full), "yuvj444p"),
+                ("custom_444_lossless", new VideoRecordingOptions(
+                    mon.X, mon.Y, capW, capH, VideoOutputFormat.Mp4, 60, false, false, false, tempDir, "Test",
+                    Quality: VideoQuality.Custom, Preset: VideoEncoderPreset.Veryfast,
+                    RateControlMode: VideoRateControlMode.QualityVbr, CustomQp: 0, CustomBitrateMbps: 0,
+                    ChromaFormat: VideoChromaFormat.Yuv444, ColorRange: VideoColorRange.Full, KeyframeIntervalSeconds: 1), "yuvj444p"),
+                ("custom_cbr_120fps", new VideoRecordingOptions(
+                    mon.X, mon.Y, capW, capH, VideoOutputFormat.Mp4, 120, false, false, false, tempDir, "Test",
+                    Quality: VideoQuality.Custom, Preset: VideoEncoderPreset.Veryfast,
+                    RateControlMode: VideoRateControlMode.Cbr, CustomBitrateMbps: 30,
+                    ChromaFormat: VideoChromaFormat.Yuv420, ColorRange: VideoColorRange.Limited, KeyframeIntervalSeconds: 2), "yuv420p")
+            ];
+
+            foreach (var (name, opts, expectedPixFmt) in cases)
+            {
+                string outMp4 = Path.Combine(tempDir, $"{name}.mp4");
+                using var rec = new NativeDxgiVideoRecorder(opts, outMp4);
+                bool started = rec.Start(out string? startErr);
+                if (!started)
+                {
+                    // On locked/RDP sessions DuplicateOutput can fail with E_ACCESSDENIED -> skip cleanly
+                    if (startErr?.Contains("DuplicateOutput", StringComparison.OrdinalIgnoreCase) == true)
+                        return;
+                    Assert.Fail($"{name}: NativeDxgiVideoRecorder.Start failed: {startErr}");
+                }
+
+                Assert.True(rec.IsUsingDirectNvEnc, $"{name}: Expected Direct NVENC active!");
+                await Task.Delay(350);
+                var res = await rec.StopAndFinalizeAsync();
+                Assert.True(res.Success, $"{name}: Finalize failed: {res.ErrorMessage}");
+                Assert.True(File.Exists(outMp4) && new FileInfo(outMp4).Length > 1024, $"{name}: Output MP4 missing or too small");
+
+                // Decode every single frame with FFmpeg and inspect stream info + zero decode errors
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = ffmpegPath,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardError = true
+                };
+                foreach (string a in new[] { "-hide_banner", "-i", outMp4, "-f", "null", "-" })
+                    psi.ArgumentList.Add(a);
+
+                using var proc = System.Diagnostics.Process.Start(psi)!;
+                string stderr = await proc.StandardError.ReadToEndAsync();
+                await proc.WaitForExitAsync();
+
+                Assert.True(proc.ExitCode == 0, $"{name}: FFmpeg decode failed ({proc.ExitCode}): {stderr}");
+                Assert.Contains("h264", stderr);
+                Assert.Contains("bt709", stderr);
+                Assert.True(
+                    stderr.Contains(expectedPixFmt, StringComparison.OrdinalIgnoreCase) ||
+                    (expectedPixFmt == "yuvj420p" && stderr.Contains("yuv420p(pc", StringComparison.OrdinalIgnoreCase)) ||
+                    (expectedPixFmt == "yuvj444p" && stderr.Contains("yuv444p(pc", StringComparison.OrdinalIgnoreCase)),
+                    $"{name}: Expected {expectedPixFmt} in FFmpeg output, got:\n{stderr}");
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
 }

@@ -186,8 +186,15 @@ public sealed class AppSettings
     public Services.VideoOutputFormat VideoFormat { get; set; } = Services.VideoOutputFormat.Mp4;
     public int VideoFps { get; set; } = 30;
     public Services.VideoQuality VideoQuality { get; set; } = Services.VideoQuality.High;
+    public Services.VideoRateControlMode VideoRateControlMode { get; set; } = Services.VideoRateControlMode.QualityVbr;
+    public int VideoCustomQp { get; set; } = 12; // 0 = Lossless, 10..14 = Screen-accurate, 40 = Compact
+    public int VideoCustomBitrateMbps { get; set; } = 0; // 0 = Auto/Uncapped in QualityVbr; 2..150 Mbps target or peak cap
+    public Services.VideoChromaFormat VideoChromaFormat { get; set; } = Services.VideoChromaFormat.Yuv420;
+    public Services.VideoColorRange VideoColorRange { get; set; } = Services.VideoColorRange.Full;
+    public int VideoKeyframeIntervalSeconds { get; set; } = 2;
     public Services.VideoHardwareEncoder VideoHardwareEncoder { get; set; } = Services.VideoHardwareEncoder.Auto;
     public Services.VideoEncoderPreset VideoEncoderPreset { get; set; } = Services.VideoEncoderPreset.Veryfast;
+    public bool VideoExcludeWindowTitleBar { get; set; } = true;
     public int VideoAudioBitrateKbps { get; set; } = 192;
     public bool VideoRecordSystemAudio { get; set; } = true;
     public int VideoSystemAudioVolumePercent { get; set; } = 100;
@@ -272,9 +279,22 @@ public sealed class AppSettings
         if (EnabledSaveFormats == null || EnabledSaveFormats.Count == 0)
             EnabledSaveFormats = [DefaultSaveFormat];
         ToastDurationSeconds = Math.Clamp(ToastDurationSeconds, 0, 120);
-        VideoFps = VideoFps is 15 or 24 or 30 or 60 ? VideoFps : 30;
+        VideoFps = VideoFps is 15 or 24 or 30 or 60 or 90 or 120 ? VideoFps : 30;
         VideoStartDelaySeconds = VideoStartDelaySeconds is 0 or 3 or 5 ? VideoStartDelaySeconds : 0;
         VideoAudioBitrateKbps = VideoAudioBitrateKbps is 128 or 192 or 256 or 320 ? VideoAudioBitrateKbps : 192;
+        if (!Enum.IsDefined(VideoQuality))
+            VideoQuality = Services.VideoQuality.High;
+        if (!Enum.IsDefined(VideoEncoderPreset))
+            VideoEncoderPreset = Services.VideoEncoderPreset.Veryfast;
+        if (!Enum.IsDefined(VideoRateControlMode))
+            VideoRateControlMode = Services.VideoRateControlMode.QualityVbr;
+        VideoCustomQp = Math.Clamp(VideoCustomQp, 0, 40);
+        VideoCustomBitrateMbps = VideoCustomBitrateMbps <= 0 ? 0 : Math.Clamp(VideoCustomBitrateMbps, 2, 150);
+        if (!Enum.IsDefined(VideoChromaFormat))
+            VideoChromaFormat = Services.VideoChromaFormat.Yuv420;
+        if (!Enum.IsDefined(VideoColorRange))
+            VideoColorRange = Services.VideoColorRange.Full;
+        VideoKeyframeIntervalSeconds = VideoKeyframeIntervalSeconds is 1 or 2 or 3 or 5 ? VideoKeyframeIntervalSeconds : 2;
 
         // Migrate legacy v1.0.8/v1.0.9 VideoCaptureMode values seamlessly:
         // 2 (PrimaryMonitor) -> Display + Primary ("")

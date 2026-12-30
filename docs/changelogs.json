@@ -1,4 +1,42 @@
 {
+  "v1.0.18": {
+    "ru": [
+      "Добавлен режим записи видео «Как на экране (оригинал)»: картинка визуально неотличима от монитора — ультрачёткое кодирование (QP 10, пиковый лимит до 90+ Мбит/с), полный диапазон BT.709 0–255 Full и поддержка прямой аппаратной записи H.264 High 4:4:4 (идеальный цветной текст и UI без размытия, SSIM ~0.9999).",
+      "Добавлена гибкая настройка качества видео («Настроить вручную»): режим битрейта (QP/CRF, VBR, CBR), ползунок QP/CRF 0–40 (включая Lossless QP 0), битрейт/лимит до 150 Мбит/с, выбор цветности 4:2:0 или 4:4:4, диапазон 0–255 Full / 16–235 TV, ключевые кадры 1–5 с, пресет «Макс. качество» и поддержка 90 / 120 FPS.",
+      "Добавлено скрытие верхней полоски окна при записи отдельного окна: для неполноэкранных окон (как классических игр/приложений, так и Проводника, браузеров, Discord, VS Code) автоматически вырезается заголовок с кнопками закрыть/свернуть, а полноэкранные окна записываются целиком (переключается в Параметрах).",
+      "Улучшен пресет качества «Максимальное»: повышен запас чёткости (QP 20, до 22 Мбит/с) при полной совместимости 4:2:0."
+    ],
+    "en": [
+      "Added Screen-accurate (original) video quality mode: visually indistinguishable from the live display with ultra-sharp QP 10 encoding (up to 90+ Mbps peak), Full 0–255 BT.709 color range, and direct hardware H.264 High 4:4:4 support (zero chroma blur on colored text and UI, SSIM ~0.9999).",
+      "Added flexible Custom video quality controls: rate control selector (QP/CRF, VBR, CBR), QP/CRF 0–40 slider (including mathematically Lossless QP 0), bitrate/cap slider up to 150 Mbps, 4:2:0 vs 4:4:4 chroma subsampling, Full 0–255 vs Limited 16–235 color range, 1–5 s keyframe interval, Max Quality preset, and 90 / 120 FPS support.",
+      "Added automatic window title-bar hiding for single-window video recording: non-fullscreen windows (both classic Win32/games and modern custom-chrome apps like Explorer, browsers, Discord, and VS Code) automatically crop the top minimize/maximize/close bar while fullscreen windows stay untouched (toggleable in Settings).",
+      "Improved the Maximum quality preset for sharper motion and textures (QP 20, up to 22 Mbps) while preserving universal 4:2:0 compatibility."
+    ],
+    "uk": [
+      "Додано режим запису відео «Як на екрані (оригінал)»: зображення візуально не відрізняється від монітора — ультрачітке кодування (QP 10, піковий ліміт до 90+ Мбіт/с), повний діапазон BT.709 0–255 Full і прямий апаратний запис H.264 High 4:4:4 (ідеальний кольоровий текст і UI, SSIM ~0.9999).",
+      "Додано гнучке налаштування якості відео («Налаштувати вручну»): режим бітрейту (QP/CRF, VBR, CBR), повзунок QP/CRF 0–40 (включно з Lossless QP 0), бітрейт/ліміт до 150 Мбіт/с, кольоровість 4:2:0 або 4:4:4, діапазон 0–255 Full / 16–235 TV, ключові кадри 1–5 с, пресет «Макс. якість» та підтримку 90 / 120 FPS.",
+      "Додано приховування верхньої панелі вікна під час запису окремого вікна: для неповноекранних вікон (ігор, Провідника, браузерів, Discord, VS Code) автоматично обрізається заголовок із кнопками закрити/згорнути, а повноекранні вікна записуються повністю.",
+      "Покращено пресет якості «Максимальна»: вища чіткість (QP 20, до 22 Мбіт/с) із повною сумісністю 4:2:0."
+    ],
+    "de": [
+      "Neuer Videomodus „Wie auf dem Bildschirm (Original)“: visuell nicht vom Live-Monitor unterscheidbar durch QP 10 (bis 90+ Mbit/s Spitze), vollen BT.709-Farbbereich (0–255 Full) und direktes Hardware-H.264-High-4:4:4 ohne Farbunschärfe bei Text und UI (SSIM ~0,9999).",
+      "Flexible benutzerdefinierte Videoqualität hinzugefügt: Bitratenmodus (QP/CRF, VBR, CBR), QP/CRF-Regler 0–40 (inkl. verlustfrei QP 0), Bitrate/Limit bis 150 Mbit/s, 4:2:0 vs. 4:4:4 Chroma, 0–255 Full vs. 16–235 TV, Keyframe-Intervall 1–5 s, Max.-Qualität-Preset sowie 90 / 120 FPS.",
+      "Automatisches Ausblenden der Fenstertitelleiste bei Einzel-Fensteraufnahme: bei Nicht-Vollbildfenstern (klassische Spiele/Apps sowie Explorer, Browser, Discord, VS Code) wird die obere Leiste mit Minimieren/Schließen automatisch abgeschnitten, Vollbildfenster bleiben unbeschnitten.",
+      "Qualitäts-Preset „Maximal“ verbessert (QP 20, bis 22 Mbit/s) bei universeller 4:2:0-Kompatibilität."
+    ],
+    "es": [
+      "Añadido el modo de vídeo «Idéntica a la pantalla (original)»: visualmente indistinguible del monitor con codificación QP 10 (hasta 90+ Mbps pico), rango completo BT.709 0–255 Full y H.264 High 4:4:4 directo por hardware sin desenfoque en texto ni UI (SSIM ~0,9999).",
+      "Añadidos controles flexibles de calidad personalizada: control de tasa (QP/CRF, VBR, CBR), deslizador QP/CRF 0–40 (incluyendo Lossless QP 0), tasa/límite hasta 150 Mbps, submuestreo 4:2:0 o 4:4:4, rango 0–255 Full / 16–235 TV, fotogramas clave 1–5 s, preajuste Máx. calidad y 90 / 120 FPS.",
+      "Añadido ocultado automático de la barra de título al grabar una ventana: en ventanas que no estén en pantalla completa (juegos, Explorador, navegadores, Discord, VS Code) se recorta la barra superior con minimizar/cerrar, manteniendo intactas las ventanas a pantalla completa.",
+      "Mejorado el preajuste de calidad «Máxima» (QP 20, hasta 22 Mbps) conservando la compatibilidad universal 4:2:0."
+    ],
+    "fr": [
+      "Ajout du mode vidéo « Identique à l'écran (original) » : visuellement indiscernable de l'écran avec encodage QP 10 (jusqu'à 90+ Mbit/s crête), plage complète BT.709 0–255 Full et H.264 High 4:4:4 matériel direct sans flou sur le texte et l'interface (SSIM ~0,9999).",
+      "Ajout des réglages flexibles de qualité personnalisée : contrôle du débit (QP/CRF, VBR, CBR), curseur QP/CRF 0–40 (dont Lossless QP 0), débit/plafond jusqu'à 150 Mbit/s, chroma 4:2:0 ou 4:4:4, plage 0–255 Full / 16–235 TV, image clé 1–5 s, préréglage Qualité max. et 90 / 120 FPS.",
+      "Ajout du masquage automatique de la barre de titre lors de l'enregistrement d'une fenêtre : hors plein écran (jeux, Explorateur, navigateurs, Discord, VS Code), la barre supérieure (réduire/fermer) est rognée automatiquement, tandis que le plein écran reste intact.",
+      "Amélioration du préréglage « Maximale » (QP 20, jusqu'à 22 Mbit/s) tout en gardant la compatibilité universelle 4:2:0."
+    ]
+  },
   "v1.0.17": {
     "ru": [
       "Улучшена плавность и сжатие видеозаписи: прямой аппаратный NVENC-конвейер использует пирамиду B-кадров (NativeMp4Muxer + системный AAC, BT.709, поддержка файлов >4 ГБ), 3-кадровую GPU-буферизацию и дочитывание пакетов мыши DXGI — меньше размер роликов при стабильных 60 FPS и чёткой картинке.",

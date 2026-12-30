@@ -1581,6 +1581,27 @@
                                                           Width="13" Height="13" Stretch="Uniform"/>
                                                 </Button>
                                             </Grid>
+
+                                            <Grid Margin="0,10,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                                    <TextBlock Text="{DynamicResource SettingsVideoExcludeTitleBar}"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                                               FontSize="12.5"
+                                                               FontWeight="Medium"/>
+                                                    <TextBlock Text="{DynamicResource SettingsVideoExcludeTitleBarDesc}"
+                                                               Style="{StaticResource RowDescStyle}"
+                                                               Margin="0,1,0,0"/>
+                                                </StackPanel>
+                                                <CheckBox x:Name="ToggleVideoExcludeTitleBar"
+                                                          Grid.Column="1"
+                                                          Style="{StaticResource FluentToggleSwitchStyle}"
+                                                          VerticalAlignment="Center"
+                                                          Click="SettingsControl_Changed"/>
+                                            </Grid>
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>
@@ -1709,35 +1730,191 @@
                                                 <ComboBoxItem Content="GIF" Tag="Gif"/>
                                                 <ComboBoxItem Content="WebM" Tag="Webm"/>
                                             </ComboBox>
-                                            <ComboBox x:Name="ComboVideoFps" Style="{StaticResource FluentComboBoxStyle}" Width="92" SelectionChanged="SettingsControl_Changed">
+                                            <ComboBox x:Name="ComboVideoFps" Style="{StaticResource FluentComboBoxStyle}" Width="96" SelectionChanged="SettingsControl_Changed">
                                                 <ComboBoxItem Content="15 FPS" Tag="15"/>
                                                 <ComboBoxItem Content="24 FPS" Tag="24"/>
                                                 <ComboBoxItem Content="30 FPS" Tag="30"/>
                                                 <ComboBoxItem Content="60 FPS" Tag="60"/>
+                                                <ComboBoxItem Content="90 FPS" Tag="90"/>
+                                                <ComboBoxItem Content="120 FPS" Tag="120"/>
                                             </ComboBox>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
 
-                                <!-- Video Quality -->
+                                <!-- Video Quality & Flexible Fine-Tuning -->
                                 <Border Style="{StaticResource SettingsCardStyle}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="210"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                                            <TextBlock Text="{DynamicResource SettingsVideoQuality}" Style="{StaticResource RowTitleStyle}"/>
-                                            <TextBlock Text="{DynamicResource SettingsVideoQualityDesc}" Style="{StaticResource RowDescStyle}"/>
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="232"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock Text="{DynamicResource SettingsVideoQuality}" Style="{StaticResource RowTitleStyle}"/>
+                                                <TextBlock Text="{DynamicResource SettingsVideoQualityDesc}" Style="{StaticResource RowDescStyle}"/>
+                                            </StackPanel>
+                                            <ComboBox x:Name="ComboVideoQuality" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}"
+                                                      VerticalAlignment="Center" SelectionChanged="SettingsControl_Changed">
+                                                <ComboBoxItem Content="{DynamicResource VideoQualityLow}" Tag="Low"/>
+                                                <ComboBoxItem Content="{DynamicResource VideoQualityMedium}" Tag="Medium"/>
+                                                <ComboBoxItem Content="{DynamicResource VideoQualityHigh}" Tag="High"/>
+                                                <ComboBoxItem Content="{DynamicResource VideoQualityUltra}" Tag="Ultra"/>
+                                                <ComboBoxItem Content="{DynamicResource VideoQualityOriginal}" Tag="Original"/>
+                                                <ComboBoxItem Content="{DynamicResource VideoQualityCustom}" Tag="Custom"/>
+                                            </ComboBox>
+                                        </Grid>
+
+                                        <TextBlock x:Name="TxtVideoQualitySummary"
+                                                   Foreground="{DynamicResource AccentBrush}"
+                                                   FontFamily="Consolas"
+                                                   FontSize="11.5"
+                                                   Margin="0,7,0,0"
+                                                   TextWrapping="Wrap"/>
+
+                                        <!-- Flexible quality fine-tuning sub-panel (Original: Chroma & Color Range; Custom: full controls) -->
+                                        <StackPanel x:Name="VideoQualityAdvancedPanel" Visibility="Collapsed" Margin="0,11,0,0">
+                                            <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,10"/>
+
+                                            <!-- Custom-only rate control, QP/CRF slider, and bitrate slider -->
+                                            <StackPanel x:Name="VideoCustomOnlyPanel" Visibility="Collapsed">
+                                                <Grid Margin="0,0,0,9">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="232"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{DynamicResource SettingsVideoRateControl}"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                                               FontSize="12.5"
+                                                               VerticalAlignment="Center"
+                                                               Margin="0,0,12,0"/>
+                                                    <ComboBox x:Name="ComboVideoRateControl" Grid.Column="1"
+                                                              Style="{StaticResource FluentComboBoxStyle}"
+                                                              SelectionChanged="SettingsControl_Changed">
+                                                        <ComboBoxItem Content="{DynamicResource VideoRateControlQuality}" Tag="QualityVbr"/>
+                                                        <ComboBoxItem Content="{DynamicResource VideoRateControlVbr}" Tag="Vbr"/>
+                                                        <ComboBoxItem Content="{DynamicResource VideoRateControlCbr}" Tag="Cbr"/>
+                                                    </ComboBox>
+                                                </Grid>
+
+                                                <StackPanel x:Name="VideoCustomQpRow" Margin="0,0,0,9">
+                                                    <Grid Margin="0,0,0,4">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="{DynamicResource SettingsVideoCustomQp}"
+                                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                                   FontSize="12.5"
+                                                                   VerticalAlignment="Center"/>
+                                                        <TextBlock x:Name="TxtVideoCustomQpVal"
+                                                                   Grid.Column="1"
+                                                                   Foreground="{DynamicResource AccentBrush}"
+                                                                   FontFamily="Consolas"
+                                                                   FontSize="12"
+                                                                   FontWeight="SemiBold"
+                                                                   VerticalAlignment="Center"/>
+                                                    </Grid>
+                                                    <Slider x:Name="SliderVideoCustomQp"
+                                                            Minimum="0" Maximum="40" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                            Style="{StaticResource FluentSliderStyle}"
+                                                            ValueChanged="SliderVideoCustomQp_ValueChanged"/>
+                                                </StackPanel>
+
+                                                <StackPanel x:Name="VideoCustomBitrateRow" Margin="0,0,0,9">
+                                                    <Grid Margin="0,0,0,4">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock x:Name="TxtVideoCustomBitrateLabel"
+                                                                   Text="{DynamicResource SettingsVideoCustomBitrateCap}"
+                                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                                   FontSize="12.5"
+                                                                   VerticalAlignment="Center"/>
+                                                        <TextBlock x:Name="TxtVideoCustomBitrateVal"
+                                                                   Grid.Column="1"
+                                                                   Foreground="{DynamicResource AccentBrush}"
+                                                                   FontFamily="Consolas"
+                                                                   FontSize="12"
+                                                                   FontWeight="SemiBold"
+                                                                   VerticalAlignment="Center"/>
+                                                    </Grid>
+                                                    <Slider x:Name="SliderVideoCustomBitrate"
+                                                            Minimum="0" Maximum="150" TickFrequency="2" IsSnapToTickEnabled="True"
+                                                            Style="{StaticResource FluentSliderStyle}"
+                                                            ValueChanged="SliderVideoCustomBitrate_ValueChanged"/>
+                                                </StackPanel>
+                                            </StackPanel>
+
+                                            <!-- Chroma subsampling (4:2:0 vs 4:4:4) -->
+                                            <Grid Margin="0,0,0,9">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="264"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{DynamicResource SettingsVideoChroma}"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           FontSize="12.5"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,12,0"/>
+                                                <ComboBox x:Name="ComboVideoChroma" Grid.Column="1"
+                                                          Style="{StaticResource FluentComboBoxStyle}"
+                                                          SelectionChanged="SettingsControl_Changed">
+                                                    <ComboBoxItem Content="{DynamicResource VideoChroma420}" Tag="Yuv420"/>
+                                                    <ComboBoxItem Content="{DynamicResource VideoChroma444}" Tag="Yuv444"/>
+                                                </ComboBox>
+                                            </Grid>
+
+                                            <!-- Color range (Full 0-255 vs Limited 16-235) -->
+                                            <Grid Margin="0,0,0,9">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="264"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{DynamicResource SettingsVideoColorRange}"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           FontSize="12.5"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,12,0"/>
+                                                <ComboBox x:Name="ComboVideoColorRange" Grid.Column="1"
+                                                          Style="{StaticResource FluentComboBoxStyle}"
+                                                          SelectionChanged="SettingsControl_Changed">
+                                                    <ComboBoxItem Content="{DynamicResource VideoColorRangeFull}" Tag="Full"/>
+                                                    <ComboBoxItem Content="{DynamicResource VideoColorRangeLimited}" Tag="Limited"/>
+                                                </ComboBox>
+                                            </Grid>
+
+                                            <!-- Keyframe interval (Custom mode) -->
+                                            <Grid x:Name="VideoKeyframeRow" Margin="0,0,0,4" Visibility="Collapsed">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="120"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{DynamicResource SettingsVideoKeyframe}"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           FontSize="12.5"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,12,0"/>
+                                                <ComboBox x:Name="ComboVideoKeyframe" Grid.Column="1"
+                                                          Style="{StaticResource FluentComboBoxStyle}"
+                                                          SelectionChanged="SettingsControl_Changed">
+                                                    <ComboBoxItem Content="1 s" Tag="1"/>
+                                                    <ComboBoxItem Content="2 s" Tag="2"/>
+                                                    <ComboBoxItem Content="3 s" Tag="3"/>
+                                                    <ComboBoxItem Content="5 s" Tag="5"/>
+                                                </ComboBox>
+                                            </Grid>
+
+                                            <TextBlock x:Name="TxtVideoChroma444Hint"
+                                                       Text="{DynamicResource VideoChroma444Hint}"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       FontSize="11.5"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,4,0,0"
+                                                       Visibility="Collapsed"/>
                                         </StackPanel>
-                                        <ComboBox x:Name="ComboVideoQuality" Grid.Column="1" Style="{StaticResource FluentComboBoxStyle}"
-                                                  VerticalAlignment="Center" SelectionChanged="SettingsControl_Changed">
-                                            <ComboBoxItem Content="{DynamicResource VideoQualityLow}" Tag="Low"/>
-                                            <ComboBoxItem Content="{DynamicResource VideoQualityMedium}" Tag="Medium"/>
-                                            <ComboBoxItem Content="{DynamicResource VideoQualityHigh}" Tag="High"/>
-                                            <ComboBoxItem Content="{DynamicResource VideoQualityUltra}" Tag="Ultra"/>
-                                        </ComboBox>
-                                    </Grid>
+                                    </StackPanel>
                                 </Border>
 
                                 <!-- Hardware Video Encoder (GPU NVENC / AMF / QuickSync / CPU) -->
@@ -1785,6 +1962,7 @@
                                             <ComboBoxItem Content="{DynamicResource VideoPresetUltrafast}" Tag="Ultrafast"/>
                                             <ComboBoxItem Content="{DynamicResource VideoPresetVeryfast}" Tag="Veryfast"/>
                                             <ComboBoxItem Content="{DynamicResource VideoPresetFast}" Tag="Fast"/>
+                                            <ComboBoxItem Content="{DynamicResource VideoPresetQuality}" Tag="Quality"/>
                                         </ComboBox>
                                     </Grid>
                                 </Border>

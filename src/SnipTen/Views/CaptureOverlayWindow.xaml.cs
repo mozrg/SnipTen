@@ -751,6 +751,13 @@ public partial class CaptureOverlayWindow : Window
             Math.Clamp(localY, 0, _selectionPhysical.Height));
     }
 
+    private NativeMethods.RECT GetEffectiveWindowBounds(WindowCandidate candidate)
+    {
+        return _videoSelectMode && _settings.VideoExcludeWindowTitleBar
+            ? candidate.EffectiveClientBounds
+            : candidate.Bounds;
+    }
+
     private void UpdateHoveredWindow()
     {
         var pt = GetPhysicalCursorPosition();
@@ -826,7 +833,7 @@ public partial class CaptureOverlayWindow : Window
         }
         else if (_activeMode == CaptureMode.Window && _hoveredWindow != null)
         {
-            var b = _hoveredWindow.Bounds;
+            var b = GetEffectiveWindowBounds(_hoveredWindow);
             var cRect = PhysicalRectToCanvas(b.Left, b.Top, b.Right, b.Bottom);
             cutout = new RectangleGeometry(cRect);
 
@@ -1199,7 +1206,7 @@ public partial class CaptureOverlayWindow : Window
             UpdateHoveredWindow();
             if (_hoveredWindow != null)
             {
-                var b = _hoveredWindow.Bounds;
+                var b = GetEffectiveWindowBounds(_hoveredWindow);
                 if (_videoSelectMode)
                 {
                     if (b.Width >= 32 && b.Height >= 32)
