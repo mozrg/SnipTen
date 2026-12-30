@@ -384,12 +384,12 @@ public static partial class MediaCompressionService
             int audioKbps = !info.HasAudio ? 0 : totalBitrateKbps >= 1800 ? 128 : totalBitrateKbps >= 700 ? 96 : 64;
             int videoKbps = Math.Max(150, (int)Math.Floor(totalBitrateKbps - audioKbps));
 
-            // Smart downscaling + gentle text-preserving micro-denoise when bitrate is tight
+            // Smart downscaling + exact BT.709 color conversion (prevents contrast shift on Full-range sources!)
             string scaleFilter = videoKbps < 650
-                ? "scale='min(854,iw)':-2:flags=lanczos"
+                ? "scale='min(854,iw)':-2:out_color_matrix=bt709:out_range=tv:flags=lanczos+accurate_rnd+full_chroma_int"
                 : videoKbps < 1500
-                    ? "scale='min(1280,iw)':-2:flags=lanczos"
-                    : "scale=trunc(iw/2)*2:trunc(ih/2)*2";
+                    ? "scale='min(1280,iw)':-2:out_color_matrix=bt709:out_range=tv:flags=lanczos+accurate_rnd+full_chroma_int"
+                    : "scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int";
             string vfChain = videoKbps < 2500 ? $"{scaleFilter},hqdn3d=1.2:1.0:3.0:2.5" : scaleFilter;
 
             string? outDir = Path.GetDirectoryName(outputPath);
@@ -476,7 +476,7 @@ public static partial class MediaCompressionService
         {
             VideoHardwareEncoder.Nvenc => allowAdvancedNvenc
                 ? [
-                    "-c:v", "h264_nvenc", "-profile:v", "high", "-preset", "p4", "-tune", "hq", "-multipass", "qres", "-rc", "vbr",
+                    "-c:v", "h264_nvenc", "-profile:v", "high", "-preset", "p6", "-tune", "hq", "-multipass", "qres", "-rc", "vbr",
                     "-b:v", bv, "-maxrate", maxr, "-bufsize", buf,
                     "-bf", "2", "-nonref_p", "1", "-g", "300", "-pix_fmt", "yuv420p"
                 ]
@@ -497,6 +497,7 @@ public static partial class MediaCompressionService
             ],
             _ => [
                 "-c:v", "libx264", "-profile:v", "high", "-preset", "fast",
+                "-x264-params", "chroma-qp-offset=-4:aq-mode=2",
                 "-b:v", bv, "-maxrate", maxr, "-bufsize", buf,
                 "-g", "300", "-pix_fmt", "yuv420p"
             ]
@@ -810,7 +811,20 @@ public static partial class MediaCompressionService
                 {
                     if (keepAudio) a.AddRange(["-map", "[aout]"]);
                     else a.Add("-an");
-                    a.AddRange(VideoRecordingService.BuildVideoCodecArgs(encoder, 18, "veryfast"));
+                    var editProfile = new ResolvedVideoQualityProfile(
+                        VideoRateControlMode.QualityVbr,
+                        Qp: 18,
+                        CpuCrf: 18,
+                        TargetBitrateBps: 8_000_000,
+                        MaxBitrateBps: 0,
+                        MfQuality: 78,
+                        Chroma: VideoChromaFormat.Yuv420,
+                        ColorRange: VideoColorRange.Full,
+                        KeyframeIntervalSeconds: 4,
+                        IsLossless: false,
+                        IsHighFidelity: false,
+                        UseHierarchicalConstQp: true);
+                    a.AddRange(VideoRecordingService.BuildVideoCodecArgs(encoder, editProfile, "veryfast"));
                     if (keepAudio) a.AddRange(["-c:a", "aac", "-b:a", "192k"]);
                     a.AddRange(["-movflags", "+faststart", outputPath]);
                 }

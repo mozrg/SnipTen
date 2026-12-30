@@ -119,7 +119,7 @@ public sealed class VideoRecordingTests
             true, false, true, "C:\\Videos", "Rec",
             Quality: VideoQuality.Ultra, Preset: VideoEncoderPreset.Ultrafast);
         string args1 = VideoRecordingService.BuildGdigrabSegmentArgs(ultraFast, "C:\\tmp\\s1.mp4");
-        Assert.Contains("-crf 14", args1);
+        Assert.Contains("-crf 15", args1);
         Assert.Contains("-preset ultrafast", args1);
 
         var lowFast = new VideoRecordingOptions(
@@ -306,8 +306,9 @@ public sealed class VideoRecordingTests
         string joined = string.Join(" ", args);
 
         Assert.Contains("ddagrab=output_idx=0:framerate=60:draw_mouse=1:offset_x=100:offset_y=50:video_size=1280x720", joined);
-        Assert.Contains("hwdownload,format=bgra,format=yuv420p", joined);
+        Assert.Contains("hwdownload,format=bgra,zscale=matrix=709:range=full,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=full,format=yuv420p", joined);
         Assert.Contains("-crf 18", joined);
+        Assert.Contains("-x264-params chroma-qp-offset=-4:aq-mode=2", joined);
     }
 
     [Fact]
@@ -1276,36 +1277,49 @@ public sealed class VideoRecordingTests
     }
 
     [Fact]
-    public void BuildDdagrabSegmentArgListUsesZeroCopyD3d11VramPipelineForNvencAndAmf()
+    public void BuildDdagrabSegmentArgListUsesZeroCopyForLimitedAndZscaleBt709ForFullRange()
     {
-        var opt = new VideoRecordingOptions(0, 0, 1920, 1080, VideoOutputFormat.Mp4, 60, true, false, true, "C:\\tmp", "Video");
+        // Full color range (default High): bypasses NVENC's BT.601-Limited -rgb_mode and uses floating-point zscale BT.709 Full!
+        var fullOpt = new VideoRecordingOptions(0, 0, 1920, 1080, VideoOutputFormat.Mp4, 60, true, false, true, "C:\\tmp", "Video");
+        var nvFullArgs = VideoRecordingService.BuildDdagrabSegmentArgList(fullOpt, 0, 0, 0, "seg.mp4", VideoHardwareEncoder.Nvenc);
+        string nvFullFilter = nvFullArgs[nvFullArgs.IndexOf("-filter_complex") + 1];
+        Assert.Contains("hwdownload,format=bgra,zscale=matrix=709:range=full,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=full,format=yuv420p", nvFullFilter);
+        Assert.Contains("h264_nvenc", nvFullArgs);
+        Assert.Contains("-tune", nvFullArgs);
+        Assert.Contains("hq", nvFullArgs);
+        Assert.Contains("-multipass", nvFullArgs);
+        Assert.Contains("qres", nvFullArgs);
+        Assert.Contains("-bf", nvFullArgs);
+        Assert.Contains("3", nvFullArgs);
+        Assert.Contains("-b_ref_mode", nvFullArgs);
+        Assert.Contains("middle", nvFullArgs);
+        Assert.Contains("-colorspace", nvFullArgs);
+        Assert.Contains("bt709", nvFullArgs);
+        Assert.Contains("-color_range", nvFullArgs);
+        Assert.Contains("pc", nvFullArgs);
 
-        var nvArgs = VideoRecordingService.BuildDdagrabSegmentArgList(opt, 0, 0, 0, "seg.mp4", VideoHardwareEncoder.Nvenc);
-        string nvFilter = nvArgs[nvArgs.IndexOf("-filter_complex") + 1];
-        Assert.DoesNotContain("hwdownload", nvFilter);
-        Assert.DoesNotContain("-pix_fmt", nvArgs);
-        Assert.Contains("h264_nvenc", nvArgs);
-        Assert.Contains("-rgb_mode", nvArgs);
-        Assert.Contains("yuv420", nvArgs);
-        Assert.Contains("-tune", nvArgs);
-        Assert.Contains("ull", nvArgs);
-        Assert.Contains("-multipass", nvArgs);
-        Assert.Contains("disabled", nvArgs);
-        Assert.Contains("-rc-lookahead", nvArgs);
-        Assert.Contains("-surfaces", nvArgs);
-        Assert.Contains("4", nvArgs);
+        // Limited color range: zero-copy D3D11 VRAM path enabled for NVENC & AMF
+        var limOpt = fullOpt with { Quality = VideoQuality.Custom, CustomQp = 24, ColorRange = VideoColorRange.Limited };
+        var nvLimArgs = VideoRecordingService.BuildDdagrabSegmentArgList(limOpt, 0, 0, 0, "seg.mp4", VideoHardwareEncoder.Nvenc);
+        string nvLimFilter = nvLimArgs[nvLimArgs.IndexOf("-filter_complex") + 1];
+        Assert.DoesNotContain("hwdownload", nvLimFilter);
+        Assert.DoesNotContain("-pix_fmt", nvLimArgs);
+        Assert.Contains("-rgb_mode", nvLimArgs);
+        Assert.Contains("yuv420", nvLimArgs);
 
-        var amfArgs = VideoRecordingService.BuildDdagrabSegmentArgList(opt, 0, 0, 0, "seg.mp4", VideoHardwareEncoder.Amf);
+        var amfArgs = VideoRecordingService.BuildDdagrabSegmentArgList(limOpt, 0, 0, 0, "seg.mp4", VideoHardwareEncoder.Amf);
         string amfFilter = amfArgs[amfArgs.IndexOf("-filter_complex") + 1];
         Assert.DoesNotContain("hwdownload", amfFilter);
         Assert.DoesNotContain("-pix_fmt", amfArgs);
         Assert.Contains("h264_amf", amfArgs);
         Assert.Contains("ultralowlatency", amfArgs);
 
-        var cpuArgs = VideoRecordingService.BuildDdagrabSegmentArgList(opt, 0, 0, 0, "seg.mp4", VideoHardwareEncoder.Cpu);
+        var cpuArgs = VideoRecordingService.BuildDdagrabSegmentArgList(fullOpt, 0, 0, 0, "seg.mp4", VideoHardwareEncoder.Cpu);
         string cpuFilter = cpuArgs[cpuArgs.IndexOf("-filter_complex") + 1];
-        Assert.Contains("hwdownload,format=bgra,format=yuv420p", cpuFilter);
+        Assert.Contains("hwdownload,format=bgra,zscale=matrix=709:range=full,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=full,format=yuv420p", cpuFilter);
         Assert.Contains("libx264", cpuArgs);
+        Assert.Contains("-x264-params", cpuArgs);
+        Assert.Contains("chroma-qp-offset=-4:aq-mode=2", cpuArgs);
     }
 
     [Fact]
@@ -1573,8 +1587,9 @@ public sealed class VideoRecordingTests
 
         // Existing VideoEncoderPreset maps cleanly onto dedicated NVENC presets (no new settings!)
         Assert.Equal(NvEncDirectEncoder.NV_ENC_PRESET_P3_GUID, NvEncDirectEncoder.ComputePresetAndTuning(VideoEncoderPreset.Ultrafast).PresetGuid);
-        Assert.Equal(NvEncDirectEncoder.NV_ENC_PRESET_P4_GUID, NvEncDirectEncoder.ComputePresetAndTuning(VideoEncoderPreset.Veryfast).PresetGuid);
-        Assert.Equal(NvEncDirectEncoder.NV_ENC_PRESET_P5_GUID, NvEncDirectEncoder.ComputePresetAndTuning(VideoEncoderPreset.Fast).PresetGuid);
+        Assert.Equal(NvEncDirectEncoder.NV_ENC_PRESET_P6_GUID, NvEncDirectEncoder.ComputePresetAndTuning(VideoEncoderPreset.Veryfast).PresetGuid);
+        Assert.Equal(NvEncDirectEncoder.NV_ENC_PRESET_P6_GUID, NvEncDirectEncoder.ComputePresetAndTuning(VideoEncoderPreset.Fast).PresetGuid);
+        Assert.Equal(NvEncDirectEncoder.NV_ENC_PRESET_P7_GUID, NvEncDirectEncoder.ComputePresetAndTuning(VideoEncoderPreset.Quality).PresetGuid);
 
         // Direct NVENC respects explicit AMD/QSV/CPU choices and GIF/WebM formats
         var baseOpts = new VideoRecordingOptions(0, 0, 1920, 1080, VideoOutputFormat.Mp4, 60, true, false, true, "C:\\Videos", "Rec");
@@ -1679,7 +1694,7 @@ public sealed class VideoRecordingTests
         Assert.False(pOrig.IsLossless);
         Assert.Equal(VideoChromaFormat.Yuv444, pOrig.Chroma);
         Assert.Equal(VideoColorRange.Full, pOrig.ColorRange);
-        Assert.Equal(2, pOrig.KeyframeIntervalSeconds);
+        Assert.Equal(5, pOrig.KeyframeIntervalSeconds);
 
         // Custom Lossless (QP 0)
         var pLossless = VideoRecordingService.ResolveQualityProfile(
@@ -1708,12 +1723,23 @@ public sealed class VideoRecordingTests
         Assert.Equal(30_000_000u, pVbr.TargetBitrateBps);
         Assert.Equal(45_000_000u, pVbr.MaxBitrateBps);
 
-        // High FPS H.264 levels & Quality preset mapping
+        // High FPS & high-bitrate H.264 levels (prevents NV_ENC_ERR_INVALID_PARAM on 1080p60 > 38 Mbps!) + MultiPass
+        Assert.Equal(42u, NativeDxgiVideoRecorder.ComputeH264Level(1920, 1080, 60, 20_000_000));
+        Assert.Equal(51u, NativeDxgiVideoRecorder.ComputeH264Level(1920, 1080, 60, 50_000_000));
         Assert.Equal(51u, NativeDxgiVideoRecorder.ComputeH264Level(1920, 1080, 120));
         Assert.Equal(52u, NativeDxgiVideoRecorder.ComputeH264Level(2560, 1440, 120));
         Assert.Equal(60u, NativeDxgiVideoRecorder.ComputeH264Level(3840, 2160, 120));
         Assert.Equal(0x24u, NativeDxgiVideoRecorder.VpColorSpaceBt709FullOutput);
-        Assert.Equal(NvEncDirectEncoder.NV_ENC_PRESET_P6_GUID, NvEncDirectEncoder.ComputePresetAndTuning(VideoEncoderPreset.Quality).PresetGuid);
+        Assert.Equal(NvEncDirectEncoder.NV_ENC_PRESET_P6_GUID, NvEncDirectEncoder.ComputePresetAndTuning(VideoEncoderPreset.Veryfast).PresetGuid);
+        Assert.Equal(NvEncDirectEncoder.NV_ENC_PRESET_P7_GUID, NvEncDirectEncoder.ComputePresetAndTuning(VideoEncoderPreset.Quality).PresetGuid);
+        Assert.Equal(0u, NvEncDirectEncoder.ComputeMultiPassMode(VideoEncoderPreset.Ultrafast));
+        Assert.Equal(1u, NvEncDirectEncoder.ComputeMultiPassMode(VideoEncoderPreset.Veryfast));
+        Assert.Equal(1u, NvEncDirectEncoder.ComputeMultiPassMode(VideoEncoderPreset.Fast));
+        Assert.Equal(2u, NvEncDirectEncoder.ComputeMultiPassMode(VideoEncoderPreset.Quality));
+        Assert.True(pOrig.UseHierarchicalConstQp);
+        // DXGI dirty-rect crop intersection helper for Smart VFR static window/region deduplication
+        Assert.False(NativeDxgiVideoRecorder.RectsIntersect(0, 130, 1920, 940, 0, 0, 1920, 120));
+        Assert.True(NativeDxgiVideoRecorder.RectsIntersect(100, 110, 200, 200, 0, 0, 1920, 120));
     }
 
     [Fact]
@@ -1730,10 +1756,15 @@ public sealed class VideoRecordingTests
         string cpuArgs = string.Join(" ", VideoRecordingService.BuildGdigrabSegmentArgList(orig444, "C:\\tmp\\s.mp4", VideoHardwareEncoder.Cpu));
         Assert.Contains("-framerate 120", cpuArgs);
         Assert.Contains("-preset medium", cpuArgs);
-        Assert.Contains("-crf 10", cpuArgs);
+        Assert.Contains("-crf 15", cpuArgs);
         Assert.Contains("-pix_fmt yuv444p", cpuArgs);
         Assert.Contains("-color_range pc", cpuArgs);
-        Assert.Contains("out_range=full", cpuArgs);
+        Assert.Contains("zscale=matrix=709:range=full,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=full", cpuArgs);
+        Assert.Contains("-x264-params chroma-qp-offset=-4:aq-mode=2", cpuArgs);
+
+        string nvOrigArgs = string.Join(" ", VideoRecordingService.BuildGdigrabSegmentArgList(orig444, "C:\\tmp\\s.mp4", VideoHardwareEncoder.Nvenc));
+        Assert.Contains("-rc constqp -init_qpI 15 -init_qpP 17 -init_qpB 21", nvOrigArgs);
+        Assert.Contains("-bf 3 -b_ref_mode middle", nvOrigArgs);
 
         var losslessCustom = orig444 with
         {
@@ -1791,6 +1822,55 @@ public sealed class VideoRecordingTests
             // Verify ISO 14496-15 High 4:4:4 avcC extension bytes: 0xFC|3=0xFF, 0xF8, 0xF8, 0x00
             byte[] expectedExt = [0xFF, 0xF8, 0xF8, 0x00];
             Assert.True(bytes.AsSpan().IndexOf(expectedExt) >= 0, "Expected High 4:4:4 avcC chroma extension bytes");
+        }
+        finally
+        {
+            try { if (File.Exists(tmpMp4)) File.Delete(tmpMp4); } catch { }
+        }
+    }
+
+    [Fact]
+    public void NativeMp4MuxerSupportsVfrWithBFramesStripsFillerNalusAndPreservesExactTotalDuration()
+    {
+        byte[] seqHdr =
+        [
+            0x00, 0x00, 0x00, 0x01, 0x67, 0x64, 0x00, 0x2A, 0xAC, 0xD9, 0x40, 0x78,
+            0x00, 0x00, 0x00, 0x01, 0x68, 0xEE, 0x3C, 0xB0
+        ];
+        string tmpMp4 = Path.Combine(Path.GetTempPath(), $"snipten_vfr_test_{Guid.NewGuid():N}.mp4");
+        try
+        {
+            // Access unit containing an IDR slice + a 64-byte Filler Data NALU (0x0C) that must be stripped
+            byte[] fillerPayload = new byte[64];
+            Array.Fill(fillerPayload, (byte)0xFF);
+            byte[] idrWithFiller = [0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x21, 0xA0, 0x00, 0x00, 0x00, 0x01, 0x0C, .. fillerPayload];
+            byte[] sliceAu = [0x00, 0x00, 0x00, 0x01, 0x41, 0x9A, 0x24, 0x6C];
+
+            // Non-uniform VFR timestamps (e.g. 0s, 0.50s static pause, then 60fps motion with B-frame reorder)
+            // Decode order: I(0.0s), P(0.550s), B(0.517s), B(0.500s), B(0.533s), ending at 1.000s wall-clock!
+            using (var mux = new NativeMp4Muxer(tmpMp4, 1920, 1080, 60, seqHdr, fullColorRange: true))
+            {
+                mux.WriteVideoSampleAnnexB(idrWithFiller, 0, isKeyFrame: true);
+                mux.WriteVideoSampleAnnexB(sliceAu, 5_500_000, isKeyFrame: false);
+                mux.WriteVideoSampleAnnexB(sliceAu, 5_166_667, isKeyFrame: false);
+                mux.WriteVideoSampleAnnexB(sliceAu, 5_000_000, isKeyFrame: false);
+                mux.WriteVideoSampleAnnexB(sliceAu, 5_333_333, isKeyFrame: false);
+                mux.FinalizeFile(totalDuration100Ns: 10_000_000); // Exact 1.000s total duration
+                Assert.Equal(5, mux.VideoSampleCount);
+            }
+
+            byte[] bytes = File.ReadAllBytes(tmpMp4);
+            string ascii = System.Text.Encoding.Latin1.GetString(bytes);
+            Assert.Contains("stts", ascii);
+            Assert.Contains("ctts", ascii);
+            Assert.Contains("elst", ascii);
+            // Filler payload (64x 0xFF) must NOT be present in mdat!
+            Assert.True(bytes.AsSpan().IndexOf(fillerPayload) < 0, "Filler Data NALU (type 12) should be stripped");
+            // Check mvhd movie duration == 1000 ms (at MovieTimescale=1000)
+            int mvhdIdx = bytes.AsSpan().IndexOf("mvhd"u8);
+            Assert.True(mvhdIdx > 0);
+            uint mvhdDurationMs = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(mvhdIdx + 20, 4));
+            Assert.InRange(mvhdDurationMs, 995u, 1005u);
         }
         finally
         {

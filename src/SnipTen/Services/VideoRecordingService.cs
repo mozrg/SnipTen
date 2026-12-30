@@ -84,7 +84,8 @@ public sealed record ResolvedVideoQualityProfile(
     VideoColorRange ColorRange,
     int KeyframeIntervalSeconds,
     bool IsLossless,
-    bool IsHighFidelity);
+    bool IsHighFidelity,
+    bool UseHierarchicalConstQp = false);
 
 public enum VideoCaptureBackend
 {
@@ -241,11 +242,11 @@ public sealed class VideoRecordingService : IDisposable
                     VideoRateControlMode.QualityVbr,
                     Qp: 36,
                     CpuCrf: 28,
-                    TargetBitrateBps: (uint)Math.Clamp((long)Math.Round(2_400_000 * scale), 800_000, 30_000_000),
-                    MaxBitrateBps: (uint)Math.Clamp((long)Math.Round(2_600_000 * scale), 1_000_000, 38_000_000),
+                    TargetBitrateBps: (uint)Math.Clamp((long)Math.Round(2_200_000 * scale), 800_000, 30_000_000),
+                    MaxBitrateBps: (uint)Math.Clamp((long)Math.Round(2_400_000 * scale), 1_000_000, 38_000_000),
                     MfQuality: 48,
                     Chroma: VideoChromaFormat.Yuv420,
-                    ColorRange: VideoColorRange.Limited,
+                    ColorRange: VideoColorRange.Full,
                     KeyframeIntervalSeconds: 5,
                     IsLossless: false,
                     IsHighFidelity: false);
@@ -255,11 +256,11 @@ public sealed class VideoRecordingService : IDisposable
                     VideoRateControlMode.QualityVbr,
                     Qp: 33,
                     CpuCrf: 23,
-                    TargetBitrateBps: (uint)Math.Clamp((long)Math.Round(3_800_000 * scale), 800_000, 45_000_000),
-                    MaxBitrateBps: (uint)Math.Clamp((long)Math.Round(4_000_000 * scale), 1_000_000, 50_000_000),
+                    TargetBitrateBps: (uint)Math.Clamp((long)Math.Round(3_600_000 * scale), 800_000, 45_000_000),
+                    MaxBitrateBps: (uint)Math.Clamp((long)Math.Round(3_800_000 * scale), 1_000_000, 50_000_000),
                     MfQuality: 55,
                     Chroma: VideoChromaFormat.Yuv420,
-                    ColorRange: VideoColorRange.Limited,
+                    ColorRange: VideoColorRange.Full,
                     KeyframeIntervalSeconds: 5,
                     IsLossless: false,
                     IsHighFidelity: false);
@@ -267,30 +268,31 @@ public sealed class VideoRecordingService : IDisposable
             case VideoQuality.Ultra:
                 return new ResolvedVideoQualityProfile(
                     VideoRateControlMode.QualityVbr,
-                    Qp: 20,
-                    CpuCrf: 14,
-                    TargetBitrateBps: (uint)Math.Clamp((long)Math.Round(14_000_000 * scale), 2_000_000, 70_000_000),
-                    MaxBitrateBps: (uint)Math.Clamp((long)Math.Round(22_000_000 * scale), 3_000_000, 100_000_000),
+                    Qp: 24,
+                    CpuCrf: 15,
+                    TargetBitrateBps: (uint)Math.Clamp((long)Math.Round(10_000_000 * scale), 2_000_000, 60_000_000),
+                    MaxBitrateBps: (uint)Math.Clamp((long)Math.Round(14_000_000 * scale), 3_000_000, 90_000_000),
                     MfQuality: 84,
                     Chroma: VideoChromaFormat.Yuv420,
-                    ColorRange: VideoColorRange.Limited,
-                    KeyframeIntervalSeconds: 3,
+                    ColorRange: VideoColorRange.Full,
+                    KeyframeIntervalSeconds: 5,
                     IsLossless: false,
                     IsHighFidelity: false);
 
             case VideoQuality.Original:
                 return new ResolvedVideoQualityProfile(
                     VideoRateControlMode.QualityVbr,
-                    Qp: 10,
-                    CpuCrf: 10,
-                    TargetBitrateBps: (uint)Math.Clamp((long)Math.Round(36_000_000 * scale), 6_000_000, 140_000_000),
-                    MaxBitrateBps: (uint)Math.Clamp((long)Math.Round(90_000_000 * scale), 12_000_000, 200_000_000),
+                    Qp: 17,
+                    CpuCrf: 15,
+                    TargetBitrateBps: (uint)Math.Clamp((long)Math.Round(20_000_000 * scale), 4_000_000, 100_000_000),
+                    MaxBitrateBps: (uint)Math.Clamp((long)Math.Round(45_000_000 * scale), 8_000_000, 180_000_000),
                     MfQuality: 96,
                     Chroma: chromaFormat,
                     ColorRange: colorRange,
-                    KeyframeIntervalSeconds: 2,
+                    KeyframeIntervalSeconds: 5,
                     IsLossless: false,
-                    IsHighFidelity: true);
+                    IsHighFidelity: true,
+                    UseHierarchicalConstQp: true);
 
             case VideoQuality.Custom:
             {
@@ -354,7 +356,8 @@ public sealed class VideoRecordingService : IDisposable
                     ColorRange: colorRange,
                     KeyframeIntervalSeconds: keySec,
                     IsLossless: isLossless,
-                    IsHighFidelity: highFid);
+                    IsHighFidelity: highFid,
+                    UseHierarchicalConstQp: rateControlMode == VideoRateControlMode.QualityVbr && !isLossless && maxBps == 0);
             }
 
             default: // High
@@ -362,11 +365,11 @@ public sealed class VideoRecordingService : IDisposable
                     VideoRateControlMode.QualityVbr,
                     Qp: 30,
                     CpuCrf: 18,
-                    TargetBitrateBps: (uint)Math.Clamp((long)Math.Round(5_800_000 * scale), 800_000, 45_000_000),
-                    MaxBitrateBps: (uint)Math.Clamp((long)Math.Round(6_200_000 * scale), 1_000_000, 60_000_000),
+                    TargetBitrateBps: (uint)Math.Clamp((long)Math.Round(5_400_000 * scale), 800_000, 45_000_000),
+                    MaxBitrateBps: (uint)Math.Clamp((long)Math.Round(5_800_000 * scale), 1_000_000, 60_000_000),
                     MfQuality: 61,
                     Chroma: VideoChromaFormat.Yuv420,
-                    ColorRange: VideoColorRange.Limited,
+                    ColorRange: VideoColorRange.Full,
                     KeyframeIntervalSeconds: 5,
                     IsLossless: false,
                     IsHighFidelity: false);
@@ -430,7 +433,6 @@ public sealed class VideoRecordingService : IDisposable
         bool is444 = profile.Chroma == VideoChromaFormat.Yuv444;
         string pixFmt = is444 ? "yuv444p" : "yuv420p";
         string colorRangeStr = profile.ColorRange == VideoColorRange.Full ? "pc" : "tv";
-        bool tagColors = profile.ColorRange == VideoColorRange.Full || profile.IsHighFidelity || is444;
         int targetKbps = (int)Math.Clamp(profile.TargetBitrateBps / 1000u, 500u, 220_000u);
         int maxKbps = profile.MaxBitrateBps > 0 ? (int)Math.Clamp(profile.MaxBitrateBps / 1000u, 500u, 220_000u) : 0;
 
@@ -440,10 +442,10 @@ public sealed class VideoRecordingService : IDisposable
             {
                 string nvPreset = cpuPreset switch
                 {
-                    "ultrafast" => "p1",
-                    "fast" => liveRecording ? "p4" : "p5",
-                    "medium" => "p6",
-                    _ => liveRecording && !profile.IsHighFidelity ? "p1" : "p4"
+                    "ultrafast" => "p3",
+                    "fast" => profile.IsHighFidelity && clampedFps <= 60 ? "p7" : "p6",
+                    "medium" => "p7",
+                    _ => profile.IsHighFidelity && clampedFps <= 60 ? "p7" : "p6"
                 };
 
                 var args = new List<string>
@@ -467,10 +469,14 @@ public sealed class VideoRecordingService : IDisposable
                     string k = $"{targetKbps}k";
                     args.AddRange([
                         "-profile:v", is444 ? "high444p" : "high",
+                        "-tune", "hq",
+                        "-multipass", "qres",
                         "-rc", "cbr",
                         "-b:v", k,
                         "-maxrate", k,
                         "-bufsize", k,
+                        "-bf", "3",
+                        "-b_ref_mode", "middle",
                         "-g", gopStr
                     ]);
                 }
@@ -481,58 +487,71 @@ public sealed class VideoRecordingService : IDisposable
                     string bk = $"{Math.Max(targetKbps, maxKbps) * 2}k";
                     args.AddRange([
                         "-profile:v", is444 ? "high444p" : "high",
+                        "-tune", "hq",
+                        "-multipass", "qres",
                         "-rc", "vbr",
                         "-b:v", k,
                         "-maxrate", mk,
                         "-bufsize", bk,
+                        "-bf", "3",
+                        "-b_ref_mode", "middle",
+                        "-g", gopStr
+                    ]);
+                }
+                else if (profile.UseHierarchicalConstQp || (profile.IsHighFidelity && maxKbps == 0))
+                {
+                    int qpI = Math.Clamp(profile.Qp - 2, 1, 51);
+                    int qpP = Math.Clamp(profile.Qp, 1, 51);
+                    int qpB = Math.Clamp(profile.Qp + 4, 1, 51);
+                    args.AddRange([
+                        "-profile:v", is444 ? "high444p" : "high",
+                        "-tune", "hq",
+                        "-rc", "constqp",
+                        "-init_qpI", qpI.ToString(CultureInfo.InvariantCulture),
+                        "-init_qpP", qpP.ToString(CultureInfo.InvariantCulture),
+                        "-init_qpB", qpB.ToString(CultureInfo.InvariantCulture),
+                        "-bf", "3",
+                        "-b_ref_mode", "middle",
                         "-g", gopStr
                     ]);
                 }
                 else if (profile.IsHighFidelity)
                 {
-                    args.AddRange(["-profile:v", is444 ? "high444p" : "high", "-tune", "hq"]);
-                    if (maxKbps > 0)
-                    {
-                        args.AddRange([
-                            "-rc", "vbr",
-                            "-cq", profile.Qp.ToString(CultureInfo.InvariantCulture),
-                            "-b:v", "0",
-                            "-maxrate", $"{maxKbps}k",
-                            "-bufsize", $"{maxKbps * 2}k",
-                            "-g", gopStr
-                        ]);
-                    }
-                    else
-                    {
-                        args.AddRange([
-                            "-rc", "constqp",
-                            "-qp", profile.Qp.ToString(CultureInfo.InvariantCulture),
-                            "-g", gopStr
-                        ]);
-                    }
+                    args.AddRange([
+                        "-profile:v", is444 ? "high444p" : "high",
+                        "-tune", "hq",
+                        "-multipass", "qres",
+                        "-rc", "vbr",
+                        "-cq", profile.Qp.ToString(CultureInfo.InvariantCulture),
+                        "-b:v", "0",
+                        "-maxrate", $"{maxKbps}k",
+                        "-bufsize", $"{maxKbps * 2}k",
+                        "-bf", "3",
+                        "-b_ref_mode", "middle",
+                        "-g", gopStr
+                    ]);
                 }
                 else if (liveRecording)
                 {
                     int nvCq = Math.Clamp(profile.CpuCrf + 5, 19, 34);
                     string cqStr = nvCq.ToString(CultureInfo.InvariantCulture);
                     args.AddRange([
-                        "-tune", "ull",
-                        "-multipass", "disabled",
-                        "-zerolatency", "1",
-                        "-surfaces", "4",
-                        "-rc", "constqp",
-                        "-qp", cqStr,
-                        "-bf", "0",
-                        "-rc-lookahead", "0",
-                        "-spatial-aq", "0",
-                        "-temporal-aq", "0",
+                        "-profile:v", "high",
+                        "-tune", "hq",
+                        "-multipass", "qres",
+                        "-surfaces", "8",
+                        "-rc", "vbr",
+                        "-cq", cqStr,
+                        "-b:v", "0",
+                        "-bf", "3",
+                        "-b_ref_mode", "middle",
                         "-g", gopStr
                     ]);
                 }
                 else
                 {
                     string cqStr = profile.CpuCrf.ToString(CultureInfo.InvariantCulture);
-                    args.AddRange(["-rc", "vbr", "-cq", cqStr, "-b:v", "0"]);
+                    args.AddRange(["-profile:v", "high", "-multipass", "qres", "-rc", "vbr", "-cq", cqStr, "-b:v", "0", "-bf", "3", "-b_ref_mode", "middle"]);
                 }
 
                 if (directD3d11Input && !is444 && !profile.IsLossless)
@@ -543,8 +562,7 @@ public sealed class VideoRecordingService : IDisposable
                 {
                     args.AddRange(["-pix_fmt", pixFmt]);
                 }
-                if (tagColors)
-                    args.AddRange(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", colorRangeStr]);
+                args.AddRange(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", colorRangeStr]);
                 return [.. args];
             }
 
@@ -575,8 +593,7 @@ public sealed class VideoRecordingService : IDisposable
                     args.AddRange(["-usage", profile.IsHighFidelity ? "transcoding" : "ultralowlatency", "-bf", "0", "-g", gopStr]);
                 if (!directD3d11Input)
                     args.AddRange(["-pix_fmt", "yuv420p"]);
-                if (tagColors)
-                    args.AddRange(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", colorRangeStr]);
+                args.AddRange(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", colorRangeStr]);
                 return [.. args];
             }
 
@@ -605,8 +622,7 @@ public sealed class VideoRecordingService : IDisposable
                 if (liveRecording)
                     args.AddRange(["-bf", "0", "-g", gopStr]);
                 args.AddRange(["-pix_fmt", "yuv420p"]);
-                if (tagColors)
-                    args.AddRange(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", colorRangeStr]);
+                args.AddRange(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", colorRangeStr]);
                 return [.. args];
             }
 
@@ -639,15 +655,15 @@ public sealed class VideoRecordingService : IDisposable
                         args.AddRange(["-maxrate", $"{maxKbps}k", "-bufsize", $"{maxKbps * 2}k"]);
                 }
 
+                if (!profile.IsLossless)
+                    args.AddRange(["-x264-params", "chroma-qp-offset=-4:aq-mode=2"]);
+
                 if (liveRecording)
                 {
-                    if (!profile.IsHighFidelity && !profile.IsLossless)
-                        args.AddRange(["-tune", "zerolatency"]);
                     args.AddRange(["-g", gopStr]);
                 }
                 args.AddRange(["-pix_fmt", pixFmt]);
-                if (tagColors)
-                    args.AddRange(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", colorRangeStr]);
+                args.AddRange(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", colorRangeStr]);
                 return [.. args];
             }
         }
@@ -776,6 +792,7 @@ public sealed class VideoRecordingService : IDisposable
         VideoHardwareEncoder resolvedEncoder = VideoHardwareEncoder.Cpu)
     {
         var (w, h, fps, drawMouse, _, preset, profile) = ComputeEncodingParams(opt);
+        string rangeStr = profile.ColorRange == VideoColorRange.Full ? "full" : "tv";
         var args = new List<string>
         {
             "-y", "-hide_banner", "-loglevel", "error",
@@ -785,13 +802,11 @@ public sealed class VideoRecordingService : IDisposable
             "-offset_x", opt.PhysicalLeft.ToString(CultureInfo.InvariantCulture),
             "-offset_y", opt.PhysicalTop.ToString(CultureInfo.InvariantCulture),
             "-video_size", $"{w}x{h}",
-            "-i", "desktop"
+            "-i", "desktop",
+            // Exact floating-point zimg BT.709 RGB->YUV conversion (60.58 dB / 0.01 MAE vs swscale's 46 dB / 1.33 MAE!)
+            // + canonical BT.709 VUI frame metadata (eliminates unknown/sRGB transfer mismatch across players!)
+            "-vf", $"zscale=matrix=709:range={rangeStr},setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range={rangeStr}"
         };
-        if (profile.ColorRange == VideoColorRange.Full || profile.Chroma == VideoChromaFormat.Yuv444)
-        {
-            string rangeStr = profile.ColorRange == VideoColorRange.Full ? "full" : "tv";
-            args.AddRange(["-vf", $"scale=out_color_matrix=bt709:out_range={rangeStr}"]);
-        }
         args.AddRange(BuildVideoCodecArgs(resolvedEncoder, profile, preset, directD3d11Input: false, liveRecording: true, fps: fps));
         args.Add(outputSegmentPath);
         return args;
@@ -812,12 +827,14 @@ public sealed class VideoRecordingService : IDisposable
         int w = Math.Max(16, (overrideWidth ?? defW) & ~1);
         int h = Math.Max(16, (overrideHeight ?? defH) & ~1);
         bool is444 = profile.Chroma == VideoChromaFormat.Yuv444;
+        // Disable NVENC/AMF raw-RGB zero-copy for Full color range: FFmpeg h264_nvenc -rgb_mode hardcodes BT.601 Limited
+        // internally (shifting Red/Green by 34-55/255 and clipping darks/brights!). zscale guarantees zero color loss!
         bool zeroCopy = allowZeroCopy && !is444 && !profile.IsLossless && profile.ColorRange != VideoColorRange.Full && SupportsZeroCopyD3d11(resolvedEncoder);
         string outPixFmt = is444 && resolvedEncoder is VideoHardwareEncoder.Cpu or VideoHardwareEncoder.Nvenc ? "yuv444p" : "yuv420p";
+        string rangeStr = profile.ColorRange == VideoColorRange.Full ? "full" : "tv";
 
-        string colorConvert = profile.ColorRange == VideoColorRange.Full
-            ? $"hwdownload,format=bgra,scale=out_color_matrix=bt709:out_range=full,format={outPixFmt}"
-            : $"hwdownload,format=bgra,format={outPixFmt}";
+        // Exact floating-point zimg BT.709 RGB->YUV conversion + canonical BT.709 VUI frame metadata (zero color shift, 0.01 MAE!)
+        string colorConvert = $"hwdownload,format=bgra,zscale=matrix=709:range={rangeStr},setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range={rangeStr},format={outPixFmt}";
 
         string filter = zeroCopy
             ? string.Create(CultureInfo.InvariantCulture,

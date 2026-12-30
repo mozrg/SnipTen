@@ -18,13 +18,14 @@ namespace SnipTen.Services;
 public sealed class NativeMp4Muxer : IDisposable
 {
     private const uint MovieTimescale = 1000;
-    private const uint FrameTickUnit = 1000;
+    private const uint VideoTimescale = 90_000; // Exact integer ticks for 15, 24, 25, 30, 60, 90, 120 FPS + exact VFR
 
     private readonly FileStream _stream;
     private readonly int _width;
     private readonly int _height;
     private readonly uint _fps;
     private readonly uint _videoTimescale;
+    private readonly uint _defaultFrameTicks;
     private readonly byte[] _sps;
     private readonly byte[] _pps;
     private readonly bool _fullColorRange;
@@ -69,7 +70,8 @@ public sealed class NativeMp4Muxer : IDisposable
         _width = width;
         _height = height;
         _fps = (uint)Math.Clamp(fps, 1, 240);
-        _videoTimescale = _fps * FrameTickUnit;
+        _videoTimescale = VideoTimescale;
+        _defaultFrameTicks = Math.Max(1u, _videoTimescale / _fps);
         _fullColorRange = fullColorRange;
         _chromaFormatIdc = chromaFormatIdc is 1 or 2 or 3 ? chromaFormatIdc : (byte)1;
 
@@ -138,8 +140,8 @@ public sealed class NativeMp4Muxer : IDisposable
             if (naluLen > 0)
             {
                 int nalType = annexBData[startCodeEnd] & 0x1F;
-                // Skip AUD (9) and redundant inline SPS (7) / PPS (8) since avcC carries canonical SPS/PPS
-                if (nalType is not (7 or 8 or 9))
+                // Skip AUD (9), Filler Data (12), and redundant inline SPS (7) / PPS (8) since avcC carries canonical SPS/PPS
+                if (nalType is not (7 or 8 or 9 or 12))
                 {
                     if (nalType == 5) isKeyFrame = true;
                     BinaryPrimitives.WriteUInt32BigEndian(lenPrefix, (uint)naluLen);
@@ -169,7 +171,7 @@ public sealed class NativeMp4Muxer : IDisposable
         _audioSamples.Add(new AudioSampleMeta(sampleOffset, (uint)rawAacFrame.Length, durationSamples));
     }
 
-    public void FinalizeFile()
+    public void FinalizeFile(long? totalDuration100Ns = null)
     {
         if (_disposed || _finalized) return;
         _finalized = true;
@@ -200,45 +202,85 @@ public sealed class NativeMp4Muxer : IDisposable
 
         // Write moov atom at end of mdat
         _stream.Position = mdatEnd;
-        byte[] moovBytes = BuildMoovAtom();
+        byte[] moovBytes = BuildMoovAtom(totalDuration100Ns);
         _stream.Write(moovBytes);
         _stream.Flush(flushToDisk: false);
     }
 
-    private byte[] BuildMoovAtom()
+    private byte[] BuildMoovAtom(long? totalDuration100Ns)
     {
-        // Convert each video sample's PTS (100ns units) into exact media ticks (fps * 1000) and compute ctts
+        // Convert each video sample's PTS (100ns units) into exact 90 kHz media ticks and compute exact
+        // VFR-capable monotonic DTS (stts) + non-negative unsigned ctts (v0) + compensating edts/elst!
         int vCount = _videoSamples.Count;
         long[] ptsTicks = new long[vCount];
-        long minCttsDelta = 0;
-        bool hasNonZeroCtts = false;
-
-        for (int i = 0; i < vCount; i++)
-        {
-            long p = (long)Math.Round(_videoSamples[i].Pts100Ns * (double)_videoTimescale / 10_000_000.0);
-            ptsTicks[i] = p;
-            long dts = i * (long)FrameTickUnit;
-            long delta = p - dts;
-            if (delta < minCttsDelta) minCttsDelta = delta;
-            if (delta != 0) hasNonZeroCtts = true;
-        }
-
-        // Shift PTS by -minCttsDelta so ALL ctts v0 offsets are strictly non-negative uint32,
-        // and compensate with an edts/elst media_time = shift so playback starts at exact t = 0.000s!
-        long ptsShiftTicks = minCttsDelta < 0 ? -minCttsDelta : 0;
+        long[] sortedPts = new long[vCount];
+        uint[] sttsDurations = new uint[vCount];
         uint[]? cttsOffsets = null;
-        if (hasNonZeroCtts)
+        long ptsShiftTicks = 0;
+        ulong videoDurationMedia = 0;
+
+        if (vCount > 0)
         {
-            cttsOffsets = new uint[vCount];
             for (int i = 0; i < vCount; i++)
             {
-                long dts = i * (long)FrameTickUnit;
-                long off = (ptsTicks[i] + ptsShiftTicks) - dts;
-                cttsOffsets[i] = (uint)Math.Max(0, off);
+                long p = (long)Math.Round(_videoSamples[i].Pts100Ns * (double)_videoTimescale / 10_000_000.0);
+                ptsTicks[i] = p;
+                sortedPts[i] = p;
             }
+
+            Array.Sort(sortedPts);
+            // Guarantee strictly monotonic decode timeline even if two timestamps rounded identically
+            for (int i = 1; i < vCount; i++)
+            {
+                if (sortedPts[i] <= sortedPts[i - 1])
+                    sortedPts[i] = sortedPts[i - 1] + 1;
+            }
+
+            long baseOrigin = sortedPts[0];
+            long minCttsDelta = 0;
+            bool hasNonZeroCtts = false;
+            for (int i = 0; i < vCount; i++)
+            {
+                long dts = sortedPts[i] - baseOrigin;
+                long ptsRel = ptsTicks[i] - baseOrigin;
+                long delta = ptsRel - dts;
+                if (delta < minCttsDelta) minCttsDelta = delta;
+                if (delta != 0) hasNonZeroCtts = true;
+            }
+
+            // Shift PTS by -minCttsDelta so ALL ctts v0 offsets are strictly non-negative uint32,
+            // and compensate with edts/elst media_time = shift so playback starts at exact t = 0.000s!
+            ptsShiftTicks = minCttsDelta < 0 ? -minCttsDelta : 0;
+            if (hasNonZeroCtts)
+            {
+                cttsOffsets = new uint[vCount];
+                for (int i = 0; i < vCount; i++)
+                {
+                    long dts = sortedPts[i] - baseOrigin;
+                    long ptsRel = ptsTicks[i] - baseOrigin;
+                    long off = (ptsRel + ptsShiftTicks) - dts;
+                    cttsOffsets[i] = (uint)Math.Max(0, off);
+                }
+            }
+
+            for (int i = 0; i < vCount - 1; i++)
+            {
+                uint dur = (uint)Math.Clamp(sortedPts[i + 1] - sortedPts[i], 1L, uint.MaxValue);
+                sttsDurations[i] = dur;
+                videoDurationMedia += dur;
+            }
+
+            long lastEndTicks = totalDuration100Ns.HasValue
+                ? (long)Math.Round(totalDuration100Ns.Value * (double)_videoTimescale / 10_000_000.0)
+                : sortedPts[vCount - 1] + _defaultFrameTicks;
+            uint lastDur = (uint)Math.Clamp(
+                Math.Max(_defaultFrameTicks, lastEndTicks - sortedPts[vCount - 1]),
+                1L,
+                uint.MaxValue);
+            sttsDurations[vCount - 1] = lastDur;
+            videoDurationMedia += lastDur;
         }
 
-        ulong videoDurationMedia = (ulong)vCount * FrameTickUnit;
         uint videoDurationMovie = vCount > 0
             ? (uint)Math.Max(1, Math.Round(videoDurationMedia * (double)MovieTimescale / _videoTimescale))
             : 0;
@@ -259,7 +301,7 @@ public sealed class NativeMp4Muxer : IDisposable
         var moov = new BoxBuilder("moov");
         moov.WriteBox(BuildMvhd(movieDuration, includeAudio ? 3u : 2u));
         if (vCount > 0)
-            moov.WriteBox(BuildVideoTrak(videoDurationMovie, videoDurationMedia, ptsShiftTicks, cttsOffsets));
+            moov.WriteBox(BuildVideoTrak(videoDurationMovie, videoDurationMedia, ptsShiftTicks, sttsDurations, cttsOffsets));
         if (includeAudio)
             moov.WriteBox(BuildAudioTrak(audioDurationMovie, audioDurationMedia));
         return moov.ToArray();
@@ -294,7 +336,7 @@ public sealed class NativeMp4Muxer : IDisposable
         return b.ToArray();
     }
 
-    private byte[] BuildVideoTrak(uint durationMovieMs, ulong durationMediaTicks, long ptsShiftTicks, uint[]? cttsOffsets)
+    private byte[] BuildVideoTrak(uint durationMovieMs, ulong durationMediaTicks, long ptsShiftTicks, uint[] sttsDurations, uint[]? cttsOffsets)
     {
         var trak = new BoxBuilder("trak");
 
@@ -365,12 +407,25 @@ public sealed class NativeMp4Muxer : IDisposable
         var stbl = new BoxBuilder("stbl");
         stbl.WriteBox(BuildVideoStsd());
 
-        // stts: constant frame duration = FrameTickUnit (1000 ticks @ fps*1000 timescale)
+        // stts: run-length encoded exact sample durations (1 entry on CFR, compact exact entries on VFR!)
+        var sttsRuns = new List<(uint Count, uint Dur)>(Math.Min(sttsDurations.Length, 256));
+        uint curSttsDur = sttsDurations[0];
+        uint curSttsCnt = 1;
+        for (int i = 1; i < sttsDurations.Length; i++)
+        {
+            if (sttsDurations[i] == curSttsDur) curSttsCnt++;
+            else { sttsRuns.Add((curSttsCnt, curSttsDur)); curSttsDur = sttsDurations[i]; curSttsCnt = 1; }
+        }
+        sttsRuns.Add((curSttsCnt, curSttsDur));
+
         var stts = new BoxBuilder("stts");
         stts.WriteUInt32(0);
-        stts.WriteUInt32(1);
-        stts.WriteUInt32((uint)_videoSamples.Count);
-        stts.WriteUInt32(FrameTickUnit);
+        stts.WriteUInt32((uint)sttsRuns.Count);
+        foreach (var (cnt, dur) in sttsRuns)
+        {
+            stts.WriteUInt32(cnt);
+            stts.WriteUInt32(dur);
+        }
         stbl.WriteBox(stts.ToArray());
 
         // stss: sync (keyframe) samples

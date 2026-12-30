@@ -126,6 +126,12 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
     private struct RECT { public int Left, Top, Right, Bottom; }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DXGI_OUTDUPL_MOVE_RECT { public POINT SourcePoint; public RECT DestinationRect; }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct D3D11_BOX { public uint left, top, front, right, bottom, back; }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -274,9 +280,9 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
         _options = options;
         _outputPath = outputPath;
         if (options.RecordSystemAudio)
-            _sysRing = new PcmRingBuffer(AudioSampleRate * 2); // 1 second stereo capacity
+            _sysRing = new PcmRingBuffer(AudioSampleRate * 6); // 3-second stereo capacity (safe across 1s VFR pauses)
         if (options.RecordMicrophone)
-            _micRing = new PcmRingBuffer(AudioSampleRate * 2);
+            _micRing = new PcmRingBuffer(AudioSampleRate * 6);
     }
 
     /// <summary>
@@ -319,13 +325,21 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
         _ => 61 // High: optimal compression-to-sharpness knee (~3.5x smaller files with crisp UI text & true BT.709 colors)
     };
 
-    public static uint ComputeH264Level(int width, int height, int fps)
+    public static uint ComputeH264Level(int width, int height, int fps, uint maxBitrateBps = 0)
     {
         long macroblocksPerSec = ((width + 15L) / 16L) * ((height + 15L) / 16L) * Math.Clamp(fps, 10, 120);
-        if (macroblocksPerSec <= 522_240) return 42; // Up to 1080p60 (Level 4.2)
-        if (macroblocksPerSec <= 983_040) return 51; // Up to 1440p60 / 1080p120 / 4K30 (Level 5.1)
-        if (macroblocksPerSec <= 2_073_600) return 52; // Up to 4K60 / 1440p120 (Level 5.2)
-        return 60; // 4K120+ (Level 6.0)
+        uint level;
+        if (macroblocksPerSec <= 522_240) level = 42;       // Up to 1080p60 (Level 4.2, High max 62.5 Mbps / 78.1 Mbps CPB)
+        else if (macroblocksPerSec <= 983_040) level = 51;  // Up to 1440p60 / 1080p120 / 4K30 (Level 5.1)
+        else if (macroblocksPerSec <= 2_073_600) level = 52;// Up to 4K60 / 1440p120 (Level 5.2)
+        else level = 60;                                    // 4K120+ (Level 6.0)
+
+        // Ensure H.264 High Profile CPB/MaxBR limits never reject high-bitrate 1080p60/1440p recordings (NV_ENC_ERR_INVALID_PARAM!)
+        if (maxBitrateBps > 38_000_000 && level < 51)
+            level = 51;
+        if (maxBitrateBps > 150_000_000 && level < 52)
+            level = 52;
+        return level;
     }
 
     // D3D11_VIDEO_PROCESSOR_COLOR_SPACE bitfield:
@@ -701,10 +715,15 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                 InputWidth = (uint)monW, InputHeight = (uint)monH,
                 OutputFrameRateNum = fps, OutputFrameRateDen = 1,
                 OutputWidth = (uint)cropW, OutputHeight = (uint)cropH,
-                Usage = 0 // D3D11_VIDEO_USAGE_PLAYBACK_NORMAL: crisp full-tap chroma/composite on fixed-function VP (~0.24 ms)
+                Usage = 2 // D3D11_VIDEO_USAGE_OPTIMAL_QUALITY: highest-precision GPU multi-tap chroma filter!
             };
             hr = ((delegate* unmanaged[Stdcall]<IntPtr, D3D11_VIDEO_PROCESSOR_CONTENT_DESC*, out IntPtr, int>)Vt(vidDev, 10))(vidDev, &vpContent, out vpEnum);
-            if (hr < 0) { initErr = $"CreateVideoProcessorEnumerator failed (0x{hr:X8})"; return; }
+            if (hr < 0)
+            {
+                vpContent.Usage = 0; // Fallback to D3D11_VIDEO_USAGE_PLAYBACK_NORMAL on older drivers
+                hr = ((delegate* unmanaged[Stdcall]<IntPtr, D3D11_VIDEO_PROCESSOR_CONTENT_DESC*, out IntPtr, int>)Vt(vidDev, 10))(vidDev, &vpContent, out vpEnum);
+                if (hr < 0) { initErr = $"CreateVideoProcessorEnumerator failed (0x{hr:X8})"; return; }
+            }
 
             D3D11_VIDEO_PROCESSOR_CAPS vpCaps;
             ((delegate* unmanaged[Stdcall]<IntPtr, D3D11_VIDEO_PROCESSOR_CAPS*, int>)Vt(vpEnum, 9))(vpEnum, &vpCaps);
@@ -903,15 +922,18 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
             bool cursorVisible = false;
             byte[] cursorShapeRaw = new byte[64 * 64 * 4];
             uint[] cursorBgraScratch = new uint[64 * 64];
+            byte[] dxgiMetaScratch = new byte[4096];
 
             for (int tries = 0; tries < 15; tries++)
             {
                 if (TryAcquireDesktopFrame(
                         ref dupl, output1, d3dDev, d3dCtx, vidDev, vpEnum, bgraDesktop,
+                        localX, localY, cropW, cropH, forceFullCopy: true,
                         canUseCursorStream, ref cursorTex, ref cursorView, ref cursorW, ref cursorH,
                         ref cursorX, ref cursorY, ref cursorVisible, ref cursorShapeRaw, ref cursorBgraScratch,
+                        ref dxgiMetaScratch,
                         initialWaitMs: 8,
-                        out _))
+                        out _, out _))
                     break;
             }
 
@@ -920,21 +942,29 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
             initReady.Set();
 
             // 6. Main exact-paced capture + hardware composite + NVENC/AMF/QSV encode loop!
-            long frameDuration100Ns = 10_000_000L / fps;
             double frameIntervalMs = 1000.0 / fps;
             long videoFramesWritten = 0;
+            long encodedVideoFrames = 0;
+            long lastEncodedFrameTick = -1;
             long audioFramesWritten = 0;
             long lastDuplRecoveryTick = 0;
             double clockOffsetMs = 0.0;
             double lastCaptureMs = -frameIntervalMs;
             double minCaptureGapMs = frameIntervalMs * 0.62;
+            long finalWallClockDuration100Ns = 0;
+
+            // Smart VFR static-frame deduplication on Direct NVENC + QualityVbr (including Original & Lossless!):
+            // When DXGI dirty/move rects report zero pixel/cursor/keystroke change inside our capture rect,
+            // skip encoding identical duplicates (up to 1.0s heartbeat) -> 5-50x smaller static/reading clips with ZERO pixel/color loss!
+            bool useSmartVfr = directNvEnc != null && nativeMuxer != null && qualityProfile.RateControl == VideoRateControlMode.QualityVbr;
+            long maxStaticSkipTicks = Math.Max(1L, (long)fps); // 1.0s max gap between encoded frames (3s audio ring = 3x safety margin)
 
             int renderedKeyVersion = -1;
             int renderedPillW = 0, renderedPillH = 0;
             RECT keyDstRect = default;
             byte[] keyUploadBuf = new byte[KeyTextureMaxWidth * KeyTextureMaxHeight * 4];
 
-            // Static-frame VideoProcessorBlt skip tracking (used on MF SinkWriter path)
+            // Static-frame skip tracking
             bool hasCompositedFrame = false;
             int lastCompositedSlot = 0;
             int lastCursorX = int.MinValue, lastCursorY = int.MinValue;
@@ -956,7 +986,7 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
             uint capturedFps = fps;
 
             // Dedicated async MP4 Muxer + AAC writer thread for Direct NVENC (NativeMp4Muxer + MfAacEncoder)
-            // so disk flushes, Defender I/O hooks, and AAC encoding can NEVER stall the 60 FPS GPU capture thread!
+            // so disk flushes, Defender I/O hooks, and AAC encoding can NEVER stall the 60/120 FPS GPU capture thread!
             if (directNvEnc != null && nativeMuxer != null)
             {
                 muxQueue = new BlockingCollection<MuxVideoPacket>(boundedCapacity: Math.Max(180, (int)fps * 2));
@@ -967,6 +997,7 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                 {
                     long muxAudioFrames = 0;
                     long muxVideoCount = 0;
+                    long maxPtsSeen100Ns = 0;
                     try
                     {
                         foreach (var pkt in localMuxQueue.GetConsumingEnumerable())
@@ -974,6 +1005,8 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                             try
                             {
                                 localMuxer.WriteVideoSampleAnnexB(pkt.Buffer.AsSpan(0, pkt.Length), pkt.Pts100Ns, pkt.IsKeyFrame);
+                                long endOfPkt = pkt.Pts100Ns + pkt.Duration100Ns;
+                                if (endOfPkt > maxPtsSeen100Ns) maxPtsSeen100Ns = endOfPkt;
                             }
                             finally
                             {
@@ -987,7 +1020,7 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                                     localMuxer, localAac,
                                     capturedSysStarted, capturedMicStarted,
                                     sysChunk, micChunk, mixChunk,
-                                    muxVideoCount, capturedFps,
+                                    maxPtsSeen100Ns,
                                     flushing: false,
                                     ref muxAudioFrames);
                             }
@@ -995,19 +1028,20 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
 
                         if (!_cancelRequested && muxVideoCount > 0)
                         {
+                            long finalDur100 = Math.Max(maxPtsSeen100Ns, Volatile.Read(ref finalWallClockDuration100Ns));
                             if (capturedHasAudio && localAac != null)
                             {
                                 PumpNativeAacAudioChunks(
                                     localMuxer, localAac,
                                     capturedSysStarted, capturedMicStarted,
                                     sysChunk, micChunk, mixChunk,
-                                    muxVideoCount, capturedFps,
+                                    finalDur100,
                                     flushing: true,
                                     ref muxAudioFrames);
                                 localAac.Flush(aacFrame => localMuxer.WriteAudioSample(aacFrame, 1024));
                             }
 
-                            localMuxer.FinalizeFile();
+                            localMuxer.FinalizeFile(finalDur100);
                         }
                     }
                     catch (Exception mex)
@@ -1089,6 +1123,7 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                     ? (fps > 75 ? 1u : 2u)
                     : 0u;
                 bool frameUpdated = false;
+                bool cursorShapeChanged = false;
                 if (dupl == IntPtr.Zero)
                 {
                     long tickNow = Environment.TickCount64;
@@ -1102,9 +1137,12 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                 {
                     frameUpdated = TryAcquireDesktopFrame(
                         ref dupl, output1, d3dDev, d3dCtx, vidDev, vpEnum, bgraDesktop,
+                        localX, localY, cropW, cropH, forceFullCopy: !hasCompositedFrame,
                         canUseCursorStream, ref cursorTex, ref cursorView, ref cursorW, ref cursorH,
                         ref cursorX, ref cursorY, ref cursorVisible, ref cursorShapeRaw, ref cursorBgraScratch,
+                        ref dxgiMetaScratch,
                         initialWaitMs: microWaitMs,
+                        out cursorShapeChanged,
                         out bool lost);
                     if (lost)
                         lastDuplRecoveryTick = Environment.TickCount64;
@@ -1129,13 +1167,34 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                         : 0f;
                 }
 
-                bool cursorChanged = canUseCursorStream && (cursorVisible != lastCursorVis || (cursorVisible && (cursorX != lastCursorX || cursorY != lastCursorY)));
+                bool curInCropNow = canUseCursorStream && cursorVisible && cursorW > 0 && cursorH > 0
+                    && RectsIntersect(cursorX, cursorY, cursorX + cursorW, cursorY + cursorH, localX, localY, localX + cropW, localY + cropH);
+                bool curInCropPrev = canUseCursorStream && lastCursorVis && cursorW > 0 && cursorH > 0
+                    && RectsIntersect(lastCursorX, lastCursorY, lastCursorX + cursorW, lastCursorY + cursorH, localX, localY, localX + cropW, localY + cropH);
+                bool cursorChanged = canUseCursorStream && (curInCropNow || curInCropPrev)
+                    && (cursorVisible != lastCursorVis || cursorShapeChanged || (cursorVisible && (cursorX != lastCursorX || cursorY != lastCursorY)));
                 bool keyChanged = MathF.Abs(keyAlpha - lastKeyAlpha) > 0.005f || (keyAlpha > 0.01f && kVer != lastKeyVerDrawn);
-                // On Direct NVENC with 3-frame GPU overlap, always composite into the fresh unmapped ring slot (~0.24 ms
-                // fixed-function VP) so we NEVER read a previous NV12 slot that may still be mapped by NVENC!
-                bool needsComposite = directNvEnc != null || !hasCompositedFrame || frameUpdated || cursorChanged || keyChanged;
+                bool contentChanged = !hasCompositedFrame || frameUpdated || cursorChanged || keyChanged;
 
-                int slot = (int)(videoFramesWritten % nv12Pool.Length);
+                // Exact rational 100ns timestamp (zero 1-tick drift even over multi-hour 60/120fps recordings!)
+                long videoPts100Ns = (videoFramesWritten * 10_000_000L) / fps;
+                long nextPts100Ns = ((videoFramesWritten + 1) * 10_000_000L) / fps;
+                long thisFrameDur100Ns = Math.Max(1L, nextPts100Ns - videoPts100Ns);
+
+                // Smart VFR dedup: when nothing changed inside the captured region, skip redundant encode (1.0s heartbeat)!
+                if (useSmartVfr && !contentChanged && lastEncodedFrameTick >= 0 &&
+                    (videoFramesWritten - lastEncodedFrameTick) < maxStaticSkipTicks)
+                {
+                    videoFramesWritten++;
+                    Volatile.Write(ref finalWallClockDuration100Ns, nextPts100Ns);
+                    continue;
+                }
+
+                // On Direct NVENC with 3-frame GPU overlap, always composite into the fresh unmapped ring slot (~0.24 ms
+                // fixed-function VP) so we NEVER read a previous NV12/ARGB slot that may still be mapped by NVENC!
+                bool needsComposite = directNvEnc != null || contentChanged;
+
+                int slot = (int)((directNvEnc != null ? encodedVideoFrames : videoFramesWritten) % nv12Pool.Length);
                 if (needsComposite)
                 {
                     // Pack ONLY active non-null streams densely into vpStreams[0..streamCount-1].
@@ -1189,14 +1248,33 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                         }
                     }
 
-                    // Single-pass fixed-function GPU composite + BT.709 NV12 conversion
-                    hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, uint, uint, D3D11_VIDEO_PROCESSOR_STREAM*, int>)Vt(vidCtx, 53))(
-                        vidCtx, vp, nv12OutViews[slot], (uint)videoFramesWritten, streamCount, vpStreams);
-                    if (hr < 0)
+                    // For 4:4:4 ARGB without active overlay substreams, CopySubresourceRegion (slot 46) copies
+                    // bit-exact desktop BGRA pixels directly into NVENC VRAM with zero filtering or rounding!
+                    if (useArgbPool && streamCount == 1)
                     {
-                        _hasFatalError = true;
-                        _fatalErrorMessage = $"VideoProcessorBlt failed (0x{hr:X8})";
-                        break;
+                        var cropBox = new D3D11_BOX
+                        {
+                            left = (uint)localX,
+                            top = (uint)localY,
+                            front = 0,
+                            right = (uint)(localX + cropW),
+                            bottom = (uint)(localY + cropH),
+                            back = 1
+                        };
+                        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, uint, uint, uint, IntPtr, uint, D3D11_BOX*, void>)Vt(d3dCtx, 46))(
+                            d3dCtx, nv12Pool[slot], 0, 0, 0, 0, bgraDesktop, 0, &cropBox);
+                    }
+                    else
+                    {
+                        // Single-pass fixed-function GPU composite + BT.709 NV12/ARGB conversion
+                        hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, uint, uint, D3D11_VIDEO_PROCESSOR_STREAM*, int>)Vt(vidCtx, 53))(
+                            vidCtx, vp, nv12OutViews[slot], (uint)encodedVideoFrames, streamCount, vpStreams);
+                        if (hr < 0)
+                        {
+                            _hasFatalError = true;
+                            _fatalErrorMessage = $"VideoProcessorBlt failed (0x{hr:X8})";
+                            break;
+                        }
                     }
 
                     hasCompositedFrame = true;
@@ -1213,22 +1291,22 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                     slot = lastCompositedSlot;
                 }
 
-                // Flush D3D11 commands immediately so GPU scheduler dispatches NV12 blit with minimum jitter
+                // Flush D3D11 commands immediately so GPU scheduler dispatches NV12/ARGB blit with minimum jitter
                 ((delegate* unmanaged[Stdcall]<IntPtr, void>)Vt(d3dCtx, 111))(d3dCtx);
 
-                long videoPts100Ns = videoFramesWritten * frameDuration100Ns;
                 if (directNvEnc != null)
                 {
-                    if (!directNvEnc.EncodeFrame(slot, videoPts100Ns, frameDuration100Ns, onDirectPacket, out int nvSt))
+                    if (!directNvEnc.EncodeFrame(slot, videoPts100Ns, thisFrameDur100Ns, onDirectPacket, out int nvSt))
                     {
                         _hasFatalError = true;
                         _fatalErrorMessage = $"NvEncEncodePicture failed ({nvSt})";
                         break;
                     }
+                    lastEncodedFrameTick = videoFramesWritten;
                 }
                 else
                 {
-                    if (!WriteVideoSample(sinkWriter, videoStreamIdx, nv12Pool[slot], videoPts100Ns, frameDuration100Ns, out hr))
+                    if (!WriteVideoSample(sinkWriter, videoStreamIdx, nv12Pool[slot], videoPts100Ns, thisFrameDur100Ns, out hr))
                     {
                         _hasFatalError = true;
                         _fatalErrorMessage = $"WriteSample(video) failed (0x{hr:X8})";
@@ -1236,8 +1314,10 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
                     }
                 }
 
+                encodedVideoFrames++;
                 videoFramesWritten++;
-                TotalVideoFramesWritten = videoFramesWritten;
+                Volatile.Write(ref finalWallClockDuration100Ns, nextPts100Ns);
+                TotalVideoFramesWritten = encodedVideoFrames;
 
                 // On MF SinkWriter path (no separate muxer thread), pump audio synchronously here
                 if (muxQueue == null && hasAudioStream)
@@ -1441,7 +1521,7 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
             SetUInt64(outType, MF_MT_FRAME_RATE, ((ulong)fps << 32) | 1UL);
             SetUInt64(outType, MF_MT_PIXEL_ASPECT_RATIO, (1UL << 32) | 1UL);
             SetUInt32(outType, MF_MT_MPEG2_PROFILE, 100); // H.264 High Profile
-            SetUInt32(outType, MF_MT_MPEG2_LEVEL, ComputeH264Level((int)width, (int)height, (int)fps));
+            SetUInt32(outType, MF_MT_MPEG2_LEVEL, ComputeH264Level((int)width, (int)height, (int)fps, maxBitrate));
             // Complete BT.709 VUI color signaling for exact screen colors
             SetUInt32(outType, MF_MT_YUV_MATRIX, 1);            // MFVideoTransferMatrix_BT709
             SetUInt32(outType, MF_MT_VIDEO_PRIMARIES, 2);       // MFVideoPrimaries_BT709
@@ -1593,12 +1673,11 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
         short[] sysChunk,
         short[] micChunk,
         short[] mixChunk,
-        long videoFramesWritten,
-        uint fps,
+        long elapsedVideo100Ns,
         bool flushing,
         ref long audioFramesWritten)
     {
-        long targetAudioFrames = (long)((videoFramesWritten * (double)AudioSampleRate) / fps);
+        long targetAudioFrames = (long)((elapsedVideo100Ns * (double)AudioSampleRate) / 10_000_000.0);
         int chunkSamples = AudioChunkFrames * 2;
         while (audioFramesWritten + AudioChunkFrames <= targetAudioFrames)
         {
@@ -1813,6 +1892,60 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
         return false;
     }
 
+    internal static bool RectsIntersect(int aL, int aT, int aR, int aB, int bL, int bT, int bR, int bB) =>
+        aL < bR && aR > bL && aT < bB && aB > bT;
+
+    private static bool FrameMetadataIntersectsCrop(
+        IntPtr dupl,
+        uint totalMetadataBytes,
+        int cropL, int cropT, int cropR, int cropB,
+        ref byte[] metaScratch)
+    {
+        if (totalMetadataBytes == 0)
+            return true; // Full-frame present / no dirty-rect metadata -> assume region changed
+
+        if (metaScratch.Length < (int)totalMetadataBytes)
+            metaScratch = new byte[Math.Max((int)totalMetadataBytes, metaScratch.Length * 2)];
+
+        fixed (byte* pMeta = metaScratch)
+        {
+            // 1. Check DXGI move rects (IDXGIOutputDuplication::GetFrameMoveRects = slot 10)
+            uint moveBytesReq = 0;
+            int hrMove = ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr, out uint, int>)Vt(dupl, 10))(
+                dupl, (uint)metaScratch.Length, (IntPtr)pMeta, out moveBytesReq);
+            if (hrMove < 0)
+                return true;
+
+            int moveCount = (int)(moveBytesReq / (uint)sizeof(DXGI_OUTDUPL_MOVE_RECT));
+            DXGI_OUTDUPL_MOVE_RECT* pMoves = (DXGI_OUTDUPL_MOVE_RECT*)pMeta;
+            for (int i = 0; i < moveCount; i++)
+            {
+                RECT dst = pMoves[i].DestinationRect;
+                if (RectsIntersect(dst.Left, dst.Top, dst.Right, dst.Bottom, cropL, cropT, cropR, cropB))
+                    return true;
+            }
+
+            // 2. Check DXGI dirty rects (IDXGIOutputDuplication::GetFrameDirtyRects = slot 9)
+            uint dirtyBytesReq = 0;
+            int hrDirty = ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr, out uint, int>)Vt(dupl, 9))(
+                dupl, (uint)metaScratch.Length, (IntPtr)pMeta, out dirtyBytesReq);
+            if (hrDirty < 0)
+                return true;
+
+            int dirtyCount = (int)(dirtyBytesReq / (uint)sizeof(RECT));
+            RECT* pDirty = (RECT*)pMeta;
+            for (int i = 0; i < dirtyCount; i++)
+            {
+                RECT r = pDirty[i];
+                if (RectsIntersect(r.Left, r.Top, r.Right, r.Bottom, cropL, cropT, cropR, cropB))
+                    return true;
+            }
+
+            // Zero dirty rects & zero move rects intersected our captured window/region -> 100% unchanged!
+            return false;
+        }
+    }
+
     private static bool TryAcquireDesktopFrame(
         ref IntPtr dupl,
         IntPtr output1,
@@ -1821,6 +1954,8 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
         IntPtr vidDev,
         IntPtr vpEnum,
         IntPtr dstBgra,
+        int cropL, int cropT, int cropW, int cropH,
+        bool forceFullCopy,
         bool captureCursor,
         ref IntPtr cursorTex,
         ref IntPtr cursorView,
@@ -1831,16 +1966,21 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
         ref bool cursorVisible,
         ref byte[] cursorShapeRaw,
         ref uint[] cursorBgraScratch,
+        ref byte[] metaScratch,
         uint initialWaitMs,
+        out bool cursorShapeChanged,
         out bool accessLost)
     {
         accessLost = false;
+        cursorShapeChanged = false;
         if (dupl == IntPtr.Zero) return false;
 
         bool gotDesktopImage = false;
+        int cropR = cropL + cropW;
+        int cropB = cropT + cropH;
 
-        // Drain up to 6 queued mouse-only DXGI updates (LastPresentTime == 0) in a single tick so high-polling
-        // gaming mice never swallow real desktop/game frames and cause duplicate-frame stutter!
+        // Drain up to 6 queued mouse-only or out-of-crop DXGI updates in a single tick so high-polling
+        // gaming mice or animations outside our captured window never stall capture or defeat Smart VFR!
         for (int attempt = 0; attempt < 6; attempt++)
         {
             uint waitMs = (attempt == 0 && !gotDesktopImage) ? initialWaitMs : 0u;
@@ -1861,15 +2001,20 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
             {
                 if (info.LastPresentTime != 0 && resource != IntPtr.Zero)
                 {
-                    Guid gTex = IID_ID3D11Texture2D;
-                    if (Marshal.QueryInterface(resource, ref gTex, out IntPtr srcTex) == 0 && srcTex != IntPtr.Zero)
+                    bool intersectsCrop = forceFullCopy || FrameMetadataIntersectsCrop(
+                        dupl, info.TotalMetadataBufferSize, cropL, cropT, cropR, cropB, ref metaScratch);
+                    if (intersectsCrop)
                     {
-                        try
+                        Guid gTex = IID_ID3D11Texture2D;
+                        if (Marshal.QueryInterface(resource, ref gTex, out IntPtr srcTex) == 0 && srcTex != IntPtr.Zero)
                         {
-                            ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)Vt(d3dCtx, 47))(d3dCtx, dstBgra, srcTex);
-                            gotDesktopImage = true;
+                            try
+                            {
+                                ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)Vt(d3dCtx, 47))(d3dCtx, dstBgra, srcTex);
+                                gotDesktopImage = true;
+                            }
+                            finally { Marshal.Release(srcTex); }
                         }
-                        finally { Marshal.Release(srcTex); }
                     }
                 }
 
@@ -1884,6 +2029,7 @@ public sealed unsafe class NativeDxgiVideoRecorder : IDisposable
 
                     if (info.PointerShapeBufferSize > 0)
                     {
+                        cursorShapeChanged = true;
                         if (cursorShapeRaw.Length < info.PointerShapeBufferSize)
                             cursorShapeRaw = new byte[info.PointerShapeBufferSize];
 

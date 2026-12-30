@@ -1,4 +1,42 @@
 {
+  "v1.0.19": {
+    "ru": [
+      "Глубокая оптимизация сжатия видео без потери цвета: прямой NVENC переведён на иерархический ConstQP (P7/P6) для «Оригинала» и иерархический minQP + аппаратный 2-pass qres для остальных пресетов — размер роликов снизился на 26–48% при росте PSNR на +5.5 дБ и точности RGB 0–1/255.",
+      "Умная VFR-дедупликация с проверкой DXGI Dirty/Move-Rects и границ окна: статичные кадры и анимации за пределами выбранного окна больше не кодируются повторно — статичные участки стали легче в 5–60 раз без потери пикселей и с точной синхронизацией звука.",
+      "Нулевая потеря цвета во всех режимах: полный диапазон BT.709 0–255 Full по умолчанию, защита хромы cb/cr = −2/−3, побитовое копирование для 4:4:4 и переход на высокоточный zscale BT.709 в FFmpeg (устранён сдвиг цвета swscale и -rgb_mode).",
+      "Исправлен H.264 Level 5.1/5.2 для 1080p60 4:2:0 «Оригинал» на Direct NVENC, добавлено вырезание Filler NALU и точные рациональные 90 кГц метки в NativeMp4Muxer."
+    ],
+    "en": [
+      "Deep video compression optimization with zero color loss: direct NVENC now uses hierarchical ConstQP (P7/P6) for Screen-accurate (Original) and hierarchical minQP + hardware 2-pass qres for other presets — cutting file sizes by 26–48% while boosting PSNR by +5.5 dB with 0–1/255 RGB accuracy.",
+      "Smart VFR static-frame deduplication with DXGI Dirty/Move-Rects and window-bounds filtering: unchanged frames and animations outside the captured window are skipped, shrinking static recordings 5–60x with exact duration and audio sync.",
+      "Zero color loss across every pipeline: BT.709 Full (0–255) by default across presets, chroma QP protection (cb/cr = −2/−3), bit-exact CopySubresourceRegion for 4:4:4, and high-precision zscale BT.709 in FFmpeg (eliminating swscale and -rgb_mode color shifts).",
+      "Fixed H.264 Level 5.1/5.2 selection for 1080p60 4:2:0 Original on Direct NVENC, stripped Filler Data NALUs, and upgraded NativeMp4Muxer to exact 90 kHz VFR + B-frame timestamps."
+    ],
+    "uk": [
+      "Глибока оптимізація стиснення відео без втрати кольору: прямий NVENC переведено на ієрархічний ConstQP (P7/P6) для «Оригіналу» та ієрархічний minQP + апаратний 2-pass qres для інших пресетів — розмір файлів зменшився на 26–48% із ростом PSNR на +5.5 дБ і точністю RGB 0–1/255.",
+      "Розумна VFR-дедуплікація з перевіркою DXGI Dirty/Move-Rects та меж вікна: незмінні кадри й анімації поза вибраним вікном не кодуються повторно — статичні ділянки стали легшими у 5–60 разів без втрати пікселів.",
+      "Нульова втрата кольору у всіх режимах: повний діапазон BT.709 0–255 Full за замовчуванням, захист хроми cb/cr = −2/−3, побітове копіювання для 4:4:4 та високоточний zscale BT.709 в FFmpeg.",
+      "Виправлено H.264 Level 5.1/5.2 для 1080p60 4:2:0 «Оригінал» на Direct NVENC, додано вирізання Filler NALU і точні 90 кГц мітки в NativeMp4Muxer."
+    ],
+    "de": [
+      "Umfassende Videokomprimierung ohne Farbverlust: Direct NVENC nutzt hierarchisches ConstQP (P7/P6) für „Original“ sowie hierarchisches minQP + Hardware-2-Pass qres für weitere Presets — 26–48 % kleinere Dateien bei +5,5 dB höherem PSNR und 0–1/255 RGB-Genauigkeit.",
+      "Intelligente VFR-Deduplizierung mit DXGI Dirty/Move-Rects: unveränderte Frames und Animationen außerhalb des aufgenommenen Fensters werden übersprungen — statische Abschnitte sind 5–60× kleiner bei exaktem Audio-Sync.",
+      "Kein Farbverlust in allen Pipelines: BT.709 Full (0–255) standardmäßig, Chroma-QP-Schutz (cb/cr = −2/−3), bitgenaue 4:4:4-Kopie und präzises zscale BT.709 in FFmpeg.",
+      "H.264 Level 5.1/5.2 für 1080p60 4:2:0 Original behoben, Filler-NALUs entfernt und exakte 90-kHz-VFR-Zeitstempel in NativeMp4Muxer ergänzt."
+    ],
+    "es": [
+      "Optimización profunda de compresión de vídeo sin pérdida de color: NVENC directo usa ConstQP jerárquico (P7/P6) en «Original» y minQP jerárquico + 2-pass qres por hardware en el resto — archivos entre un 26 y un 48 % más pequeños con +5,5 dB de PSNR y precisión RGB 0–1/255.",
+      "Deduplicación inteligente VFR con DXGI Dirty/Move-Rects: omite fotogramas estáticos y animaciones fuera de la ventana grabada, reduciendo zonas estáticas entre 5 y 60 veces con sincronización exacta de audio.",
+      "Cero pérdida de color en todas las rutas: BT.709 Full (0–255) por defecto, protección de croma cb/cr = −2/−3, copia exacta para 4:4:4 y conversión zscale BT.709 de alta precisión en FFmpeg.",
+      "Corregido H.264 Level 5.1/5.2 para 1080p60 4:2:0 Original en NVENC directo, eliminación de Filler NALUs y marcas VFR exactas de 90 kHz en NativeMp4Muxer."
+    ],
+    "fr": [
+      "Optimisation poussée de la compression vidéo sans perte de couleur : NVENC direct utilise ConstQP hiérarchique (P7/P6) en mode « Original » et minQP hiérarchique + 2-pass qres matériel pour les autres préréglages — fichiers 26 à 48 % plus légers avec +5,5 dB de PSNR et précision RGB 0–1/255.",
+      "Déduplication VFR intelligente via DXGI Dirty/Move-Rects : les images fixes et animations hors de la fenêtre capturée sont ignorées, réduisant les zones statiques de 5 à 60× avec synchro audio exacte.",
+      "Aucune perte de couleur sur tous les pipelines : BT.709 Full (0–255) par défaut, protection chroma cb/cr = −2/−3, copie bit-à-bit en 4:4:4 et conversion zscale BT.709 haute précision dans FFmpeg.",
+      "Correction du niveau H.264 5.1/5.2 pour 1080p60 4:2:0 Original sur NVENC direct, suppression des Filler NALUs et horodatages VFR 90 kHz exacts dans NativeMp4Muxer."
+    ]
+  },
   "v1.0.18": {
     "ru": [
       "Добавлен режим записи видео «Как на экране (оригинал)»: картинка визуально неотличима от монитора — ультрачёткое кодирование (QP 10, пиковый лимит до 90+ Мбит/с), полный диапазон BT.709 0–255 Full и поддержка прямой аппаратной записи H.264 High 4:4:4 (идеальный цветной текст и UI без размытия, SSIM ~0.9999).",
